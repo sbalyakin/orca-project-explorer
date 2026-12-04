@@ -14,13 +14,14 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 - Groups projects under their directory hierarchy (starting from the top-level folder under `~`, such as `~/projects`; projects outside `~` hang off their parent folder).
 - Nests linked worktrees under their parent project, with the main checkout as the first child.
 - Supports pinning workspaces to a **Favorites** section above the main tree.
+- Supports hiding whole projects (not individual worktrees) in a collapsible **Hidden** section below the project tree, collapsed by default and expandable like **Favorites**. Hide a project via the right-click menu item `Hide` (and show it again via `Unhide`), or drag a project onto **Hidden** to hide it and drag it out to unhide it. Hiding is stored in the plugin only and does not hide the project in Orca itself.
 - Instant search filter with keyboard navigation (arrow keys, `Home`, `End`, `Enter`, and `Esc` or `×` to clear).
 - Highlights the currently open workspace using Orca's active card styling, theme colors, and font.
 - Caches the tree and agent text locally so the panel renders immediately on tab switch.
 
 ### Live agent status and activity
 - Status dots on each row: blue for unread, amber for waiting on permission, and pulsing while an agent is working.
-- Folded folders and projects inherit the highest-priority status dot from inside them; hovering any row shows the status in a tooltip.
+- Folded folders and projects inherit the highest-priority status dot from inside them, and a collapsed **Hidden** header shows the strongest agent attention mark among hidden projects; hovering any row shows the status in a tooltip.
 - Optional relative activity time (`now`, `5m`, `3h`, `2d`) on the right side of each workspace row, updated automatically every 30 seconds.
 
 ### Right-click menu and agent launcher
