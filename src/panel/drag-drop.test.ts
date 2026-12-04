@@ -252,3 +252,50 @@ test('resolveDropAction does not add or remove non-project rows from Favorites',
   }
   assert.deepEqual(resolveDropAction(nonProject, { zone: 'favorites' }), { kind: 'none' })
 })
+
+test('classifyDraggable and resolveDropAction support hiding and unhiding projects even when favoritesEnabled is false', () => {
+  const project = workspace({ key: 'p1' })
+  const meta = classifyDraggable(project, 1, { manualReorder: false, favoritesEnabled: false, hiddenEnabled: true })
+  assert.deepEqual(meta, {
+    section: 'projects',
+    isProject: true,
+    canReorder: false,
+    canFavorite: false
+  })
+  const projectSource: DragSource = { key: 'p1', container: 'dir:a', ...meta }
+  assert.deepEqual(resolveDropAction(projectSource, { zone: 'hidden' }), { kind: 'hide-project', key: 'p1' })
+
+  const hiddenMeta = classifyDraggable(workspace({ key: 'hidden:p1' }), 0, {
+    manualReorder: false,
+    favoritesEnabled: false,
+    hiddenEnabled: true
+  })
+  assert.deepEqual(hiddenMeta, {
+    section: 'hidden',
+    isProject: true,
+    canReorder: false,
+    canFavorite: false
+  })
+  const hiddenSource: DragSource = { key: 'hidden:p1', container: 'section:hidden', ...hiddenMeta }
+  assert.deepEqual(resolveDropAction(hiddenSource, { zone: 'outside-favorites' }), { kind: 'unhide-project', key: 'p1' })
+  assert.deepEqual(resolveDropAction(hiddenSource, { zone: 'hidden' }), { kind: 'none' })
+
+  // Non-project rows (worktrees) cannot be hidden or dragged from Hidden.
+  assert.equal(
+    classifyDraggable(workspace({ key: 'hidden:w1', linked: true }), 1, {
+      manualReorder: false,
+      favoritesEnabled: false,
+      hiddenEnabled: true
+    }),
+    null
+  )
+  const worktreeSource: DragSource = {
+    key: 'w1',
+    container: 'p1',
+    section: 'projects',
+    isProject: false,
+    canReorder: false,
+    canFavorite: false
+  }
+  assert.deepEqual(resolveDropAction(worktreeSource, { zone: 'hidden' }), { kind: 'none' })
+})

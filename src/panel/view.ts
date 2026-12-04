@@ -1,9 +1,10 @@
 // Draws rows into the tree element. Text only ever goes in through textContent.
-import { isOpenable, isProjectFolder, type AgentText } from '../types'
+import { isOpenable, isProjectFolder, type AgentText, type Attention } from '../types'
 import { longAge, shortAge } from './age'
 import { detailFor, type DetailMode, type FolderMark, type GuideMode } from './display'
 import { classifyDraggable } from './drag-drop'
-import { FAVORITES_SECTION_KEY, canonicalKey, isFavoriteCopy } from './favorites'
+import { FAVORITES_SECTION_KEY, canonicalKey } from './favorites'
+import { HIDDEN_SECTION_KEY, isHiddenCopy } from './hidden'
 import { icon, projectIcon } from './icons'
 import { rowLayout } from './layout'
 import { rowDescription, type Row } from './rows'
@@ -30,6 +31,8 @@ export type ViewState = {
   favorites: ReadonlySet<string>
   /** True when no filter is active: items inside the Favorites section can be reordered by drag-and-drop. */
   favoritesDraggable: boolean
+  /** True when no filter is active: projects can be dragged to/from the Hidden section. */
+  hiddenDraggable: boolean
   titles: ReadonlyMap<string, AgentText>
 }
 
@@ -133,7 +136,8 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
   el.dataset.key = node.key
   const dragMeta = classifyDraggable(node, row.depth, {
     manualReorder: state.draggable,
-    favoritesEnabled: state.favoritesDraggable
+    favoritesEnabled: state.favoritesDraggable,
+    hiddenEnabled: state.hiddenDraggable
   })
   if (dragMeta) {
     el.draggable = true
@@ -142,7 +146,12 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
     el.dataset.dragProject = dragMeta.isProject ? 'true' : 'false'
     el.dataset.canReorder = dragMeta.canReorder ? 'true' : 'false'
     el.dataset.canFavorite = dragMeta.canFavorite ? 'true' : 'false'
-    el.dataset.container = dragMeta.section === 'favorites' ? FAVORITES_SECTION_KEY : (row.parentKey ?? '')
+    el.dataset.container =
+      dragMeta.section === 'favorites'
+        ? FAVORITES_SECTION_KEY
+        : dragMeta.section === 'hidden'
+          ? HIDDEN_SECTION_KEY
+          : (row.parentKey ?? '')
   }
   el.setAttribute('role', 'treeitem')
   el.setAttribute('aria-level', String(row.depth + 1))
@@ -195,21 +204,6 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
     el.append(label, count, chevron, rest)
     return el
   }
-  const statusMark = (): Element => {
-    if (row.attention === 'permission') {
-      const mark = icon('permission')
-      mark.classList.add('permission-mark')
-      return mark
-    }
-    if (row.attention === 'monitoring') {
-      const pulse = icon('monitoring')
-      pulse.classList.add('monitoring-mark')
-      return pulse
-    }
-    const dot = document.createElement('span')
-    dot.className = `dot ${row.attention}`
-    return dot
-  }
   // The status (a workspace's own, or what a folded row sums up) sits in the indent left of the row's first mark,
   // out of the layout, so no row's text moves for it.
   if (row.attention !== 'none') {
@@ -217,7 +211,7 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
     status.className = 'status'
     status.style.left = `${layout.status.left}px`
     status.style.width = `${layout.status.width}px`
-    status.appendChild(statusMark())
+    status.appendChild(createStatusMark(row.attention))
     el.appendChild(status)
   }
   // A folder drops the cells it does not show; a workspace never has an arrow cell, even with worktrees under it, and always keeps its icon.
@@ -257,15 +251,18 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
   if (node.kind !== 'workspace') return el
   const slot = document.createElement('span')
   slot.className = 'slot'
-  const isFav = state.favorites.has(canonicalKey(node.key))
-  const fav = document.createElement('button')
-  fav.type = 'button'
-  fav.className = isFav ? 'tool fav active' : 'tool fav'
-  const favLabel = isFav ? 'Remove from Favorites' : 'Add to Favorites'
-  setTip(fav, favLabel)
-  fav.setAttribute('aria-label', favLabel)
-  fav.tabIndex = -1
-  fav.appendChild(icon('star'))
+  if (!isHiddenCopy(node.key)) {
+    const isFav = state.favorites.has(canonicalKey(node.key))
+    const fav = document.createElement('button')
+    fav.type = 'button'
+    fav.className = isFav ? 'tool fav active' : 'tool fav'
+    const favLabel = isFav ? 'Remove from Favorites' : 'Add to Favorites'
+    setTip(fav, favLabel)
+    fav.setAttribute('aria-label', favLabel)
+    fav.tabIndex = -1
+    fav.appendChild(icon('star'))
+    slot.append(fav)
+  }
   const more = document.createElement('button')
   more.type = 'button'
   more.className = 'tool more'
@@ -273,7 +270,7 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
   more.setAttribute('aria-label', 'More actions')
   more.tabIndex = -1
   more.appendChild(icon('more'))
-  slot.append(fav, more)
+  slot.append(more)
   el.appendChild(slot)
   if (isOpenable(node) && state.showTime && node.activeAt) {
     const age = document.createElement('span')
@@ -291,6 +288,23 @@ export function refreshAges(container: HTMLElement, now = Date.now()): void {
     const text = shortAge(Number(age.dataset.at), now)
     if (age.textContent !== text) age.textContent = text
   }
+}
+
+/** Builds the attention indicator (icon or dot) used on project/workspace rows and collapsed section headers. */
+export function createStatusMark(attention: Attention): Element {
+  if (attention === 'permission') {
+    const mark = icon('permission')
+    mark.classList.add('permission-mark')
+    return mark
+  }
+  if (attention === 'monitoring') {
+    const pulse = icon('monitoring')
+    pulse.classList.add('monitoring-mark')
+    return pulse
+  }
+  const dot = document.createElement('span')
+  dot.className = `dot ${attention}`
+  return dot
 }
 
 export function renderRows(container: HTMLElement, rows: readonly Row[], state: ViewState, idPrefix = 'row'): void {

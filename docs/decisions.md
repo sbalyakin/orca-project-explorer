@@ -14,6 +14,7 @@
 - Hook or settings hack to choose model and effort: unnecessary, `orca agent launch` takes them.
 - Remote favicons (Google): no network inside a plugin.
 - Fast toggle: no CLI flag.
+- Calling Orca's `project.setHidden` for hiding projects (2026-12-04): rejected in favour of plugin-local `hidden:v1` storage (`src/panel/hidden.ts`) so the manifest needs no extra permission and Orca's own sidebar is untouched.
 
 ## Not verified
 

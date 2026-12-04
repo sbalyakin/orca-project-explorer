@@ -37,7 +37,9 @@ const PANEL_ICONS = {
   arrowUp: 'ArrowUp',
   arrowDown: 'ArrowDown',
   reset: 'ListX',
-  star: 'Star'
+  star: 'Star',
+  eye: 'Eye',
+  'eye-off': 'EyeOff'
 } as const
 
 export type IconName = keyof typeof PANEL_ICONS

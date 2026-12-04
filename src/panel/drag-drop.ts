@@ -1,9 +1,10 @@
 // Pure drag-and-drop classification and drop-action resolution for the project tree. No DOM.
 import type { TreeNode } from '../types'
 import { FAVORITES_SECTION_KEY, canonicalKey, isFavoriteCopy } from './favorites'
+import { canonicalHiddenKey, isHiddenCopy } from './hidden'
 
-export type DragSection = 'favorites' | 'projects'
-export type DropZone = 'favorites' | 'outside-favorites'
+export type DragSection = 'favorites' | 'projects' | 'hidden'
+export type DropZone = 'favorites' | 'outside-favorites' | 'hidden'
 export type DropPosition = 'before' | 'after'
 
 export type DraggableMeta = {
@@ -38,6 +39,8 @@ export type DropAction =
   | { kind: 'reorder-projects'; draggedKey: string; targetKey: string; position: DropPosition }
   | { kind: 'add-favorite'; key: string; targetKey?: string; position?: DropPosition }
   | { kind: 'remove-favorite'; key: string }
+  | { kind: 'hide-project'; key: string }
+  | { kind: 'unhide-project'; key: string }
   | { kind: 'none' }
 
 /** True for a project's main row: a workspace that is neither a linked worktree nor a primary child. */
@@ -52,25 +55,44 @@ export function isProjectRow(node: TreeNode): boolean {
 export function classifyDraggable(
   node: TreeNode,
   depth: number,
-  options: { manualReorder: boolean; favoritesEnabled: boolean }
+  options: { manualReorder: boolean; favoritesEnabled: boolean; hiddenEnabled?: boolean }
 ): DraggableMeta | null {
+  if (isHiddenCopy(node.key)) {
+    if (depth !== 0 || !isProjectRow(node) || !options.hiddenEnabled) return null
+    return { section: 'hidden', isProject: true, canReorder: false, canFavorite: false }
+  }
   if (isFavoriteCopy(node.key)) {
     if (depth !== 0 || !options.favoritesEnabled || node.kind !== 'workspace') return null
     return { section: 'favorites', isProject: isProjectRow(node), canReorder: true, canFavorite: true }
   }
   if (!isProjectRow(node)) return null
-  if (!options.favoritesEnabled && !options.manualReorder) return null
+  if (!options.favoritesEnabled && !options.manualReorder && !options.hiddenEnabled) return null
   return { section: 'projects', isProject: true, canReorder: options.manualReorder, canFavorite: options.favoritesEnabled }
 }
 
 /**
  * Resolves the drop action for a drag source and drop target.
+ * - Dragging a project onto Hidden hides it (regardless of favoritesEnabled).
+ * - Dragging a project from Hidden outside Hidden unhides it.
  * - Dragging a project from Projects onto Favorites adds it to Favorites.
  * - Dragging a project from Favorites outside Favorites removes it from Favorites.
  * - Dragging within the same section reorders when allowed, otherwise no-op.
- * - Non-project rows are never added to or removed from Favorites.
+ * - Non-project rows are never added to, removed from, or hidden/unhidden.
  */
 export function resolveDropAction(source: DragSource, target: DropTargetInfo): DropAction {
+  if (source.section === 'hidden') {
+    if (!source.isProject) return { kind: 'none' }
+    if (target.zone === 'outside-favorites') {
+      return { kind: 'unhide-project', key: canonicalHiddenKey(source.key) }
+    }
+    return { kind: 'none' }
+  }
+
+  if (target.zone === 'hidden') {
+    if (!source.isProject) return { kind: 'none' }
+    return { kind: 'hide-project', key: canonicalHiddenKey(source.key) }
+  }
+
   if (source.section === 'projects') {
     if (!source.isProject) return { kind: 'none' }
     if (target.zone === 'favorites') {
