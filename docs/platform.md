@@ -31,7 +31,7 @@ Facts about Orca's plugin system that the code does not show. The installed Orca
 
 ## Capabilities in use
 
-`workspace:read`, `workspace:write`, `terminal:send`, `agent:read`, `storage:own`. `agent:launch` is not requested: launching goes through the CLI (see `launching.md`). `engines.orca` is `>=1.4.259`.
+`workspace:read`, `workspace:write`, `terminal:send`, `agent:read`, `storage:own`. `agent:launch` is not requested: launching goes through the CLI (see `launching.md`). `engines.orca` is `>=1.4.260`: `agents.list` with `workspaceId` needs host API 1.10, first shipped in 1.4.260 (`plugin-host-api.md`, checked 2026-12-07).
 
 ## Dev loop
 

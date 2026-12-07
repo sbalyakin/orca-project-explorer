@@ -34,7 +34,7 @@ Source: `sqlite3 -readonly` on Orca's `profile-state.db`. Fragile like the font 
 The panel uses `var(--orca-font-sans)` (2026-11-18). `--orca-font-mono` exists too.
 
 - Orca gives frames the variable since 1.4.262 (PR [stablyai/orca#43282](https://github.com/stablyai/orca/pull/43282), merge `f7ddbb6`) and updates it in place with the `theme` event. Checked in the installed app's `plugin-panel-design-tokens.js`; not yet seen in our live panel.
-- On 1.4.261 the variable is empty and the stylesheet falls back to `'Geist'`, then system fonts. `engines.orca` is `>=1.4.259`.
+- On 1.4.261 the variable is empty and the stylesheet falls back to `'Geist'`, then system fonts. `engines.orca` is `>=1.4.260`.
 - Orca's own Geist is not in frames, so the panel ships it: `build.py` -> `src/panel/font-data.ts` as a data URI (CSP allows `font-src data:` only). Without it the default setting would render as the fallback. Orca's body also sets `letter-spacing: 0.01em` and `-webkit-font-smoothing: antialiased`; the panel copies both (not checked on the live panel).
 
 ### A font a plugin contributes
