@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "project-explorer",
   "name": "Project Explorer",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "description": "Your projects and workspaces as a folder tree, with a right-click menu to open a terminal or launch an agent with a model, effort and prompt.",
   "author": {
     "name": "Sergey Balyakin",
@@ -54,7 +54,7 @@
     }
   ],
   "engines": {
-    "orca": ">=1.4.260"
+    "orca": ">=1.4.291"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -66,7 +66,8 @@
         "title": "Project Explorer",
         "icon": "layers",
         "entry": "src/panel/index.html",
-        "ui": "html"
+        "ui": "html",
+        "whenHidden": "keep"
       }
     ]
   },

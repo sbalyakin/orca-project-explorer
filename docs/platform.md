@@ -20,6 +20,8 @@ Facts about Orca's plugin system that the code does not show. The installed Orca
 - Manifest: `orca-plugin.json`. `id` must be kebab-case (`a-z`, `0-9`, dashes; no dots — Orca adds the `local.` or author prefix itself; checked 2026-11-19). `orca plugin validate .` checks the manifest; `orca plugin test .` does not. Panel `project-tree` is `ui: html` with entry `src/panel/index.html`, which loads `main.ts` as a module; Orca transpiles `.ts`, there is no build step. The worker (`main`) is `trusted-worker`.
 - With a `.ts` entry Orca serves a bare page (`<div id="root">` plus the module), so the panel stays white until every module has loaded. `index.html` sets `--panel-bg` and the page background for the first paint (2026-11-17). It needs no `<!doctype html>`: Orca's shell (`buildPluginGuestShellHtml`) puts one before it, and the panel runs in standards mode (`document.compatMode` is `CSS1Compat`, checked 2026-11-17).
 - Orca mounts a panel only while its tab is shown (`right-sidebar-panel-content.tsx`): every tab switch is a fresh document, module load and `tree.load` (checked 2026-11-17, Orca 1.4.261).
+  - Since 0.1.10 the panel sets `"whenHidden": "keep"` (Orca 1.4.291+): the page usually survives a tab switch, keeping scroll and filter. It is only a hint (Orca keeps a few hidden pages and may close one), so the `tree:v1` cache stays. On becoming visible the page reloads via `visibilitychange` and `pointerenter` (`main.ts`).
+  - Orca 1.4.274 added an inline SVG path `icon` for panels (one `<path>`, no SVG file). Not adopted; the panel uses built-in `layers`.
 - Orca stops an idle worker after 5 minutes (`PLUGIN_WORKER_IDLE_REAP_MS`). A cold `tree.load` measured 1.2-1.9 s while it waited for looks, 0.8 s since it does not (worker start alone; checked 2026-11-17); a warm one about 20 ms; modules load in about 90 ms. So the panel draws the last tree from `orca.storage` key `tree:v1` first (shown at about 105 ms, checked 2026-11-17). Panel `orca.storage` is served by Orca's main process, not the worker.
 - `orca.storage` limits: 256 KiB per value, 5 MiB total (`plugin-host-api-storage-schemas.ts`). Uploaded project images came at up to 216 KB each (tree 503 KB), so the panel shrinks them to 48 px on a canvas (`thumbs.ts`) before drawing and caching; the cached tree is 40 KB (2026-11-17).
 - Timing the panel: `console.warn` from the frame shows in `orca plugin logs`; `orca plugin restart local.project-explorer` gives a cold worker; switching to another plugin's panel with `orca plugin open <key>` and back remounts ours.
@@ -31,7 +33,7 @@ Facts about Orca's plugin system that the code does not show. The installed Orca
 
 ## Capabilities in use
 
-`workspace:read`, `workspace:write`, `terminal:send`, `agent:read`, `storage:own`. `agent:launch` is not requested: launching goes through the CLI (see `launching.md`). `engines.orca` is `>=1.4.260`: `agents.list` with `workspaceId` needs host API 1.10, first shipped in 1.4.260 (`plugin-host-api.md`, checked 2026-12-07).
+`workspace:read`, `workspace:write`, `terminal:send`, `agent:read`, `storage:own`. `agent:launch` is not requested: launching goes through the CLI (see `launching.md`). `engines.orca` is `>=1.4.291` for the panel's `whenHidden: keep`; before that, `>=1.4.260` was set because `agents.list` with `workspaceId` needs host API 1.10 (`plugin-host-api.md`, checked 2026-12-07).
 
 ## Dev loop
 
