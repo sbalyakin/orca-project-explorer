@@ -64,7 +64,11 @@
       {
         "id": "project-explorer",
         "title": "Project Explorer",
-        "icon": "layers",
+        "icon": {
+          "path": "M 28 8 H 134 A 67 67 0 0 1 134 142 H 94 A 17 17 0 0 1 94 108 H 134 A 33 33 0 0 0 134 42 H 52 V 194 A 14 14 0 0 1 38 208 H 28 A 14 14 0 0 1 14 194 V 22 A 14 14 0 0 1 28 8 Z M 94 174 H 184 A 17 17 0 0 1 184 208 H 94 A 17 17 0 0 1 94 174 Z",
+          "viewBox": "0 0 216 216",
+          "mode": "fill"
+        },
         "entry": "src/panel/index.html",
         "ui": "html",
         "whenHidden": "keep"
