@@ -42,6 +42,10 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 - **Details**: choose what appears after each workspace name (`None`, git `Branch`, latest agent `Title`, or latest agent `Message` as a single line).
 - **Visual tuning**: configure folder markers (`None`, `Arrows`, `Icons`, `Both`), `Tree guides` (`none`, `subtle`, `visible`), row `Density` (`compact`, `normal`, `spacious`), and `Activity time` visibility.
 
+## Privacy
+
+The plugin collects no data and sends nothing anywhere. Its only network requests download the project icons Orca shows from web addresses (favicons, avatars), from the same addresses Orca uses, because the panel itself has no network access.
+
 ## Install
 
 Requires Orca `>=1.4.259`.
