@@ -49,7 +49,8 @@ export function createCatalogs(orca: OrcaWorkerApi, now: () => number = Date.now
       const earlier = await cached(agent)
       if (earlier && !forceRefresh) {
         if (now() - earlier.fetchedAt > MAX_AGE_MS) {
-          void refresh(agent).then((catalog) => orca.panels.post('models.updated', catalog))
+          // Orca stops the worker on an unhandled rejection; storage can fail while Orca quits.
+          void refresh(agent).then((catalog) => orca.panels.post('models.updated', catalog)).catch(() => undefined)
         }
         return earlier
       }
