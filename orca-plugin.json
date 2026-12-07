@@ -2,13 +2,14 @@
   "manifestVersion": 2,
   "id": "project-explorer",
   "name": "Project Explorer",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Your projects and workspaces as a folder tree, with a right-click menu to open a terminal or launch an agent with a model, effort and prompt.",
   "author": {
     "name": "Sergey Balyakin",
     "url": "https://github.com/sbalyakin"
   },
   "repository": "https://github.com/sbalyakin/orca-project-explorer",
+  "license": "MIT",
   "icon": "images/icon.png",
   "cover": {
     "path": "images/cover.jpg",
