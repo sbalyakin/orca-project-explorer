@@ -237,7 +237,8 @@ export function buildEditForm(options: EditFormOptions): HTMLElement {
   return form
 }
 
-export type DeleteConfirmOptions = { name: string; onConfirm: () => void; onCancel: () => void }
+/** `failure` turns the popover into Orca's failed-delete prompt: the error text and a Force Delete button. */
+export type DeleteConfirmOptions = { name: string; failure?: string; onConfirm: () => void; onCancel: () => void }
 
 /** Confirmation popover before deleting a workspace; Cancel takes initial focus so Enter cannot delete by accident. */
 export function buildDeleteConfirm(options: DeleteConfirmOptions): HTMLElement {
@@ -245,9 +246,10 @@ export function buildDeleteConfirm(options: DeleteConfirmOptions): HTMLElement {
   root.setAttribute('role', 'alertdialog')
   root.setAttribute('aria-label', `Delete ${options.name}`)
   const title = el('div', 'options-title')
-  title.textContent = `Delete “${options.name}”?`
-  const note = el('div', 'confirm-text')
-  note.textContent = 'Removes a Git worktree from git and disk (branch kept), or removes a folder workspace from Orca, and stops its sessions.'
+  title.textContent = options.failure === undefined ? `Delete “${options.name}”?` : `Failed to delete workspace “${options.name}”`
+  const note = el('div', options.failure === undefined ? 'confirm-text' : 'confirm-text confirm-failure')
+  note.textContent =
+    options.failure ?? 'Removes a Git worktree from git and disk (branch kept), or removes a folder workspace from Orca, and stops its sessions.'
   const actions = el('div', 'confirm-actions')
   const cancel = el('button', 'btn')
   cancel.type = 'button'
@@ -256,7 +258,7 @@ export function buildDeleteConfirm(options: DeleteConfirmOptions): HTMLElement {
   cancel.addEventListener('click', options.onCancel)
   const confirm = el('button', 'btn destructive')
   confirm.type = 'button'
-  confirm.textContent = 'Delete'
+  confirm.textContent = options.failure === undefined ? 'Delete' : 'Force Delete'
   confirm.addEventListener('click', options.onConfirm)
   actions.append(cancel, confirm)
   root.append(title, note, actions)

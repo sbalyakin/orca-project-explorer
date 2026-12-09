@@ -91,8 +91,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { ok: true as const }
   })
 
-  orca.panels.handle('workspace.delete', async ({ workspaceId }) => {
-    await deleteWorkspace(requireId(workspaceId, 'workspaceId'))
+  orca.panels.handle('workspace.delete', async ({ workspaceId, force }) => {
+    await deleteWorkspace(requireId(workspaceId, 'workspaceId'), force === true)
     return { ok: true as const }
   })
 

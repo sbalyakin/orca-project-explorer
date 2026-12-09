@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { deleteWorktreeArgs, parseOrcaJsonError, setUnreadArgs, worktreeSelector } from './worktree'
+import { deleteFailureText, deleteWorktreeArgs, parseOrcaJsonError, setUnreadArgs, worktreeSelector } from './worktree'
 
 test('worktreeSelector keeps identity: and folder: ids and prefixes raw ids with id:', () => {
   assert.equal(worktreeSelector('identity:wt2:local:abc'), 'identity:wt2:local:abc')
@@ -24,6 +24,16 @@ test('deleteWorktreeArgs builds the CLI flags for worktree rm', () => {
   assert.deepEqual(deleteWorktreeArgs('r1::/Users/me/hacks::workspace:w1'), [
     'worktree', 'rm', '--worktree', 'id:r1::/Users/me/hacks::workspace:w1', '--json'
   ])
+  assert.deepEqual(deleteWorktreeArgs('identity:x', true), ['worktree', 'rm', '--worktree', 'identity:x', '--force', '--json'])
+})
+
+test('deleteFailureText rewords the changed-files refusal and passes other errors through', () => {
+  // Exact text of `orca worktree rm --json` on a worktree with one edit and one new file (2026-12-09).
+  const dirty = 'Failed to delete worktree at /Users/me/ws/a.b. M README.md\n?? new.txt'
+  assert.equal(deleteFailureText(dirty), 'It has changed files. Use Force Delete to delete it anyway.\nM README.md\n?? new.txt')
+  assert.equal(deleteFailureText('Failed to delete worktree at /x. fatal: locked'), 'Failed to delete worktree at /x. fatal: locked')
+  assert.match(deleteFailureText('Failed to delete worktree at /x. M  staged.ts\nMM both.ts\n T link.ts'), /^It has changed files/)
+  assert.equal(deleteFailureText('boom'), 'boom')
 })
 
 test('parseOrcaJsonError extracts error.message from stdout even on exit 0 or empty stderr', () => {

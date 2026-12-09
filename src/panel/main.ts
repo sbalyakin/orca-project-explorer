@@ -2,7 +2,7 @@
 // agent in a workspace. Orca wraps this module in a page; there is no build step.
 import type {} from 'orca/frame'
 import '../protocol'
-import { isOpenable, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TreeNode, type WorkspaceNode } from '../types'
+import { CHANGED_FILES_NOTE, isOpenable, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TreeNode, type WorkspaceNode } from '../types'
 import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, pruneTitles, recordTitle, type DisplayOptions, type WorkspaceTexts } from './display'
 import { agentLabel, defaultAgents, parseStoredAgents } from './agents'
 import { agentIcon, icon, projectIcon, type IconName } from './icons'
@@ -694,14 +694,38 @@ function showEditDetails(node: WorkspaceNode, x: number, y: number): void {
   const popover = openRowMenu(node, x, y, form)
 }
 
-/** Confirmation popover before deleting a linked worktree or non-root folder workspace. */
-function showDeleteConfirm(node: WorkspaceNode, x: number, y: number): void {
+/**
+ * Confirmation popover before deleting a linked worktree or non-root folder workspace. When a plain delete is refused
+ * over changed files it opens again with the file list and Force Delete, as Orca's own toast does; Orca offers force
+ * only for refusals it recognises, so any other error (timeout, not found) is just shown under the tree.
+ */
+function showDeleteConfirm(node: WorkspaceNode, x: number, y: number, failure?: string): void {
   const dialog = buildDeleteConfirm({
     name: node.label,
+    failure,
     onCancel: () => popover.close(),
     onConfirm: () => {
       popover.close()
-      void run(() => orca.plugin.request('workspace.delete', { workspaceId: node.workspaceId }), 'Deleting…').then(reloadSoon)
+      const force = failure !== undefined
+      const owner = showFooter('Deleting…', false)
+      orca.plugin.request('workspace.delete', { workspaceId: node.workspaceId, force }).then(
+        () => {
+          clearFooter(owner)
+          reloadSoon()
+        },
+        (error: unknown) => {
+          const text = errorText(error)
+          if (force || !text.includes(CHANGED_FILES_NOTE)) {
+            flash(error)
+            // A failed --force may still have removed part of the workspace.
+            if (force) reloadSoon()
+            return
+          }
+          clearFooter(owner)
+          // The host may prefix a worker error, so the dialog starts at the note.
+          showDeleteConfirm(node, x, y, text.slice(text.indexOf(CHANGED_FILES_NOTE)))
+        }
+      )
     }
   })
   const popover = openRowMenu(node, x, y, dialog)

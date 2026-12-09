@@ -1,5 +1,8 @@
 // Data shared by the worker, which builds the tree, and the panel, which draws it.
 
+/** Marks a `workspace.delete` error the panel may answer with Force Delete; other errors are only shown. */
+export const CHANGED_FILES_NOTE = 'It has changed files. Use Force Delete to delete it anyway.'
+
 /** How much a row needs the person; later entries win when a collapsed folder sums its rows. */
 export const ATTENTION_LEVELS = ['none', 'monitoring', 'working', 'unread', 'permission'] as const
 export type Attention = (typeof ATTENTION_LEVELS)[number]

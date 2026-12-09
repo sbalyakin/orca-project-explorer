@@ -322,6 +322,7 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
 }
 .edit-input:focus-visible { border-color: var(--orca-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent); }
 .confirm-text { padding: 0 8px; color: var(--orca-muted-foreground); font-size: 12px; line-height: 16px; }
+.confirm-failure { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 6px; padding: 4px 6px 2px; }
 .btn.destructive, html.dark .btn.destructive { color: #fff; background: var(--orca-destructive); border-color: transparent; box-shadow: none; }
 .btn.destructive:hover, html.dark .btn.destructive:hover { background: color-mix(in srgb, var(--orca-destructive) 90%, transparent); }
