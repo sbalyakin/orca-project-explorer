@@ -131,23 +131,25 @@ html.dark .row.current {
 .slot { display: flex; align-items: center; gap: 2px; flex: none; }
 /* Orca's --agent-question (orange-600, orange-500 in dark; not passed to plugins) on its MessageCircleQuestion glyph. */
 .permission-mark { width: 12px; height: 12px; transform: translateX(2px); color: oklch(64.6% 0.222 41.116); }
-/* Orca's Activity glyph for a monitoring agent, in --agent-working like the spinner. */
-.monitoring-mark { width: 12px; height: 12px; color: oklch(79.5% 0.184 86.047); }
+/* Orca's Activity glyph for a monitoring agent, in --agent-working-text like the spinner (--spin below). */
+.monitoring-mark { width: 12px; height: 12px; color: var(--spin); }
 html.dark .permission-mark { color: oklch(70.5% 0.213 47.604); }
 .dot { width: 7px; height: 7px; border-radius: 50%; }
 /* Orca's --unread (blue-500, blue-400 in dark) is not passed to plugins. */
 .dot.unread { background: oklch(62.3% 0.214 259.815); }
 html.dark .dot.unread { background: oklch(70.7% 0.165 254.624); }
-/* Orca's AgentWorkingSpinner (main.css .agent-working-spinner): a ring with a transparent top, turning once a second,
-   in --agent-working (yellow-500, not passed to plugins). Its sidebar size is 8px with a 1.5px border. */
+/* Orca's AgentWorkingSpinner (1.4.300): a 25% track with a solid top arc, turning once a second, in --agent-working-text
+   (amber-700, yellow-400 in dark; not passed to plugins). Its sidebar size is 8px with a 1.5px border. */
+.dot.working, .monitoring-mark { --spin: #b75000; }
+html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
 .dot.working {
   box-sizing: border-box; width: 10px; height: 10px; background: none;
-  border: 1.5px solid oklch(79.5% 0.184 86.047); border-top-color: transparent;
+  border: 1.5px solid color-mix(in srgb, var(--spin) 25%, transparent); border-top-color: var(--spin);
   animation: spin 1s linear infinite;
 }
 @keyframes spin { to { transform: rotate(1turn); } }
 /* Frozen, the ring is closed so it still reads as a mark (as Orca does, #9515). */
-@media (prefers-reduced-motion: reduce) { .dot.working { animation: none; border-top-color: oklch(79.5% 0.184 86.047); } }
+@media (prefers-reduced-motion: reduce) { .dot.working { animation: none; border-color: var(--spin); } }
 /* Air between status sections; the first one sits at the top as it did. */
 .row.section:not(:first-child) { margin-top: 10px; }
 .section-count { flex: none; color: var(--orca-muted-foreground); font-weight: 400; }
