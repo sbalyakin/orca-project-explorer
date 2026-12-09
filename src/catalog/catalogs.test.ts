@@ -49,3 +49,19 @@ test('a failed probe keeps the earlier models and reports why', async () => {
   assert.equal(result.fetchedAt, 1000)
   assert.equal(result.error, 'boom')
 })
+
+test('an empty probe preserves earlier cached models without overwriting storage', async () => {
+  const { orca, stored } = fakeOrca({ 'models-v3:claude': catalog(1000) })
+  const catalogs = createCatalogs(orca, () => 5000, async () => [])
+  const result = await catalogs.get('claude', true)
+  assert.deepEqual(result, catalog(1000))
+  assert.deepEqual(stored['models-v3:claude'], catalog(1000))
+})
+
+test('an empty probe without cached models returns unsupported without caching', async () => {
+  const { orca, stored } = fakeOrca()
+  const catalogs = createCatalogs(orca, () => 5000, async () => [])
+  const result = await catalogs.get('gemini')
+  assert.deepEqual(result, { agent: 'gemini', models: [], fetchedAt: 0, supported: false })
+  assert.equal(stored['models-v3:gemini'], undefined)
+})

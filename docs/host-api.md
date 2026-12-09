@@ -1,6 +1,6 @@
 # What a plugin can ask Orca for
 
-Read this before you answer "can the plugin do X?" or plan a menu item that changes a workspace or a project. Read from the installed Orca 1.4.263 on 2026-11-19; not run on the live panel except where it says so. Orca's own source is not needed for this.
+Read this before you answer "can the plugin do X?" or plan a menu item that changes a workspace or a project. Read from the installed Orca 1.4.263 on 2026-11-19; the method list in Orca's `docs/reference/plugin-host-api.md` is unchanged through the checkout of 2026-12-09 (installed 1.4.300), and the only manifest additions since are `whenHidden`, path icons (both used) and `contributes.mcpServers` (1.4.276, no use for a tree); not run on the live panel except where it says so. Orca's own source is not needed for this.
 
 ## Host methods (`orca.host.call`)
 

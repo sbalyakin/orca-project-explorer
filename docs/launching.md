@@ -17,21 +17,9 @@
 
 ## Model lists
 
-Each agent is asked through its own CLI, as Orca's picker does (`src/catalog/probe.ts`, parsers in `parse.ts`, each with a test and a real sample).
-
-| Agent | Source |
-|---|---|
-| Codex | `codex app-server`: `initialize`, `initialized`, paged `model/list` |
-| Claude | `claude -p --input-format stream-json --output-format stream-json --verbose --strict-mcp-config`, `control_request` `list_models` (no model turn) |
-| Pi | `pi --mode rpc`, `{"type":"get_available_models"}`: display names, `thinkingLevelMap`; launch id is `provider/id`. Fallback: `pi --list-models` (table, printed to stdout and stderr) |
-| OpenCode 2 | `opencode-jb models`; no `--verbose`, no reasoning levels |
-| Cursor | `cursor-agent --list-models` |
-| Gemini | `gemini --list-models` (checked 2026-11-19) |
-| Antigravity | `agy models` (`id\tLabel` when piped, 2+ spaces on a TTY; `-(low|medium|high|xhigh|max)` variants grouped into one model with `efforts`) (checked 2026-11-24) |
-
-- Pi levels: `off, minimal, low, medium, high`, plus `xhigh` and `max` only when the model maps them; a level mapped to `null` is dropped; a model without `reasoning` has none. Matches Orca's picker (2026-11-17).
-- The Codex and Claude protocols are undocumented. After an agent update, a failing probe is the first suspect.
-- Other agents (Copilot, Droid, Grok, Kimi, Kiro) launch without a list; the flyout accepts a typed model id.
+- Model lists come from `orca agent models --agent <id> --json` (new in Orca 1.4.300; `src/catalog/probe.ts`, parser in `src/catalog/parse.ts`): `result.models[]` with `id`, `label`, `isDefault`, `efforts[{value,label}]`, and `defaultEffort`.
+- Checked 2026-12-09: Claude, Codex, Pi (`provider/id`), Cursor and Antigravity answer from Orca's cache in about 1 s; `opencode2` and `gemini` answer `does not support --model at launch`, so `orca agent launch --model` is probably refused for them too (not tried).
+- Agents that return `ok: false` or no models (e.g. `opencode2`, `gemini`, disabled or unsupported agents) launch without a list; the flyout accepts a typed model id.
 
 ## Cache
 

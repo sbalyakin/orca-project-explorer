@@ -2,7 +2,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import '../protocol'
 import type { AgentModel, ModelCatalog } from '../types'
-import { canListModels, probeModels } from './probe'
+import { probeModels } from './probe'
 
 const MAX_AGE_MS = 6 * 60 * 60 * 1000
 const storageKey = (agent: string): string => `models-v3:${agent}`
@@ -29,7 +29,13 @@ export function createCatalogs(orca: OrcaWorkerApi, now: () => number = Date.now
     if (running) return running
     const run = (async (): Promise<ModelCatalog> => {
       try {
-        const catalog: ModelCatalog = { agent, models: await probe(agent), fetchedAt: now(), supported: true }
+        const models = await probe(agent)
+        if (models.length === 0) {
+          const earlier = await cached(agent)
+          if (earlier && earlier.models.length > 0) return earlier
+          return { agent, models: [], fetchedAt: 0, supported: false }
+        }
+        const catalog: ModelCatalog = { agent, models, fetchedAt: now(), supported: true }
         await orca.storage.set(storageKey(agent), catalog)
         return catalog
       } catch (error: unknown) {
@@ -45,7 +51,6 @@ export function createCatalogs(orca: OrcaWorkerApi, now: () => number = Date.now
 
   return {
     async get(agent: string, forceRefresh = false): Promise<ModelCatalog> {
-      if (!canListModels(agent)) return { agent, models: [], fetchedAt: 0, supported: false }
       const earlier = await cached(agent)
       if (earlier && !forceRefresh) {
         if (now() - earlier.fetchedAt > MAX_AGE_MS) {
