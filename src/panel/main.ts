@@ -12,12 +12,14 @@ import { buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, build
 import { buildOptionsMenu, buildSortMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { groupTree } from './grouping'
+import { NEUTRAL_GROUP_COLOR } from './group-color'
 import { dropBand, dropLineDepth, isProjectRow, projectsDragOptions, resolveDropAction, showsCreateGroupHint, type DragSection, type DragSource, type DropAction, type DropTargetInfo } from './drag-drop'
 import { rowLayout } from './layout'
 import { FAVORITES_SECTION_KEY, addFavorite, canonicalKey, isFavoriteCopy, parseFavorites, pruneFavorites, removeFavorite, reorderFavorites, toggleFavorite } from './favorites'
 import {
   GROUPS_STORAGE_KEY,
   createGroup,
+  editGroup,
   groupIdFromKey,
   groupKey,
   groupOfProject,
@@ -28,7 +30,6 @@ import {
   pruneGroups,
   removeProjectFromGroup,
   removeProjectFromGroupWithFavorites,
-  renameGroup,
   replaceInManualOrder,
   syncGroupKeys,
   ungroup,
@@ -791,15 +792,15 @@ function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
   const popover = openRowMenu(node, x, y, menu, () => window.clearTimeout(submenuCloseTimer))
 }
 
-/** Menu for a user-made project group row: Rename, Ungroup all projects, Favorites, Hide/Unhide. */
+/** Menu for a user-made project group row: Edit, Ungroup all projects, Favorites, Hide/Unhide. */
 function showGroupMenu(node: GroupNode, x: number, y: number): void {
   const groupId = groupIdFromKey(node.key)
   if (!groupId) return
   const hidden = isHiddenCopy(node.key)
   const menu = buildGroupMenu({
-    onRename: () => {
+    onEdit: () => {
       popover.close()
-      showRenameGroupForm(node, groupId, x, y)
+      showEditGroupForm(node, groupId, x, y)
     },
     onUngroup: () => {
       popover.close()
@@ -828,29 +829,30 @@ function showGroupMenu(node: GroupNode, x: number, y: number): void {
   const popover = openRowMenu(node, x, y, menu)
 }
 
-/** `New group from project` (and the create-group drop): a `New group` name field; saving creates a new group containing `node` (and optionally `secondProjectKey`). */
+/** `New group from project` (and the create-group drop): a `New group` form with name and colour; saving creates a new group containing `node` (and optionally `secondProjectKey`). */
 function showNewGroupForm(node: WorkspaceNode, x: number, y: number, secondProjectKey?: string): void {
   const form = buildEditForm({
     name: '',
     title: 'New group',
     submitLabel: 'Create',
-    onSave: (name) => {
+    color: NEUTRAL_GROUP_COLOR,
+    onSave: (name, color) => {
       popover.close()
-      createGroupForProject(node.key, name, secondProjectKey)
+      createGroupForProject(node.key, name, color, secondProjectKey)
     }
   })
   const popover = openRowMenu(node, x, y, form)
 }
 
-/** `Rename…` on a group row: keeps the group id so Favorites, Hidden, manual order and collapsed state stay intact. */
-function showRenameGroupForm(node: GroupNode, groupId: string, x: number, y: number): void {
+/** `Edit…` on a group row: name and colour; keeps the group id so Favorites, Hidden, manual order and collapsed state stay intact. */
+function showEditGroupForm(node: GroupNode, groupId: string, x: number, y: number): void {
   const form = buildEditForm({
     name: node.label,
-    title: 'Rename group',
-    onSave: (name) => {
+    title: 'Edit group',
+    color: state.groups.find((group) => group.id === groupId)?.color ?? NEUTRAL_GROUP_COLOR,
+    onSave: (name, color) => {
       popover.close()
-      if (name === node.label) return
-      renameGroupId(groupId, name)
+      editGroupId(groupId, name, color)
     }
   })
   const popover = openRowMenu(node, x, y, form)
@@ -943,9 +945,9 @@ function saveGroups(groups: readonly UserGroup[]): void {
   orca.storage.set(GROUPS_STORAGE_KEY, [...groups]).catch(flash)
 }
 
-function createGroupForProject(projectKey: string, name: string, secondProjectKey?: string): void {
+function createGroupForProject(projectKey: string, name: string, color: string, secondProjectKey?: string): void {
   const keys = secondProjectKey ? [projectKey, secondProjectKey] : projectKey
-  const created = createGroup(state.groups, name, keys)
+  const created = createGroup(state.groups, name, keys, undefined, color)
   if (!created) return
   let nextFavorites = syncGroupKeys(state.favorites, created.groups, projectKey)
   if (secondProjectKey) nextFavorites = syncGroupKeys(nextFavorites, created.groups, secondProjectKey)
@@ -997,8 +999,8 @@ function removeProjectFromGroupKey(projectKey: string): void {
   saveGroups(next.groups)
 }
 
-function renameGroupId(groupId: string, name: string): void {
-  const next = renameGroup(state.groups, groupId, name)
+function editGroupId(groupId: string, name: string, color: string): void {
+  const next = editGroup(state.groups, groupId, name, color)
   if (next) saveGroups(next)
 }
 

@@ -132,7 +132,14 @@ export function groupTree(
         }
         if (children.length === 0) continue
         children.sort((a, b) => compareNodes(a, b, sort, dir, orderMap))
-        groupNodes.push({ kind: 'group', key: groupKey(group.id), label: group.name, userGroup: true, children })
+        groupNodes.push({
+          kind: 'group',
+          key: groupKey(group.id),
+          label: group.name,
+          userGroup: true,
+          ...(group.color ? { color: group.color } : {}),
+          children
+        })
       }
       const ungrouped = sorted.filter((project) => !groupedKeys.has(project.key))
       const combined: TreeNode[] = [...groupNodes, ...ungrouped]

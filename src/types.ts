@@ -17,6 +17,8 @@ export type GroupNode = {
   section?: true
   /** A user-made project group, drawn with Folder icon, name, chevron and latest activity age. Set by the panel. */
   userGroup?: true
+  /** A user group's colour (`UserGroup.color`); absent draws it uncoloured. Set by the panel. */
+  color?: string
 }
 
 /** A project's own icon, as Orca shows it; an absent icon falls back to the default box. */

@@ -1,4 +1,5 @@
-// User-made project groups: pure state helpers, parsing, pruning, creation, renaming, and ungrouping. No DOM.
+// User-made project groups: pure state helpers, parsing, pruning, creation, editing, and ungrouping. No DOM.
+import { normalizeGroupColor, rowGroupColor } from './group-color'
 import { canonicalHiddenKey } from './hidden'
 import type { ManualOrder } from './manual-order'
 
@@ -9,6 +10,15 @@ export type UserGroup = {
   id: string
   name: string
   projects: string[]
+  /** One of `GROUP_COLORS` (`group-color.ts`); absent or neutral draws the group uncoloured. */
+  color?: string
+}
+
+/** `group` with `color` set, or without a colour field when `color` is neutral or not a palette colour. */
+function withColor(group: UserGroup, color: unknown): UserGroup {
+  const base: UserGroup = { id: group.id, name: group.name, projects: group.projects }
+  const kept = rowGroupColor(color)
+  return kept ? { ...base, color: kept } : base
 }
 
 export function groupKey(id: string): string {
@@ -65,7 +75,8 @@ export function parseGroups(stored: unknown): UserGroup[] {
     }
     if (projects.length === 0) continue
     seenIds.add(record.id)
-    result.push({ id: record.id, name, projects })
+    const color = normalizeGroupColor(record.color)
+    result.push(color ? { id: record.id, name, projects, color } : { id: record.id, name, projects })
   }
   return result
 }
@@ -128,7 +139,8 @@ export function createGroup(
   groups: readonly UserGroup[],
   name: string,
   projectKeys: string | readonly string[],
-  id?: string
+  id?: string,
+  color?: string
 ): { groups: UserGroup[]; group: UserGroup } | null {
   const trimmed = name.trim()
   if (trimmed === '') return null
@@ -144,19 +156,18 @@ export function createGroup(
   for (const key of projects) {
     cleaned = removeProjectFromGroup(cleaned, key)
   }
-  const group: UserGroup = {
-    id: id ?? generateGroupId(cleaned),
-    name: trimmed,
-    projects
-  }
+  const group = withColor({ id: id ?? generateGroupId(cleaned), name: trimmed, projects }, color)
   return { groups: [...cleaned, group], group }
 }
 
-/** Renames a group while keeping its id and projects. Returns `null` when `name` is empty or whitespace-only. */
-export function renameGroup(groups: readonly UserGroup[], groupId: string, name: string): UserGroup[] | null {
+/**
+ * `Edit…`: sets a group's name and colour while keeping its id and projects; neutral or no colour clears it.
+ * Returns `null` when `name` is empty or whitespace-only.
+ */
+export function editGroup(groups: readonly UserGroup[], groupId: string, name: string, color?: string): UserGroup[] | null {
   const trimmed = name.trim()
   if (trimmed === '') return null
-  return groups.map((group) => (group.id === groupId ? { ...group, name: trimmed } : group))
+  return groups.map((group) => (group.id === groupId ? withColor({ ...group, name: trimmed }, color) : group))
 }
 
 export type GroupPlacement = {

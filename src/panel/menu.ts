@@ -2,6 +2,7 @@
 // buttons, agent rows with a chevron segment, and a flyout for the chosen agent. A plugin cannot
 // draw outside its frame, so both live inside the panel and are kept in view.
 import { agentFlyoutWidth, fitFlyoutWidth, FLYOUT_EDGE, flyoutCovers as coversMenu, flyoutLeft, flyoutTop } from './flyout'
+import { GROUP_COLORS, NEUTRAL_GROUP_COLOR, normalizeGroupColor } from './group-color'
 import { icon } from './icons'
 import { setTip } from './tooltip'
 
@@ -247,19 +248,19 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
 }
 
 export type GroupMenuOptions = {
-  onRename: () => void
+  onEdit: () => void
   onUngroup: () => void
   favorite?: { active: boolean; onToggle: () => void }
   hidden: { active: boolean; onToggle: () => void }
 }
 
-/** The menu of a user group row: Rename, Ungroup all projects, Favorites, Hide/Unhide; no New tab or New workspace. */
+/** The menu of a user group row: Edit (name and colour), Ungroup all projects, Favorites, Hide/Unhide; no New tab or New workspace. */
 export function buildGroupMenu(options: GroupMenuOptions): HTMLElement {
   const menu = el('div', 'menu')
   menu.setAttribute('role', 'menu')
   type Entry = readonly ['edit' | 'folderX' | 'star' | 'eye' | 'eye-off', string, () => void]
   const top: Entry[] = [
-    ['edit', 'Rename…', options.onRename],
+    ['edit', 'Edit…', options.onEdit],
     ['folderX', 'Ungroup all projects', options.onUngroup]
   ]
   const bottom: Entry[] = []
@@ -366,11 +367,56 @@ export type EditFormOptions = {
   name: string
   title?: string
   submitLabel?: string
-  /** Called with the trimmed name when it is not blank. */
-  onSave: (name: string) => void
+  /** A group form: adds a `Color` swatch row with this colour selected, and Tab moves focus instead of closing. */
+  color?: string
+  /** Called with the trimmed name when it is not blank, and the selected colour in a group form. */
+  onSave: (name: string, color: string) => void
 }
 
-/** One-field name form (`Edit Details…`, `New group`, `Rename…`); Enter saves, Escape and Tab cancel. */
+/** The `Color` row of a group form: Orca's 8 project colours as round swatches, one selected (a radio group). */
+function buildSwatchRow(selected: string): { field: HTMLElement; row: HTMLElement; value: () => string } {
+  const field = el('div', 'edit-label')
+  const caption = el('span', '')
+  caption.id = 'group-color-label'
+  caption.textContent = 'Color'
+  const row = el('div', 'swatches')
+  row.setAttribute('role', 'radiogroup')
+  row.setAttribute('aria-labelledby', caption.id)
+  const swatches = GROUP_COLORS.map(({ value, name }) => {
+    const swatch = el('button', 'swatch')
+    swatch.type = 'button'
+    swatch.setAttribute('role', 'radio')
+    swatch.setAttribute('aria-label', name)
+    swatch.dataset.color = value
+    swatch.style.backgroundColor = value
+    return swatch
+  })
+  let at = Math.max(0, swatches.findIndex((swatch) => swatch.dataset.color === (normalizeGroupColor(selected) ?? NEUTRAL_GROUP_COLOR)))
+  const select = (index: number): void => {
+    at = index
+    swatches.forEach((swatch, i) => {
+      swatch.setAttribute('aria-checked', String(i === at))
+      // Roving tab stop: Tab enters the row once, on the selected swatch.
+      swatch.tabIndex = i === at ? 0 : -1
+    })
+  }
+  swatches.forEach((swatch, i) => swatch.addEventListener('click', () => select(i)))
+  row.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    select((at + (event.key === 'ArrowRight' ? 1 : swatches.length - 1)) % swatches.length)
+    swatches[at].focus()
+  })
+  select(at)
+  row.append(...swatches)
+  field.append(caption, row)
+  return { field, row, value: () => swatches[at].dataset.color ?? NEUTRAL_GROUP_COLOR }
+}
+
+/**
+ * Name form (`Edit Details…`, and with `color` the group forms `New group` and `Edit group`). Enter saves, Escape cancels;
+ * Tab cancels the one-field form and moves between name, swatch row and Save in a group form.
+ */
 export function buildEditForm(options: EditFormOptions): HTMLElement {
   const form = el('form', 'edit-form')
   const title = el('div', 'options-title')
@@ -391,15 +437,33 @@ export function buildEditForm(options: EditFormOptions): HTMLElement {
   }
   input.addEventListener('input', sync)
   sync()
+  const swatches = options.color === undefined ? null : buildSwatchRow(options.color)
   form.addEventListener('submit', (event) => {
     event.preventDefault()
     const name = input.value.trim()
-    if (name !== '') options.onSave(name)
+    if (name !== '') options.onSave(name, swatches?.value() ?? '')
   })
   form.addEventListener('keydown', (event) => {
-    if (event.key === 'Tab') closePopover()
+    if (event.key !== 'Tab') {
+      // A swatch is a button, so Enter on it would only select; in the form Enter saves.
+      if (event.key === 'Enter' && swatches?.row.contains(event.target as Node)) {
+        event.preventDefault()
+        form.requestSubmit()
+      }
+      return
+    }
+    if (!swatches) {
+      closePopover()
+      return
+    }
+    event.preventDefault()
+    const stops = [input, swatches.row.querySelector<HTMLElement>('[tabindex="0"]'), save].filter(
+      (stop): stop is HTMLElement => stop !== null && !(stop instanceof HTMLButtonElement && stop.disabled)
+    )
+    const from = stops.findIndex((stop) => stop.contains(document.activeElement))
+    stops[(from + (event.shiftKey ? stops.length - 1 : 1) + stops.length) % stops.length]?.focus()
   })
-  form.append(title, label, save)
+  form.append(title, label, ...(swatches ? [swatches.field] : []), save)
   // Select the old name so typing replaces it.
   queueMicrotask(() => input.select())
   return form

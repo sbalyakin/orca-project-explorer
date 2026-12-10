@@ -126,6 +126,9 @@ html.dark .row.current {
 .glyph { color: var(--orca-muted-foreground); }
 .glyph svg { width: 15px; height: 15px; }
 .row.group .glyph { color: #737373; } /* Orca's default project badge colour (DEFAULT_REPO_BADGE_COLOR) */
+/* A coloured user group's name: Orca's soft-mark foreground shade per theme, set inline by view.ts (group-color.ts). */
+.label.group-colored { color: var(--group-name-light); }
+html.dark .label.group-colored { color: var(--group-name-dark); }
 .project-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 4px; overflow: hidden; }
 .project-badge .project-icon { width: 14px; height: 14px; }
 .project-badge .project-image { width: 100%; height: 100%; object-fit: contain; }
@@ -345,6 +348,15 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
 .btn.destructive:hover, html.dark .btn.destructive:hover { background: color-mix(in srgb, var(--orca-destructive) 90%, transparent); }
 .edit-save { align-self: flex-end; margin: 0 6px 4px; }
 .edit-save:disabled { opacity: .5; pointer-events: none; }
+/* Group colour swatches, after Orca's RepositoryIconColorSection (gap-2, ring-2 ring-foreground ring-offset-2 when selected,
+   hover:ring-1 muted-foreground) but round, and neutral a plain grey circle. */
+.swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 2px; }
+.swatch {
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; outline: none; cursor: pointer; transition: box-shadow .15s;
+}
+.swatch:hover { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3px var(--orca-muted-foreground); }
+.swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 4px var(--orca-foreground); }
+.swatch:focus-visible { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 4px var(--orca-foreground), 0 0 0 7px color-mix(in srgb, var(--orca-ring) 50%, transparent); }
 .setup { display: flex; flex-direction: column; width: 100%; min-height: 0; }
 .cmd-input { display: flex; align-items: center; flex: none; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--orca-border); }
 .cmd-input svg { flex: none; width: 14px; height: 14px; margin-right: 8px; opacity: .5; }

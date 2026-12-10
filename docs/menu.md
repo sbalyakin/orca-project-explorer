@@ -41,6 +41,15 @@ Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-
 - Rows are plain group names, no icon. The item shows a right chevron and keeps the hover wash (`.menu-item.open`) while the submenu is open.
 - Entering another item of the menu closes it after 250 ms (`SUBMENU_GRACE_MS`, `main.ts`) unless the pointer is then over the submenu, so a diagonal path across the next item keeps it open.
 
+## Group forms: `New group` and `Edit group` (2026-12-10)
+
+`buildEditForm` in `menu.ts` with `color` set. Not checked live yet.
+
+- Opened by `New group from project`, the create-group drop onto a project row (title `New group`, button `Create`, neutral preselected) and the group row's `Edit…` (title `Edit group`, button `Save`, the group's colour preselected, neutral when it has none). `Edit…` replaced `Rename…` (user request).
+- Below `Name`: a `Color` label and one row of 8 round swatches in `GROUP_COLORS` order, after Orca's `settings/repository/identity/RepositoryIconColorSection.tsx` (ring on the selected one), but round and with neutral a plain grey circle instead of Orca's `Sparkles` / conic "auto" swatch, since the plugin has no automatic colour.
+- A `radiogroup` of `radio` buttons (`aria-checked`, `aria-label` = colour name) with a roving tab stop on the selected swatch. Left/Right move the selection (wrapping). A click only selects; `Create`/`Save` or Enter (also on a swatch) saves name and colour; Escape closes and changes nothing.
+- Tab / Shift+Tab cycle name field -> selected swatch -> `Save` (a disabled `Save` is skipped) and never close the form. The workspace `Edit Details…` form has no `color`, so Tab still closes it.
+
 ## Icons
 
 `build.py` reads Orca's icon components and bundled PNG favicons and writes `src/panel/agent-icon-data.ts` (11 SVG glyphs, 33 PNG data URIs). It also writes `src/panel/lucide-data.ts`.

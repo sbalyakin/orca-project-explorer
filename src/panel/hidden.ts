@@ -138,6 +138,7 @@ export function buildHiddenSection(
       key: `${HIDDEN_PREFIX}${gKey}`,
       label: group.name,
       userGroup: true,
+      ...(group.color ? { color: group.color } : {}),
       children: groupProjects
     })
   }

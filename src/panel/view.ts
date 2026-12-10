@@ -4,6 +4,7 @@ import { longAge, shortAge } from './age'
 import { detailFor, type DetailMode, type FolderMark, type GuideMode } from './display'
 import { classifyDraggable } from './drag-drop'
 import { FAVORITES_SECTION_KEY, canonicalKey } from './favorites'
+import { groupPaint } from './group-color'
 import { HIDDEN_SECTION_KEY, isHiddenCopy } from './hidden'
 import { icon, projectIcon } from './icons'
 import { rowLayout } from './layout'
@@ -200,6 +201,14 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
   const label = document.createElement('span')
   label.className = 'label'
   label.textContent = node.label
+  // Inline on the glyph and label themselves, so the drag chip, which clones both, keeps the colour.
+  const paint = isUserGroup && node.kind === 'group' ? groupPaint(node.color) : null
+  if (paint) {
+    glyph.style.color = paint.icon
+    label.classList.add('group-colored')
+    label.style.setProperty('--group-name-light', paint.nameLight)
+    label.style.setProperty('--group-name-dark', paint.nameDark)
+  }
   if (node.kind === 'group' && node.section) {
     el.classList.add('section')
     // A status section reads `title count chevron`; it has no folder mark and no status of its own.

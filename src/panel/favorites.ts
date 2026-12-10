@@ -159,6 +159,7 @@ export function buildFavoritesSection(
         key: `${FAV_PREFIX}${key}`,
         label: group.name,
         userGroup: true,
+        ...(group.color ? { color: group.color } : {}),
         children: groupChildren
       })
       continue
