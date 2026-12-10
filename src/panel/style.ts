@@ -133,7 +133,8 @@ html.dark .label.group-colored { color: var(--group-name-dark); }
 .project-badge .project-icon { width: 14px; height: 14px; }
 .project-badge .project-image { width: 100%; height: 100%; object-fit: contain; }
 .project-badge .project-emoji { font-size: 11px; line-height: 1; }
-.project-badge.project-letters { font-weight: 600; line-height: 1; color: var(--orca-foreground); }
+.project-badge.project-letters { font-weight: 600; line-height: 1; border-radius: 22%; background: var(--mark-bg-light); color: var(--mark-fg-light); }
+html.dark .project-badge.project-letters { background: var(--mark-bg-dark); color: var(--mark-fg-dark); }
 .row-text { display: flex; align-items: baseline; gap: 4px; flex: 1; min-width: 0; }
 .label { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
 .detail { overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; min-width: 0; font-size: 10px; line-height: 14px; color: color-mix(in srgb, var(--orca-muted-foreground) 65%, transparent); }

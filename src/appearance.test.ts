@@ -13,13 +13,19 @@ test('a row gives its icon and colour to every repository it covers', () => {
 })
 
 test('the `repo:` prefix of a row id is dropped, as the host id has none', () => {
-  const looks = parseLooks(reply([{ id: 'repo:abc', sourceRepoIds: ['abc'], repoIcon: { type: 'lucide', name: 'Rocket' } }]))
-  assert.deepEqual(looks.get('abc'), { icon: { type: 'lucide', name: 'Rocket' } })
+  const looks = parseLooks(reply([{ id: 'repo:abc', sourceRepoIds: ['abc'], badgeColor: '#ec4899', repoIcon: { type: 'lucide', name: 'Rocket' } }]))
+  assert.deepEqual(looks.get('abc'), { icon: { type: 'lucide', name: 'Rocket' }, color: '#ec4899' })
 })
 
-test('a project without an icon keeps only its colour, and unknown icon types are ignored', () => {
-  const looks = parseLooks(reply([{ id: 'x', badgeColor: '#737373', repoIcon: { type: 'weird' } }]))
-  assert.deepEqual(looks.get('x'), { color: '#737373' })
+test('a project without an icon (or with an unknown type) gets generated letters and a palette colour', () => {
+  const looks = parseLooks(
+    reply([
+      { id: 'repo:x', displayName: 'hacks', createdAt: 1, badgeColor: '#737373' },
+      { id: 'repo:y', displayName: 'hackathon', createdAt: 2, badgeColor: '#737373', repoIcon: { type: 'weird' } }
+    ])
+  )
+  assert.deepEqual(looks.get('x'), { icon: { type: 'letters', text: 'HA' }, color: '#ef4444' })
+  assert.deepEqual(looks.get('y'), { icon: { type: 'letters', text: 'HC' }, color: '#f97316' })
 })
 
 test('output that is not JSON gives no looks', () => {

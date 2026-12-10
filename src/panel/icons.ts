@@ -1,5 +1,7 @@
 import { AGENT_PNGS, AGENT_SVGS } from './agent-icon-data'
 import { LUCIDE } from './lucide-data'
+import { lettersFontScale, markColors } from './mark'
+import { DEFAULT_BADGE_COLOR } from '../repo-mark'
 import type { ProjectIcon } from '../types'
 
 // Panel icon name -> the Lucide component Orca imports for it. Shapes are generated into lucide-data.ts.
@@ -108,9 +110,10 @@ export function agentIcon(agent: string, label: string): Element {
 
 // ---------------------------------------------------------------- projects
 
-/** Orca shows a plain folder for a project without an icon; here it looks too much like a group folder, so a box stands in. */
+/** For a project without looks (none from the CLI yet, or an image that fails to load); a folder would look like a group row. */
 const DEFAULT_PROJECT_ICON = 'Box'
-const DEFAULT_BADGE_COLOR = '#737373'
+/** `.project-badge` height in `style.ts`. */
+const BADGE_SIZE = 16
 
 function lucideIcon(name: string, color: string | undefined): SVGSVGElement {
   // Orca falls back to its Folder for a name it does not know.
@@ -145,13 +148,16 @@ export function projectIcon(chosen: ProjectIcon | undefined, color: string | und
     return tintedBadge(color, emoji)
   }
   if (chosen?.type === 'letters') {
+    // Orca 1.4.304 `RepoIcon` letters: theme picked in CSS by the `dark` class on <html>.
     const badge = document.createElement('span')
     badge.className = 'project-badge project-letters'
-    const isDefault = !color || color.toLowerCase() === DEFAULT_BADGE_COLOR
-    badge.style.backgroundColor = isDefault ? 'color-mix(in srgb, var(--orca-foreground) 14%, transparent)' : color
-    if (!isDefault) badge.style.color = '#fff'
+    for (const scheme of ['light', 'dark'] as const) {
+      const colors = markColors(color, scheme)
+      badge.style.setProperty(`--mark-bg-${scheme}`, colors.background)
+      badge.style.setProperty(`--mark-fg-${scheme}`, colors.foreground)
+    }
     const text = chosen.text.slice(0, 2)
-    badge.style.fontSize = Array.from(text).length > 1 ? '9px' : '11px'
+    badge.style.fontSize = `${(lettersFontScale(text) * BADGE_SIZE).toFixed(2)}px`
     badge.textContent = text
     return badge
   }

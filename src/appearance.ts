@@ -2,6 +2,7 @@
 // come from `orca project list --json`, whose rows carry `repoIcon` and `badgeColor`.
 import { execFile } from 'node:child_process'
 import { childEnv, findCommand } from './catalog/run'
+import { assignMarks } from './repo-mark'
 import type { ProjectLook } from './tree'
 import type { ProjectIcon } from './types'
 
@@ -35,11 +36,19 @@ export function parseLooks(stdout: string): Map<string, ProjectLook> {
     return looks
   }
   if (!Array.isArray(rows)) return looks
-  for (const row of rows as Record<string, unknown>[]) {
-    const look: ProjectLook = {}
-    const icon = iconOf(row.repoIcon)
-    if (icon) look.icon = icon
-    if (typeof row.badgeColor === 'string') look.color = row.badgeColor
+  const list = (rows as Record<string, unknown>[]).filter((row) => row && typeof row === 'object')
+  const keyOf = (row: Record<string, unknown>, index: number): string => (typeof row.id === 'string' ? row.id : `\0${index}`)
+  const marks = assignMarks(
+    list.map((row, index) => ({
+      id: keyOf(row, index),
+      displayName: typeof row.displayName === 'string' ? row.displayName : '',
+      createdAt: typeof row.createdAt === 'number' ? row.createdAt : 0,
+      icon: iconOf(row.repoIcon),
+      badgeColor: row.badgeColor
+    }))
+  )
+  for (const [index, row] of list.entries()) {
+    const look: ProjectLook = { ...marks.get(keyOf(row, index)) }
     const ids = Array.isArray(row.sourceRepoIds) ? row.sourceRepoIds : []
     for (const id of [row.id, ...ids]) if (typeof id === 'string') looks.set(id.replace(/^repo:/, ''), look)
   }

@@ -1,22 +1,14 @@
 // Colours of user-made project groups: Orca's 8 project colours and the contrast-shifted name shade. No DOM.
-// Palette copied from Orca's `src/shared/repository/appearance/repo-badge-color.ts` (`REPO_COLORS`).
+// Palette and hex normalizer live in `../repo-mark.ts` (Orca's `REPO_COLORS` and `T_`).
+import { DEFAULT_BADGE_COLOR, normalizeBadgeColor, PALETTE } from '../repo-mark'
+
+const COLOR_NAMES = ['Neutral', 'Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Purple', 'Pink']
 
 /** Orca's `REPO_COLORS`, in the order its colour section shows them. */
-export const GROUP_COLORS = [
-  { value: '#737373', name: 'Neutral' },
-  { value: '#ef4444', name: 'Red' },
-  { value: '#f97316', name: 'Orange' },
-  { value: '#eab308', name: 'Yellow' },
-  { value: '#22c55e', name: 'Green' },
-  { value: '#14b8a6', name: 'Teal' },
-  { value: '#8b5cf6', name: 'Purple' },
-  { value: '#ec4899', name: 'Pink' }
-] as const
+export const GROUP_COLORS = PALETTE.map((value, index) => ({ value, name: COLOR_NAMES[index] }))
 
 /** Orca's `DEFAULT_REPO_BADGE_COLOR`: a group with it (or with none) draws as an uncoloured group. */
-export const NEUTRAL_GROUP_COLOR = '#737373'
-
-const HEX_COLOR_PATTERN = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i
+export const NEUTRAL_GROUP_COLOR = DEFAULT_BADGE_COLOR
 
 export type GroupPaint = { icon: string; nameLight: string; nameDark: string }
 
@@ -29,12 +21,8 @@ export function groupPaint(value: unknown): GroupPaint | null {
 
 /** The palette colour `value` names (case-insensitive, 3-digit hex expanded), else `null`. */
 export function normalizeGroupColor(value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  const match = value.trim().match(HEX_COLOR_PATTERN)
-  if (!match) return null
-  const raw = match[1].toLowerCase()
-  const hex = `#${raw.length === 3 ? [...raw].map((part) => part + part).join('') : raw}`
-  return GROUP_COLORS.some((color) => color.value === hex) ? hex : null
+  const hex = normalizeBadgeColor(value)
+  return hex && PALETTE.includes(hex) ? hex : null
 }
 
 /** The colour a group row is painted with, or `null` for an uncoloured (absent, unknown or neutral) group. */
@@ -46,7 +34,7 @@ export function rowGroupColor(value: unknown): string | null {
 const NAME_MIN_CONTRAST = 4.5 // WCAG AA for normal text
 const NAME_SHIFT_STEPS = 20 // shift goes 0, 0.05, ..., 1
 // Orca's worst-case sidebar card surfaces: --worktree-sidebar-accent (#353535 dark, #eaeaea light).
-const ROW_SURFACE = { dark: [53, 53, 53], light: [234, 234, 234] }
+export const ROW_SURFACE ={ dark: [53, 53, 53], light: [234, 234, 234] }
 
 export type ColorScheme = 'light' | 'dark'
 
@@ -58,7 +46,7 @@ function toHex(channels: readonly number[]): string {
   return `#${channels.map((value) => Math.round(value).toString(16).padStart(2, '0')).join('')}`
 }
 
-function channelsLuminance(channels: readonly number[]): number {
+export function channelsLuminance(channels: readonly number[]): number {
   const [r, g, b] = channels.map((value) => {
     const unit = value / 255
     return unit <= 0.03928 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4
