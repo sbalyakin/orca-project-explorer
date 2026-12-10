@@ -2,19 +2,40 @@
 // agent in a workspace. Orca wraps this module in a page; there is no build step.
 import type {} from 'orca/frame'
 import '../protocol'
-import { CHANGED_FILES_NOTE, isOpenable, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TreeNode, type WorkspaceNode } from '../types'
+import { CHANGED_FILES_NOTE, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TreeNode, type WorkspaceNode } from '../types'
 import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, pruneTitles, recordTitle, type DisplayOptions, type WorkspaceTexts } from './display'
 import { agentLabel, defaultAgents, parseStoredAgents } from './agents'
 import { agentIcon, icon, projectIcon, type IconName } from './icons'
 import { readPluginFontCache, restorePluginFont, syncPluginFont } from './fontload'
 import { buildLauncher, type LauncherChoice } from './launcher'
-import { buildDeleteConfirm, buildEditForm, buildMainMenu, buildRowMenu, closePopover, openPopover, type Popover } from './menu'
+import { buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRowMenu, closePopover, openPopover, type Popover } from './menu'
 import { buildOptionsMenu, buildSortMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { groupTree } from './grouping'
-import { isProjectRow, resolveDropAction, type DragSection, type DragSource, type DropAction, type DropTargetInfo } from './drag-drop'
+import { dropBand, dropLineDepth, isProjectRow, projectsDragOptions, resolveDropAction, showsCreateGroupHint, type DragSection, type DragSource, type DropAction, type DropTargetInfo } from './drag-drop'
+import { rowLayout } from './layout'
 import { FAVORITES_SECTION_KEY, addFavorite, canonicalKey, isFavoriteCopy, parseFavorites, pruneFavorites, removeFavorite, reorderFavorites, toggleFavorite } from './favorites'
-import { HIDDEN_SECTION_KEY, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, pruneHidden, removeHidden, resolveReveal, splitSections } from './hidden'
+import {
+  GROUPS_STORAGE_KEY,
+  createGroup,
+  groupIdFromKey,
+  groupKey,
+  groupOfProject,
+  isUserGroupKey,
+  moveProjectToGroup,
+  parseGroups,
+  projectGroupMenu,
+  pruneGroups,
+  removeProjectFromGroup,
+  removeProjectFromGroupWithFavorites,
+  renameGroup,
+  replaceInManualOrder,
+  syncGroupKeys,
+  ungroup,
+  unhideWithGroups,
+  type UserGroup
+} from './groups'
+import { HIDDEN_SECTION_KEY, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, pruneHidden, resolveReveal, splitSections } from './hidden'
 import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, pruneManualOrder, reorderProjects, type ManualOrder } from './manual-order'
 import { allCollapsed, canRename, filterNodes, keepLooks, navigate, projectOf, projectsOf, toggleAllCollapsed, visibleRows, type NavKey, type Row } from './rows'
 import { applyMonitoring, prunePanes, recordPane, workspaceIds, type PaneStates } from './monitoring'
@@ -52,6 +73,7 @@ type State = {
   manualOrder: ManualOrder
   favorites: readonly string[]
   hidden: readonly string[]
+  groups: readonly UserGroup[]
 }
 
 let state: State = {
@@ -67,7 +89,8 @@ let state: State = {
   display: DEFAULT_DISPLAY,
   manualOrder: EMPTY_MANUAL_ORDER,
   favorites: [],
-  hidden: []
+  hidden: [],
+  groups: []
 }
 let rows: Row[] = []
 let pendingReveal: string | null = null
@@ -124,14 +147,14 @@ function activeDisplay(): DisplayOptions {
 function shownNodes(): TreeNode[] {
   const display = activeDisplay()
   const bucket = manualOrderBucket(display.group)
-  return groupTree(state.tree?.nodes ?? [], display.group, display.sort, display.sortDir, state.manualOrder[bucket])
+  return groupTree(state.tree?.nodes ?? [], display.group, display.sort, display.sortDir, state.manualOrder[bucket], state.groups)
 }
 
 function projectsNodes(): TreeNode[] {
   const raw = state.tree?.nodes ?? []
   const grouped = shownNodes()
   const activeFavorites = state.tree?.demoFavorites ?? state.favorites
-  return splitSections(raw, grouped, activeFavorites, state.hidden).mainNodes
+  return splitSections(raw, grouped, activeFavorites, state.hidden, state.groups).mainNodes
 }
 
 function syncFoldButton(nodes: readonly TreeNode[]): void {
@@ -323,7 +346,7 @@ function render(scrollToSelected = false): void {
   const filtering = needle !== ''
   const favoritesDraggable = !filtering && !state.tree?.demoFavorites
   const hiddenDraggable = !filtering
-  const { favSection, mainNodes, hiddenSection } = splitSections(state.tree.nodes, grouped, activeFavorites, state.hidden)
+  const { favSection, mainNodes, hiddenSection } = splitSections(state.tree.nodes, grouped, activeFavorites, state.hidden, state.groups)
   const favNodes = favSection ? (filtering ? filterNodes(favSection.children, needle) : favSection.children) : []
   let favRows: Row[] = []
   if (favNodes.length > 0) {
@@ -417,6 +440,7 @@ function render(scrollToSelected = false): void {
             : 'No projects yet'
     )
   } else {
+    const dragOpts = projectsDragOptions(display.group, display.sort, filtering, Boolean(state.tree?.demoFavorites))
     renderRows(treeEl, treeRows, {
       ...state,
       detailMode: display.detail,
@@ -424,10 +448,11 @@ function render(scrollToSelected = false): void {
       guides: display.group === 'folder' ? display.guides : 'none',
       flat: display.group === 'none',
       showTime: display.time === 'show',
-      draggable: display.sort === 'manual' && needle === '',
+      draggable: dragOpts.manualReorder,
       favorites: favoritesSet,
-      favoritesDraggable,
-      hiddenDraggable,
+      favoritesDraggable: dragOpts.favoritesEnabled,
+      hiddenDraggable: Boolean(dragOpts.hiddenEnabled),
+      groupsDraggable: Boolean(dragOpts.groupsEnabled),
       titles
     })
   }
@@ -470,7 +495,8 @@ function reveal(workspaceId: string | null): void {
     state.hidden,
     state.collapsed,
     state.selectedKey,
-    workspaceId
+    workspaceId,
+    state.groups
   )
   // A workspace that is not in the tree yet (just created) is revealed after the next load.
   pendingReveal = result.pendingReveal
@@ -534,11 +560,16 @@ async function reload(): Promise<void> {
     knownWorkspaceIds = ids
     pruneTitles(titles, ids)
     if (!loaded.demoFavorites) {
-      const prunedOrder = pruneManualOrder(state.manualOrder, new Set(projectsOf(loaded.nodes).map((project) => project.key)))
+      const presentProjectKeys = new Set(projectsOf(loaded.nodes).map((project) => project.key))
+      const prunedGroups = pruneGroups(state.groups, presentProjectKeys)
+      const activeGroups = prunedGroups ?? state.groups
+      if (prunedGroups) saveGroups(prunedGroups)
+      const validGroupKeys = new Set(activeGroups.map((group) => groupKey(group.id)))
+      const prunedOrder = pruneManualOrder(state.manualOrder, new Set([...presentProjectKeys, ...validGroupKeys]))
       if (prunedOrder) setManualOrder(prunedOrder)
-      const prunedFavorites = pruneFavorites(state.favorites, loaded.nodes)
+      const prunedFavorites = pruneFavorites(state.favorites, loaded.nodes, validGroupKeys)
       if (prunedFavorites) setFavorites(prunedFavorites)
-      const prunedHidden = pruneHidden(state.hidden, loaded.nodes)
+      const prunedHidden = pruneHidden(state.hidden, loaded.nodes, validGroupKeys)
       if (prunedHidden) saveHidden(prunedHidden)
     }
     loadTitles()
@@ -602,23 +633,102 @@ async function loadLast(agent: string): Promise<LastChoice> {
   }
 }
 
+/** How long the `Move to group` submenu stays open after the pointer enters another item of its menu. */
+const SUBMENU_GRACE_MS = 250
+
 /** Counts menus opened, so closing an older one (when a new one replaces it) does not unmark the new row. */
 let menuCount = 0
 
-/** The menu for a row, opened at a screen point: a project gets New tab / New workspace, a worktree New tab only. */
+/** The menu for a row, opened at a screen point: a project gets New tab / New workspace, a worktree New tab only, a user group its group menu. */
 function showMenu(row: Row, x: number, y: number): void {
   const { node } = row
+  if (node.kind === 'group' && node.userGroup) {
+    showGroupMenu(node, x, y)
+    return
+  }
   if (node.kind !== 'workspace') return
   showRowMenu(node, x, y)
 }
 
 /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
 function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
+  const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
+  const groupMenu = canGroup
+    ? projectGroupMenu(
+        state.groups.filter((group) => !state.hidden.includes(groupKey(group.id))),
+        node.key,
+        activeDisplay().group
+      )
+    : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
+  let submenuCloseTimer = 0
   const menu = buildRowMenu({
     onNewTab: () => {
       popover.close()
       showWorkspaceMenu(node, x, y)
     },
+    ...(groupMenu.showNewGroup
+      ? {
+          onNewGroup: () => {
+            popover.close()
+            showNewGroupForm(node, x, y)
+          }
+        }
+      : {}),
+    ...(groupMenu.showRemoveFromGroup
+      ? {
+          onRemoveFromGroup: () => {
+            popover.close()
+            removeProjectFromGroupKey(node.key)
+          }
+        }
+      : {}),
+    ...(groupMenu.moveToGroups.length > 0
+      ? {
+          moveToGroup: {
+            onOpen: (anchor, byHover) => {
+              window.clearTimeout(submenuCloseTimer)
+              const open = popover.flyoutElement()
+              if (open) {
+                // Already open: a click, Enter or Right moves the keyboard into it.
+                if (!byHover) open.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+                return
+              }
+              const submenu = (showBack: boolean): HTMLElement =>
+                buildMoveToGroupMenu({
+                  groups: groupMenu.moveToGroups.map((group) => ({ id: group.id, name: group.name })),
+                  onPick: (groupId) => {
+                    popover.close()
+                    moveProjectToGroupId(node.key, groupId)
+                  },
+                  onBack: () => popover.closeFlyout(true),
+                  showBack
+                })
+              const plain = submenu(false)
+              const covers = popover.flyoutCovers(popover.measureFlyout(plain))
+              // Over the menu it would hide the item under the pointer, so only a click or a key opens it then.
+              if (byHover && covers) return
+              anchor.classList.add('open')
+              anchor.setAttribute('aria-expanded', 'true')
+              popover.flyout(
+                anchor,
+                covers ? submenu(true) : plain,
+                () => {
+                  anchor.classList.remove('open')
+                  anchor.setAttribute('aria-expanded', 'false')
+                },
+                { fit: true, focus: !byHover }
+              )
+            },
+            onHoverOther: () => {
+              window.clearTimeout(submenuCloseTimer)
+              // A short grace, so a diagonal path from the item to the submenu across the next item keeps it open.
+              submenuCloseTimer = window.setTimeout(() => {
+                if (!popover.flyoutElement()?.matches(':hover')) popover.closeFlyout()
+              }, SUBMENU_GRACE_MS)
+            }
+          }
+        }
+      : {}),
     ...(!isHiddenCopy(node.key)
       ? {
           favorite: {
@@ -678,7 +788,72 @@ function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
           }
         })
   })
+  const popover = openRowMenu(node, x, y, menu, () => window.clearTimeout(submenuCloseTimer))
+}
+
+/** Menu for a user-made project group row: Rename, Ungroup all projects, Favorites, Hide/Unhide. */
+function showGroupMenu(node: GroupNode, x: number, y: number): void {
+  const groupId = groupIdFromKey(node.key)
+  if (!groupId) return
+  const hidden = isHiddenCopy(node.key)
+  const menu = buildGroupMenu({
+    onRename: () => {
+      popover.close()
+      showRenameGroupForm(node, groupId, x, y)
+    },
+    onUngroup: () => {
+      popover.close()
+      ungroupId(groupId)
+    },
+    ...(!hidden
+      ? {
+          favorite: {
+            active: state.favorites.includes(canonicalKey(node.key)),
+            onToggle: () => {
+              popover.close()
+              toggleFavoriteKey(node.key)
+            }
+          }
+        }
+      : {}),
+    hidden: {
+      active: hidden,
+      onToggle: () => {
+        popover.close()
+        if (hidden) unhideProjectKey(node.key)
+        else hideProjectKey(node.key)
+      }
+    }
+  })
   const popover = openRowMenu(node, x, y, menu)
+}
+
+/** `New group from project` (and the create-group drop): a `New group` name field; saving creates a new group containing `node` (and optionally `secondProjectKey`). */
+function showNewGroupForm(node: WorkspaceNode, x: number, y: number, secondProjectKey?: string): void {
+  const form = buildEditForm({
+    name: '',
+    title: 'New group',
+    submitLabel: 'Create',
+    onSave: (name) => {
+      popover.close()
+      createGroupForProject(node.key, name, secondProjectKey)
+    }
+  })
+  const popover = openRowMenu(node, x, y, form)
+}
+
+/** `Rename…` on a group row: keeps the group id so Favorites, Hidden, manual order and collapsed state stay intact. */
+function showRenameGroupForm(node: GroupNode, groupId: string, x: number, y: number): void {
+  const form = buildEditForm({
+    name: node.label,
+    title: 'Rename group',
+    onSave: (name) => {
+      popover.close()
+      if (name === node.label) return
+      renameGroupId(groupId, name)
+    }
+  })
+  const popover = openRowMenu(node, x, y, form)
 }
 
 /** `Edit Details…`: a name field in place of the row menu; saving renames the workspace and reloads the tree. */
@@ -763,6 +938,82 @@ function setManualOrder(manualOrder: ManualOrder): void {
   orca.storage.set(MANUAL_ORDER_KEY, manualOrder).catch(flash)
 }
 
+function saveGroups(groups: readonly UserGroup[]): void {
+  setState({ groups })
+  orca.storage.set(GROUPS_STORAGE_KEY, [...groups]).catch(flash)
+}
+
+function createGroupForProject(projectKey: string, name: string, secondProjectKey?: string): void {
+  const keys = secondProjectKey ? [projectKey, secondProjectKey] : projectKey
+  const created = createGroup(state.groups, name, keys)
+  if (!created) return
+  let nextFavorites = syncGroupKeys(state.favorites, created.groups, projectKey)
+  if (secondProjectKey) nextFavorites = syncGroupKeys(nextFavorites, created.groups, secondProjectKey)
+  const favoritesChanged = nextFavorites.length !== state.favorites.length
+  if (state.display.sort === 'manual' && state.display.group === 'none') {
+    const visibleTopKeys = projectsNodes().map((node) => node.key)
+    const replaced = replaceInManualOrder(state.manualOrder.flat, visibleTopKeys, canonicalKey(projectKey), groupKey(created.group.id))
+    const nextFlat = secondProjectKey ? replaced.filter((key) => key !== canonicalKey(secondProjectKey)) : replaced
+    const nextManualOrder = { ...state.manualOrder, flat: nextFlat }
+    setState({
+      groups: created.groups,
+      manualOrder: nextManualOrder,
+      ...(favoritesChanged ? { favorites: nextFavorites } : {})
+    })
+    orca.storage.set(GROUPS_STORAGE_KEY, created.groups).catch(flash)
+    orca.storage.set(MANUAL_ORDER_KEY, nextManualOrder).catch(flash)
+    if (favoritesChanged) orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
+    return
+  }
+  if (favoritesChanged) {
+    setState({ groups: created.groups, favorites: nextFavorites })
+    orca.storage.set(GROUPS_STORAGE_KEY, created.groups).catch(flash)
+    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
+    return
+  }
+  saveGroups(created.groups)
+}
+
+function moveProjectToGroupId(projectKey: string, groupId: string): void {
+  const nextGroups = moveProjectToGroup(state.groups, projectKey, groupId)
+  const nextFavorites = syncGroupKeys(state.favorites, nextGroups, projectKey)
+  if (nextFavorites.length !== state.favorites.length) {
+    setState({ groups: nextGroups, favorites: nextFavorites })
+    orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
+    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
+    return
+  }
+  saveGroups(nextGroups)
+}
+
+function removeProjectFromGroupKey(projectKey: string): void {
+  const next = removeProjectFromGroupWithFavorites(state.groups, state.favorites, projectKey)
+  if (next.favoritesChanged) {
+    setState({ groups: next.groups, favorites: next.favorites })
+    orca.storage.set(GROUPS_STORAGE_KEY, next.groups).catch(flash)
+    orca.storage.set(FAVORITES_KEY, next.favorites).catch(flash)
+    return
+  }
+  saveGroups(next.groups)
+}
+
+function renameGroupId(groupId: string, name: string): void {
+  const next = renameGroup(state.groups, groupId, name)
+  if (next) saveGroups(next)
+}
+
+function ungroupId(groupId: string): void {
+  const next = ungroup(
+    { groups: state.groups, favorites: state.favorites, hidden: state.hidden, manualOrder: state.manualOrder },
+    groupId
+  )
+  setState({ groups: next.groups, favorites: next.favorites, hidden: next.hidden, manualOrder: next.manualOrder })
+  orca.storage.set(GROUPS_STORAGE_KEY, next.groups).catch(flash)
+  orca.storage.set(FAVORITES_KEY, next.favorites).catch(flash)
+  orca.storage.set(HIDDEN_KEY, next.hidden).catch(flash)
+  orca.storage.set(MANUAL_ORDER_KEY, next.manualOrder).catch(flash)
+}
+
 function setFavorites(favorites: readonly string[]): void {
   setState({ favorites })
   orca.storage.set(FAVORITES_KEY, [...favorites]).catch(flash)
@@ -770,7 +1021,18 @@ function setFavorites(favorites: readonly string[]): void {
 
 function toggleFavoriteKey(key: string): void {
   if (isHiddenCopy(key)) return
-  setFavorites(toggleFavorite(state.favorites, key))
+  const canonical = canonicalKey(key)
+  const adding = !state.favorites.includes(canonical)
+  const toggledFavorites = toggleFavorite(state.favorites, key)
+  if (adding && !isUserGroupKey(canonical) && groupOfProject(state.groups, canonical)) {
+    const nextGroups = removeProjectFromGroup(state.groups, canonical)
+    const nextFavorites = syncGroupKeys(toggledFavorites, nextGroups)
+    setState({ favorites: nextFavorites, groups: nextGroups })
+    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
+    orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
+    return
+  }
+  setFavorites(toggledFavorites)
 }
 
 function saveHidden(hidden: readonly string[]): void {
@@ -779,18 +1041,30 @@ function saveHidden(hidden: readonly string[]): void {
 }
 
 function hideProjectKey(key: string): void {
-  const next = hideProject(state.hidden, state.favorites, state.tree?.nodes ?? [], key)
-  if (next.favorites.length !== state.favorites.length) {
-    setState({ hidden: next.hidden, favorites: next.favorites })
+  const next = hideProject(state.hidden, state.favorites, state.tree?.nodes ?? [], key, state.groups)
+  const canonical = canonicalKey(key)
+  const leavingGroup = !isUserGroupKey(canonical) && Boolean(groupOfProject(state.groups, canonical))
+  const nextGroups = leavingGroup ? removeProjectFromGroup(state.groups, canonical) : state.groups
+  const nextFavorites = leavingGroup ? syncGroupKeys(next.favorites, nextGroups) : next.favorites
+  if (nextFavorites.length !== state.favorites.length || leavingGroup) {
+    setState({ hidden: next.hidden, favorites: nextFavorites, groups: nextGroups })
     orca.storage.set(HIDDEN_KEY, next.hidden).catch(flash)
-    orca.storage.set(FAVORITES_KEY, next.favorites).catch(flash)
+    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
+    if (leavingGroup) orca.storage.set(GROUPS_STORAGE_KEY, [...nextGroups]).catch(flash)
   } else {
     saveHidden(next.hidden)
   }
 }
 
 function unhideProjectKey(key: string): void {
-  saveHidden(removeHidden(state.hidden, key))
+  const next = unhideWithGroups(state.hidden, state.groups, key)
+  if (next.groupsChanged) {
+    setState({ hidden: next.hidden, groups: next.groups })
+    orca.storage.set(HIDDEN_KEY, next.hidden).catch(flash)
+    orca.storage.set(GROUPS_STORAGE_KEY, next.groups).catch(flash)
+    return
+  }
+  saveHidden(next.hidden)
 }
 
 /** The sort menu under the header's sort button; stays open so clicking the active mode reverses direction. */
@@ -842,7 +1116,7 @@ function defaultProject(): WorkspaceNode | null {
  * taken over (so New tab, which closes one menu and opens the next, keeps the row marked). A menu with no row
  * (the `+` one) marks nothing. Returns the popover.
  */
-function openRowMenu(node: WorkspaceNode | null, x: number, y: number, content: HTMLElement, onClose: () => void = () => {}): Popover {
+function openRowMenu(node: TreeNode | null, x: number, y: number, content: HTMLElement, onClose: () => void = () => {}): Popover {
   const menuSeq = ++menuCount
   if (node) setState({ selectedKey: node.key, menuKey: node.key })
   const popover = openPopover(
@@ -992,7 +1266,9 @@ scrollEl.addEventListener('contextmenu', (event) => {
 })
 
 function clearDropIndicator(): void {
-  pendingDrop?.rowEl?.classList.remove('drop-before', 'drop-after')
+  pendingDrop?.rowEl?.classList.remove('drop-before', 'drop-after', 'drop-into', 'drop-create-group')
+  pendingDrop?.rowEl?.querySelector('.drop-hint')?.remove()
+  pendingDrop?.rowEl?.style.removeProperty('--drop-line-left')
   favSectionEl.classList.remove('drop-target')
   hiddenSectionEl.classList.remove('drop-target')
   scrollEl.classList.remove('drop-remove')
@@ -1027,10 +1303,10 @@ scrollEl.addEventListener('dragstart', (event) => {
     event.preventDefault()
     return
   }
-  const rect = rowEl.getBoundingClientRect()
   const isProject = rowEl.dataset.dragProject === 'true'
+  const isGroup = rowEl.dataset.dragGroup === 'true'
   const canFavorite = rowEl.dataset.canFavorite === 'true'
-  const revealedFavorites = section === 'projects' && isProject && canFavorite && Boolean(favSectionEl.hidden)
+  const revealedFavorites = section === 'projects' && (isProject || isGroup) && canFavorite && Boolean(favSectionEl.hidden)
   if (revealedFavorites) {
     favSectionEl.hidden = false
     favSectionEl.classList.add('drop-reveal')
@@ -1038,7 +1314,7 @@ scrollEl.addEventListener('dragstart', (event) => {
     favChevron.replaceChildren(icon('chevron'))
     favListEl.hidden = true
   }
-  const revealedHidden = section !== 'hidden' && isProject && Boolean(hiddenSectionEl.hidden)
+  const revealedHidden = section !== 'hidden' && (isProject || isGroup) && Boolean(hiddenSectionEl.hidden)
   if (revealedHidden) {
     hiddenSectionEl.hidden = false
     hiddenSectionEl.classList.add('drop-reveal')
@@ -1052,6 +1328,7 @@ scrollEl.addEventListener('dragstart', (event) => {
     container: rowEl.dataset.container ?? '',
     section,
     isProject,
+    isGroup,
     canReorder: rowEl.dataset.canReorder === 'true',
     canFavorite,
     sourceEl: rowEl,
@@ -1062,14 +1339,22 @@ scrollEl.addEventListener('dragstart', (event) => {
   event.dataTransfer?.setData('text/plain', key)
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = 'move'
-    // Render the drag image on its own composited layer with no outer shadow, so the panel background does not bleed past rounded corners.
-    const ghost = rowEl.cloneNode(true) as HTMLElement
-    ghost.classList.add('drag-ghost')
-    ghost.style.width = `${rect.width}px`
-    ghost.style.height = `${rect.height}px`
-    document.body.appendChild(ghost)
-    event.dataTransfer.setDragImage(ghost, event.clientX - rect.left, event.clientY - rect.top)
-    requestAnimationFrame(() => ghost.remove())
+    if (typeof event.dataTransfer.setDragImage === 'function') {
+      const chip = document.createElement('div')
+      chip.className = 'drag-chip'
+      const glyph = rowEl.querySelector('.glyph')?.cloneNode(true)
+      const label = rowEl.querySelector('.label')?.cloneNode(true)
+      if (glyph) chip.appendChild(glyph)
+      if (label) chip.appendChild(label)
+      document.body.appendChild(chip)
+      try {
+        const chipRect = chip.getBoundingClientRect()
+        event.dataTransfer.setDragImage(chip, 12, Math.round(chipRect.height / 2))
+      } catch {
+        chip.remove()
+      }
+      requestAnimationFrame(() => chip.remove())
+    }
   }
   requestAnimationFrame(() => rowEl.classList.add('dragging'))
 })
@@ -1087,11 +1372,30 @@ scrollEl.addEventListener('dragover', (event) => {
   let targetRow: DropTargetInfo['row']
   if (rowEl && rowKey) {
     const rect = rowEl.getBoundingClientRect()
+    const isGroup = rowEl.dataset.userGroup === 'true'
+    const isProject = rowEl.dataset.dragProject === 'true'
+    const expanded = rowEl.getAttribute('aria-expanded') === 'true'
+    const band = dropBand(event.clientY - rect.top, rect.height)
+    const inBottomQuarter = band === 'after'
+    const inMiddleBand = band === 'middle'
+    const intoGroup =
+      dragState.isProject &&
+      isGroup &&
+      rowKey !== dragState.container &&
+      // Favorites is always ordered by hand, so its edge bands insert around the group whatever Sort by says.
+      ((zone === 'favorites' ? rowEl.dataset.canReorder === 'true' : dragState.canReorder)
+        ? inMiddleBand
+        : !(expanded && inBottomQuarter))
     targetRow = {
       key: rowKey,
       container: rowEl.dataset.container ?? '',
       canReorder: rowEl.dataset.canReorder === 'true',
-      position: event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+      position: event.clientY < rect.top + rect.height / 2 ? 'before' : 'after',
+      isProject,
+      isGroup,
+      expanded,
+      intoGroup,
+      inMiddleBand
     }
   }
   const action = resolveDropAction(dragState, { zone, row: targetRow })
@@ -1101,10 +1405,32 @@ scrollEl.addEventListener('dragover', (event) => {
   }
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+  if ((action.kind === 'add-to-group' && !action.position) || action.kind === 'create-group') {
+    if (
+      pendingDrop?.action.kind === action.kind &&
+      (action.kind === 'create-group' || !('position' in pendingDrop.action && pendingDrop.action.position)) &&
+      pendingDrop.rowEl === rowEl
+    ) {
+      return
+    }
+    clearDropIndicator()
+    rowEl?.classList.add('drop-into')
+    if (rowEl && showsCreateGroupHint(action)) {
+      rowEl.classList.add('drop-create-group')
+      const hint = document.createElement('span')
+      hint.className = 'drop-hint'
+      hint.append(icon('add'), 'New group')
+      rowEl.appendChild(hint)
+    }
+    pendingDrop = { action, rowEl }
+    return
+  }
   if (
     action.kind === 'reorder-favorites' ||
     action.kind === 'reorder-projects' ||
-    (action.kind === 'add-favorite' && action.position)
+    (action.kind === 'add-favorite' && action.position) ||
+    (action.kind === 'add-to-group' && action.position) ||
+    (action.kind === 'remove-from-group' && action.position)
   ) {
     if (
       pendingDrop?.action.kind === action.kind &&
@@ -1114,7 +1440,12 @@ scrollEl.addEventListener('dragover', (event) => {
     ) {
       return
     }
+    const lineDepth = dropLineDepth(action, rows)
+    const flat = zone === 'favorites' || state.display.group === 'none'
     clearDropIndicator()
+    if (lineDepth !== null) {
+      rowEl?.style.setProperty('--drop-line-left', `${rowLayout(lineDepth, flat).pad}px`)
+    }
     rowEl?.classList.add(action.position === 'before' ? 'drop-before' : 'drop-after')
     pendingDrop = { action, rowEl }
     return
@@ -1133,7 +1464,7 @@ scrollEl.addEventListener('dragover', (event) => {
     pendingDrop = { action, rowEl: null }
     return
   }
-  if (pendingDrop?.action.kind === action.kind) return
+  if (pendingDrop?.action.kind === action.kind && pendingDrop.rowEl === null) return
   clearDropIndicator()
   scrollEl.classList.add('drop-remove')
   pendingDrop = { action, rowEl: null }
@@ -1153,7 +1484,15 @@ scrollEl.addEventListener('drop', (event) => {
   clearDrag(!activeAction || activeAction.kind === 'none')
   if (!activeAction || activeAction.kind === 'none') return
   if (activeAction.kind === 'add-favorite') {
-    setFavorites(addFavorite(state.favorites, activeAction.key, activeAction.targetKey, activeAction.position))
+    const nextFavorites = addFavorite(state.favorites, activeAction.key, activeAction.targetKey, activeAction.position)
+    if (!isUserGroupKey(activeAction.key) && groupOfProject(state.groups, activeAction.key)) {
+      const nextGroups = removeProjectFromGroup(state.groups, activeAction.key)
+      setState({ favorites: nextFavorites, groups: nextGroups })
+      orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
+      orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
+      return
+    }
+    setFavorites(nextFavorites)
     return
   }
   if (activeAction.kind === 'remove-favorite') {
@@ -1172,9 +1511,96 @@ scrollEl.addEventListener('drop', (event) => {
     unhideProjectKey(activeAction.key)
     return
   }
+  if (activeAction.kind === 'create-group') {
+    const targetRow = rowFor(activeAction.targetKey)
+    if (targetRow && targetRow.node.kind === 'workspace') {
+      showNewGroupForm(targetRow.node, event.clientX, event.clientY, activeAction.draggedKey)
+    }
+    return
+  }
+  if (activeAction.kind === 'add-to-group') {
+    const groupId = groupIdFromKey(activeAction.groupKey)
+    if (groupId) {
+      // A group in Favorites shows group.projects in stored order, so keep the drop spot even when Sort by is not Manual.
+      const placement =
+        activeAction.position && (activeDrag.canReorder || state.favorites.includes(activeAction.groupKey))
+          ? { position: activeAction.position, targetKey: activeAction.targetKey }
+          : undefined
+      const nextGroups = moveProjectToGroup(state.groups, activeAction.projectKey, groupId, placement)
+      const nextFavorites = syncGroupKeys(state.favorites, nextGroups, activeAction.projectKey)
+      let nextManualOrder = state.manualOrder
+      if (activeDrag.canReorder && activeAction.position) {
+        const groupChildren = rows
+          .filter(
+            (row) =>
+              isProjectRow(row.node) &&
+              !isFavoriteCopy(row.node.key) &&
+              !isHiddenCopy(row.node.key) &&
+              (row.parentKey ?? '') === activeAction.groupKey
+          )
+          .map((row) => row.node.key)
+        const targetKey = activeAction.targetKey ?? groupChildren[0]
+        const position = activeAction.targetKey ? activeAction.position : 'before'
+        if (targetKey && groupChildren.includes(targetKey)) {
+          const containerKeys = groupChildren.includes(activeAction.projectKey)
+            ? groupChildren
+            : [...groupChildren, activeAction.projectKey]
+          nextManualOrder = {
+            ...state.manualOrder,
+            flat: reorderProjects(state.manualOrder.flat, containerKeys, activeAction.projectKey, targetKey, position)
+          }
+        }
+      }
+      const patch: Partial<State> = { groups: nextGroups }
+      if (nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
+      if (nextManualOrder !== state.manualOrder) patch.manualOrder = nextManualOrder
+      setState(patch)
+      orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
+      if (patch.favorites) orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
+      if (patch.manualOrder) orca.storage.set(MANUAL_ORDER_KEY, nextManualOrder).catch(flash)
+    }
+    return
+  }
+  if (activeAction.kind === 'remove-from-group') {
+    const nextGroups = removeProjectFromGroup(state.groups, activeAction.projectKey)
+    const nextFavorites = syncGroupKeys(state.favorites, nextGroups)
+    let nextManualOrder = state.manualOrder
+    if (activeDrag.canReorder && activeAction.targetKey && activeAction.position) {
+      const topKeys = rows
+        .filter(
+          (row) =>
+            (isProjectRow(row.node) || (row.node.kind === 'group' && Boolean(row.node.userGroup))) &&
+            !isFavoriteCopy(row.node.key) &&
+            !isHiddenCopy(row.node.key) &&
+            (row.parentKey ?? '') === ''
+        )
+        .map((row) => row.node.key)
+      if (topKeys.includes(activeAction.targetKey)) {
+        const containerKeys = topKeys.includes(activeAction.projectKey) ? topKeys : [...topKeys, activeAction.projectKey]
+        nextManualOrder = {
+          ...state.manualOrder,
+          flat: reorderProjects(state.manualOrder.flat, containerKeys, activeAction.projectKey, activeAction.targetKey, activeAction.position)
+        }
+      }
+    }
+    const patch: Partial<State> = { groups: nextGroups }
+    if (nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
+    if (nextManualOrder !== state.manualOrder) patch.manualOrder = nextManualOrder
+    setState(patch)
+    orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
+    if (patch.favorites) orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
+    if (patch.manualOrder) orca.storage.set(MANUAL_ORDER_KEY, nextManualOrder).catch(flash)
+    return
+  }
   const bucket = manualOrderBucket(state.display.group)
   const visibleContainerKeys = rows
-    .filter((row) => row.node.kind === 'workspace' && !row.node.linked && !isFavoriteCopy(row.node.key) && !isHiddenCopy(row.node.key) && (row.parentKey ?? '') === activeDrag.container)
+    .filter(
+      (row) =>
+        ((row.node.kind === 'workspace' && !row.node.linked) || (row.node.kind === 'group' && Boolean(row.node.userGroup))) &&
+        !isFavoriteCopy(row.node.key) &&
+        !isHiddenCopy(row.node.key) &&
+        (row.parentKey ?? '') === activeDrag.container
+    )
     .map((row) => row.node.key)
   const nextBucket = reorderProjects(state.manualOrder[bucket], visibleContainerKeys, activeAction.draggedKey, activeAction.targetKey, activeAction.position)
   setManualOrder({ ...state.manualOrder, [bucket]: nextBucket })
@@ -1327,7 +1753,7 @@ async function start(): Promise<void> {
   // At once, beside the storage reads: the worker's answer is the slow part when the cache is empty.
   void syncPluginFont()
   try {
-    const [stored, tree, sidebar, pluginFont, display, texts, manualOrder, storedFavorites, storedHidden, storedAgents] = await Promise.all([
+    const [stored, tree, sidebar, pluginFont, display, texts, manualOrder, storedFavorites, storedHidden, storedGroups, storedAgents] = await Promise.all([
       orca.storage.get(COLLAPSED_KEY),
       orca.storage.get(TREE_KEY),
       orca.storage.get(SIDEBAR_KEY),
@@ -1337,6 +1763,7 @@ async function start(): Promise<void> {
       orca.storage.get(MANUAL_ORDER_KEY),
       orca.storage.get(FAVORITES_KEY),
       orca.storage.get(HIDDEN_KEY),
+      orca.storage.get(GROUPS_STORAGE_KEY),
       orca.storage.get(INSTALLED_AGENTS_KEY)
     ])
     // Before the cached tree is drawn: a later change of font would reflow every row.
@@ -1351,6 +1778,7 @@ async function start(): Promise<void> {
       manualOrder: parseManualOrder(manualOrder),
       favorites: parseFavorites(storedFavorites),
       hidden: parseHidden(storedHidden),
+      groups: parseGroups(storedGroups),
       ...(cachedAgents ? { agents: cachedAgents } : {}),
       ...cachedTree(tree)
     })

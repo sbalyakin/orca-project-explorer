@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Attention, TreeNode, WorkspaceNode } from '../types'
-import { allCollapsed, canRename, containerKeys, keepLooks, navigate, pathTo, projectOf, projectsOf, rowDescription, toggleAllCollapsed, visibleRows } from './rows'
+import { allCollapsed, canRename, containerKeys, keepLooks, latestActiveAt, navigate, pathTo, projectOf, projectsOf, rowDescription, toggleAllCollapsed, visibleRows } from './rows'
 
 function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): TreeNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label, linked: false, attention, children }
@@ -107,4 +107,32 @@ test('filter matches a favorited worktree by its projectLabel', () => {
   const favWorktree: WorkspaceNode = { ...(ws('w', 'fix-login') as WorkspaceNode), linked: true, projectLabel: 'alpha' }
   const rows = visibleRows([favWorktree], new Set(), 'alpha')
   assert.deepEqual(rows.map((row) => row.node.key), ['ws:w'])
+})
+
+test('latestActiveAt returns the freshest activeAt across a group, its projects and worktrees, or undefined', () => {
+  const withProjects = group('group:g1', [
+    { ...(ws('a', 'alpha') as WorkspaceNode), activeAt: 1000 },
+    { ...(ws('b', 'beta') as WorkspaceNode), activeAt: 5000 },
+    ws('c', 'gamma')
+  ])
+  assert.equal(latestActiveAt(withProjects), 5000)
+
+  const withWorktrees = group('group:g2', [
+    {
+      ...(ws('p', 'proj') as WorkspaceNode),
+      activeAt: 2000,
+      children: [
+        { ...(ws('w1', 'main') as WorkspaceNode), linked: true, primary: true, activeAt: 3000 },
+        { ...(ws('w2', 'feat') as WorkspaceNode), linked: true, activeAt: 9000 }
+      ]
+    },
+    { ...(ws('q', 'other') as WorkspaceNode), activeAt: 4000 }
+  ])
+  assert.equal(latestActiveAt(withWorktrees), 9000)
+
+  const emptyActivity = group('group:g3', [
+    ws('x', 'x', 'none', [{ ...(ws('xw', 'xw') as WorkspaceNode), linked: true }]),
+    ws('y', 'y')
+  ])
+  assert.equal(latestActiveAt(emptyActivity), undefined)
 })

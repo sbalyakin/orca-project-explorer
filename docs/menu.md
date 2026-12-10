@@ -27,9 +27,19 @@ Browser and new-file icons, the gear, `Agent settings...`, row shortcut hints (`
 
 ## Flyout placement
 
-A plugin cannot draw outside its frame. `placeFlyout` in `src/panel/menu.ts` puts the flyout right of the menu, else left, else over it at the panel edge (Orca does the same in a narrow window). It tracks its own height as the list loads.
+A plugin cannot draw outside its frame. `placeFlyout` in `src/panel/menu.ts` (arithmetic in `flyout.ts`, tested) puts the flyout right of the menu, else left, else over it at the panel edge (Orca does the same in a narrow window). It tracks its own height as the list loads.
 
 Menu 288 px + flyout 416 px do not fit side by side in the usual sidebar, so "over it" is the common case (checked live 2026-11-17 at about 630 px). Then (`flyoutCovers`) two things differ from Orca on purpose (user request 2026-11-17): hovering the chevron does not open the flyout, since it would hide the menu under the pointer; and the flyout's search field starts with a back arrow instead of the magnifier, the only way back for a mouse (a click outside closes everything).
+
+## The `Move to group` submenu (2026-12-10)
+
+Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-10). Not checked live yet.
+
+- Opens on mouse hover over `Move to group` (`pointermove`, as the agent chevron), on click, `Enter` and `Right`. `Left` and `Escape` close it and return focus to the item. Opened by hover it takes no focus; a click or key then moves focus into it.
+- Width: its content (`.popover.submenu`, `max-content`; `fitFlyoutWidth`), not the agent flyout's 416 px, so it usually fits right of the menu. Same `placeFlyout` rules and top as the agent flyout.
+- When it would still cover the menu (`flyoutCovers` with the measured width), hover does not open it and it gets a `Back` row on top, as the agent flyout's back arrow.
+- Rows are plain group names, no icon. The item shows a right chevron and keeps the hover wash (`.menu-item.open`) while the submenu is open.
+- Entering another item of the menu closes it after 250 ms (`SUBMENU_GRACE_MS`, `main.ts`) unless the pointer is then over the submenu, so a diagonal path across the next item keeps it open.
 
 ## Icons
 

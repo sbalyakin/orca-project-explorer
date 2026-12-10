@@ -1,7 +1,9 @@
 import { assert, test } from 'orca/testing'
 import type { GroupNode, WorkspaceNode } from '../types'
-import { classifyDraggable, isProjectRow, resolveDropAction, type DragSource } from './drag-drop'
+import type { SortMode } from './display'
+import { classifyDraggable, dropBand, dropLineDepth, isProjectRow, projectsDragOptions, resolveDropAction, showsCreateGroupHint, type DragSource } from './drag-drop'
 import { FAVORITES_SECTION_KEY } from './favorites'
+import { moveProjectToGroup } from './groups'
 
 function workspace(overrides: Partial<WorkspaceNode> & { key: string }): WorkspaceNode {
   return {
@@ -298,4 +300,445 @@ test('classifyDraggable and resolveDropAction support hiding and unhiding projec
     canFavorite: false
   }
   assert.deepEqual(resolveDropAction(worktreeSource, { zone: 'hidden' }), { kind: 'none' })
+})
+
+test('projectsDragOptions enables dragging ungrouped and grouped projects in None mode for every sort and disables while filtering', () => {
+  const ungrouped = workspace({ key: 'p1' })
+  const grouped = workspace({ key: 'p2' })
+  const sorts: SortMode[] = ['name', 'recent', 'status', 'manual']
+  for (const sort of sorts) {
+    const opts = projectsDragOptions('none', sort, false)
+    assert.equal(opts.groupsEnabled, true)
+    assert.equal(opts.manualReorder, sort === 'manual')
+    for (const [node, depth] of [
+      [ungrouped, 0],
+      [grouped, 1]
+    ] as const) {
+      const meta = classifyDraggable(node, depth, opts)
+      assert.deepEqual(meta, {
+        section: 'projects',
+        isProject: true,
+        canReorder: sort === 'manual',
+        canFavorite: true
+      })
+    }
+  }
+  const filteredOpts = projectsDragOptions('none', 'manual', true)
+  assert.equal(classifyDraggable(ungrouped, 0, filteredOpts), null)
+  assert.equal(classifyDraggable(grouped, 1, filteredOpts), null)
+})
+
+test('group drag-and-drop works in non-Manual sort without reordering or changing manual order', () => {
+  const opts = projectsDragOptions('none', 'name', false)
+  const ungroupedMeta = classifyDraggable(workspace({ key: 'p1' }), 0, opts)!
+  const groupedMeta = classifyDraggable(workspace({ key: 'p2' }), 1, opts)!
+  assert.equal(ungroupedMeta.canReorder, false)
+  assert.equal(groupedMeta.canReorder, false)
+
+  // Drop ungrouped project onto a group row -> add-to-group.
+  assert.deepEqual(
+    resolveDropAction(
+      { ...ungroupedMeta, key: 'p1', container: '' },
+      { zone: 'outside-favorites', row: { key: 'group:g1', container: '', canReorder: false, position: 'before', isGroup: true, intoGroup: true } }
+    ),
+    { kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1' }
+  )
+
+  // Drop grouped project onto another group row -> add-to-group, removing from previous group.
+  const moveAction = resolveDropAction(
+    { ...groupedMeta, key: 'p2', container: 'group:g1' },
+    { zone: 'outside-favorites', row: { key: 'group:g2', container: '', canReorder: false, position: 'after', isGroup: true, intoGroup: true } }
+  )
+  assert.deepEqual(moveAction, { kind: 'add-to-group', projectKey: 'p2', groupKey: 'group:g2' })
+  const movedGroups = moveProjectToGroup(
+    [
+      { id: 'g1', name: 'One', projects: ['p2', 'p3'] },
+      { id: 'g2', name: 'Two', projects: ['p4'] }
+    ],
+    'p2',
+    'g2'
+  )
+  assert.deepEqual(movedGroups, [
+    { id: 'g1', name: 'One', projects: ['p3'] },
+    { id: 'g2', name: 'Two', projects: ['p4', 'p2'] }
+  ])
+
+  // Drop grouped project onto ungrouped project row or empty Projects area -> remove-from-group.
+  assert.deepEqual(
+    resolveDropAction(
+      { ...groupedMeta, key: 'p2', container: 'group:g1' },
+      { zone: 'outside-favorites', row: { key: 'p1', container: '', canReorder: false, position: 'before' } }
+    ),
+    { kind: 'remove-from-group', projectKey: 'p2', position: 'before' }
+  )
+  assert.deepEqual(
+    resolveDropAction({ ...groupedMeta, key: 'p2', container: 'group:g1' }, { zone: 'outside-favorites' }),
+    { kind: 'remove-from-group', projectKey: 'p2' }
+  )
+
+  // Drop ungrouped project onto ungrouped project, or grouped onto sibling in same group -> no-op (never reorder-projects, never creates group).
+  assert.deepEqual(
+    resolveDropAction(
+      { ...ungroupedMeta, key: 'p1', container: '' },
+      { zone: 'outside-favorites', row: { key: 'p3', container: '', canReorder: false, position: 'after' } }
+    ),
+    { kind: 'none' }
+  )
+  assert.deepEqual(
+    resolveDropAction(
+      { ...groupedMeta, key: 'p2', container: 'group:g1' },
+      { zone: 'outside-favorites', row: { key: 'p3', container: 'group:g1', canReorder: false, position: 'after' } }
+    ),
+    { kind: 'none' }
+  )
+})
+
+test('dropping on insertion line inside a group or below an expanded group row adds to that group in Manual and non-Manual sorts', () => {
+  const manualSource: DragSource = { key: 'p1', container: '', section: 'projects', isProject: true, canReorder: true, canFavorite: true }
+  const nameSource: DragSource = { key: 'p1', container: '', section: 'projects', isProject: true, canReorder: false, canFavorite: true }
+
+  // Before/after a child project row inside a group.
+  assert.deepEqual(
+    resolveDropAction(manualSource, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: 'group:g1', canReorder: true, position: 'before' }
+    }),
+    { kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1', position: 'before', targetKey: 'p2' }
+  )
+  assert.deepEqual(
+    resolveDropAction(nameSource, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: 'group:g1', canReorder: false, position: 'after' }
+    }),
+    { kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1', position: 'after' }
+  )
+
+  // Directly below an expanded group row (before its first child).
+  assert.deepEqual(
+    resolveDropAction(manualSource, {
+      zone: 'outside-favorites',
+      row: { key: 'group:g1', container: '', canReorder: true, position: 'after', isGroup: true, expanded: true, intoGroup: false }
+    }),
+    { kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1', position: 'after' }
+  )
+  assert.deepEqual(
+    resolveDropAction(nameSource, {
+      zone: 'outside-favorites',
+      row: { key: 'group:g1', container: '', canReorder: false, position: 'after', isGroup: true, expanded: true, intoGroup: false }
+    }),
+    { kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1', position: 'after' }
+  )
+
+  // Moving from one group to another by dropping before a child of the target group, deleting the emptied old group.
+  const fromG2: DragSource = { key: 'p3', container: 'group:g2', section: 'projects', isProject: true, canReorder: true, canFavorite: true }
+  assert.deepEqual(
+    resolveDropAction(fromG2, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: 'group:g1', canReorder: true, position: 'before' }
+    }),
+    { kind: 'add-to-group', projectKey: 'p3', groupKey: 'group:g1', position: 'before', targetKey: 'p2' }
+  )
+  assert.deepEqual(
+    moveProjectToGroup(
+      [
+        { id: 'g1', name: 'One', projects: ['p2', 'p4'] },
+        { id: 'g2', name: 'Two', projects: ['p3'] }
+      ],
+      'p3',
+      'g1',
+      { position: 'before', targetKey: 'p2' }
+    ),
+    [{ id: 'g1', name: 'One', projects: ['p3', 'p2', 'p4'] }]
+  )
+  // First position when dropped directly below an expanded group header (no targetKey).
+  assert.deepEqual(
+    moveProjectToGroup([{ id: 'g1', name: 'One', projects: ['p2', 'p4'] }], 'p1', 'g1', { position: 'after' }),
+    [{ id: 'g1', name: 'One', projects: ['p1', 'p2', 'p4'] }]
+  )
+})
+
+test('dropping a grouped project between ungrouped rows removes it, and reordering within a group works only in Manual', () => {
+  const manualGrouped: DragSource = {
+    key: 'p2',
+    container: 'group:g1',
+    section: 'projects',
+    isProject: true,
+    canReorder: true,
+    canFavorite: true
+  }
+  const nameGrouped: DragSource = {
+    key: 'p2',
+    container: 'group:g1',
+    section: 'projects',
+    isProject: true,
+    canReorder: false,
+    canFavorite: true
+  }
+
+  // Drop between ungrouped rows: Manual includes targetKey + position; non-Manual omits targetKey.
+  assert.deepEqual(
+    resolveDropAction(manualGrouped, {
+      zone: 'outside-favorites',
+      row: { key: 'p1', container: '', canReorder: true, position: 'after' }
+    }),
+    { kind: 'remove-from-group', projectKey: 'p2', position: 'after', targetKey: 'p1' }
+  )
+  assert.deepEqual(
+    resolveDropAction(nameGrouped, {
+      zone: 'outside-favorites',
+      row: { key: 'p1', container: '', canReorder: false, position: 'after' }
+    }),
+    { kind: 'remove-from-group', projectKey: 'p2', position: 'after' }
+  )
+
+  // Reorder within the same group: works in Manual, no-op in non-Manual.
+  assert.deepEqual(
+    resolveDropAction(manualGrouped, {
+      zone: 'outside-favorites',
+      row: { key: 'p3', container: 'group:g1', canReorder: true, position: 'after' }
+    }),
+    { kind: 'reorder-projects', draggedKey: 'p2', targetKey: 'p3', position: 'after' }
+  )
+  assert.deepEqual(
+    resolveDropAction(nameGrouped, {
+      zone: 'outside-favorites',
+      row: { key: 'p3', container: 'group:g1', canReorder: false, position: 'after' }
+    }),
+    { kind: 'none' }
+  )
+  // Directly below its own expanded group header -> no-op.
+  assert.deepEqual(
+    resolveDropAction(manualGrouped, {
+      zone: 'outside-favorites',
+      row: { key: 'group:g1', container: '', canReorder: true, position: 'after', isGroup: true, expanded: true, intoGroup: false }
+    }),
+    { kind: 'none' }
+  )
+})
+
+test('dropping a project inside a group shown in Favorites adds it to that group', () => {
+  const fromProjects: DragSource = { key: 'p1', container: '', section: 'projects', isProject: true, canReorder: true, canFavorite: true }
+  assert.deepEqual(
+    resolveDropAction(fromProjects, {
+      zone: 'favorites',
+      row: { key: 'fav:p2', container: 'fav:group:g1', canReorder: false, position: 'before' }
+    }),
+    { kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1', position: 'before', targetKey: 'p2' }
+  )
+  assert.deepEqual(
+    resolveDropAction(fromProjects, {
+      zone: 'favorites',
+      row: { key: 'fav:group:g1', container: FAVORITES_SECTION_KEY, canReorder: true, position: 'after', isGroup: true, expanded: true, intoGroup: false }
+    }),
+    { kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1', position: 'after' }
+  )
+})
+
+test('dropLineDepth derives insertion line depth from the resolved drop action', () => {
+  const rows = [
+    { node: group({ key: 'fav:group:g2', userGroup: true }), depth: 0 },
+    { node: workspace({ key: 'fav:p4' }), depth: 1 },
+    { node: workspace({ key: 'fav:p5' }), depth: 0 },
+    { node: group({ key: 'group:g1', userGroup: true }), depth: 0 },
+    { node: workspace({ key: 'p1' }), depth: 1 },
+    { node: workspace({ key: 'p2' }), depth: 0 },
+    { node: workspace({ key: 'p3' }), depth: 0 }
+  ]
+  const ungroupedManual: DragSource = { key: 'p3', container: '', section: 'projects', isProject: true, canReorder: true, canFavorite: true }
+  const groupedManual: DragSource = { key: 'p1', container: 'group:g1', section: 'projects', isProject: true, canReorder: true, canFavorite: true }
+
+  // Directly below an expanded group row (hovered row is at depth 0, drop puts project inside group at depth 1).
+  const belowGroupHeader = resolveDropAction(ungroupedManual, {
+    zone: 'outside-favorites',
+    row: { key: 'group:g1', container: '', canReorder: true, position: 'after', isGroup: true, expanded: true, intoGroup: false }
+  })
+  assert.equal(belowGroupHeader.kind, 'add-to-group')
+  assert.equal(dropLineDepth(belowGroupHeader, rows), 1)
+
+  // Gap between group's last child (p1) and next ungrouped row (p2):
+  // Lower half of p1 -> joins group:g1 -> depth 1.
+  const lowerHalfOfChild = resolveDropAction(ungroupedManual, {
+    zone: 'outside-favorites',
+    row: { key: 'p1', container: 'group:g1', canReorder: true, position: 'after' }
+  })
+  assert.equal(lowerHalfOfChild.kind, 'add-to-group')
+  assert.equal(dropLineDepth(lowerHalfOfChild, rows), 1)
+
+  // Upper half of p2 -> stays/moves top-level -> depth 0.
+  const upperHalfOfNextForUngrouped = resolveDropAction(ungroupedManual, {
+    zone: 'outside-favorites',
+    row: { key: 'p2', container: '', canReorder: true, position: 'before' }
+  })
+  assert.equal(upperHalfOfNextForUngrouped.kind, 'reorder-projects')
+  assert.equal(dropLineDepth(upperHalfOfNextForUngrouped, rows), 0)
+
+  const upperHalfOfNextForGrouped = resolveDropAction(groupedManual, {
+    zone: 'outside-favorites',
+    row: { key: 'p2', container: '', canReorder: true, position: 'before' }
+  })
+  assert.equal(upperHalfOfNextForGrouped.kind, 'remove-from-group')
+  assert.equal(dropLineDepth(upperHalfOfNextForGrouped, rows), 0)
+
+  // Drops into a group shown in Favorites use that group's children depth (1).
+  const belowFavGroup = resolveDropAction(ungroupedManual, {
+    zone: 'favorites',
+    row: { key: 'fav:group:g2', container: FAVORITES_SECTION_KEY, canReorder: true, position: 'after', isGroup: true, expanded: true, intoGroup: false }
+  })
+  assert.equal(belowFavGroup.kind, 'add-to-group')
+  assert.equal(dropLineDepth(belowFavGroup, rows), 1)
+
+  // Non-group drags keep their target row depth; non-line actions return null.
+  assert.equal(dropLineDepth({ kind: 'reorder-favorites', draggedKey: 'fav:p5', targetKey: 'fav:p5', position: 'before' }, rows), 0)
+  assert.equal(dropLineDepth({ kind: 'add-favorite', key: 'p3', targetKey: 'fav:p5', position: 'after' }, rows), 0)
+  assert.equal(dropLineDepth({ kind: 'reorder-projects', draggedKey: 'p1', targetKey: 'p1', position: 'before' }, rows), 1)
+  assert.equal(dropLineDepth({ kind: 'add-to-group', projectKey: 'p3', groupKey: 'group:g1' }, rows), null)
+  assert.equal(dropLineDepth({ kind: 'create-group', targetKey: 'p2', draggedKey: 'p3' }, rows), null)
+  assert.equal(dropLineDepth({ kind: 'none' }, rows), null)
+})
+
+test('dropBand splits a row into top edge, middle band, and bottom edge', () => {
+  assert.equal(dropBand(0, 28), 'before')
+  assert.equal(dropBand(6.9, 28), 'before')
+  assert.equal(dropBand(7, 28), 'middle')
+  assert.equal(dropBand(14, 28), 'middle')
+  assert.equal(dropBand(21, 28), 'middle')
+  assert.equal(dropBand(21.1, 28), 'after')
+  assert.equal(dropBand(28, 28), 'after')
+})
+
+test('middle band on an ungrouped project in Projects creates a group; edge bands keep reorder/remove-from-group', () => {
+  const manualSource: DragSource = { key: 'p1', container: '', section: 'projects', isProject: true, canReorder: true, canFavorite: true }
+  const nameSource: DragSource = { key: 'p1', container: '', section: 'projects', isProject: true, canReorder: false, canFavorite: true }
+
+  // Middle band on another ungrouped project -> create-group in Manual and non-Manual sorts.
+  assert.deepEqual(
+    resolveDropAction(manualSource, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: '', canReorder: true, position: 'before', isProject: true, inMiddleBand: true }
+    }),
+    { kind: 'create-group', targetKey: 'p2', draggedKey: 'p1' }
+  )
+  assert.deepEqual(
+    resolveDropAction(nameSource, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: '', canReorder: false, position: 'after', isProject: true, inMiddleBand: true }
+    }),
+    { kind: 'create-group', targetKey: 'p2', draggedKey: 'p1' }
+  )
+
+  // Top and bottom edge bands keep reorder (Manual) and no-op (non-Manual).
+  assert.deepEqual(
+    resolveDropAction(manualSource, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: '', canReorder: true, position: 'before', isProject: true, inMiddleBand: false }
+    }),
+    { kind: 'reorder-projects', draggedKey: 'p1', targetKey: 'p2', position: 'before' }
+  )
+  assert.deepEqual(
+    resolveDropAction(manualSource, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: '', canReorder: true, position: 'after', isProject: true, inMiddleBand: false }
+    }),
+    { kind: 'reorder-projects', draggedKey: 'p1', targetKey: 'p2', position: 'after' }
+  )
+  assert.deepEqual(
+    resolveDropAction(nameSource, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: '', canReorder: false, position: 'before', isProject: true, inMiddleBand: false }
+    }),
+    { kind: 'none' }
+  )
+  assert.deepEqual(
+    resolveDropAction(nameSource, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: '', canReorder: false, position: 'after', isProject: true, inMiddleBand: false }
+    }),
+    { kind: 'none' }
+  )
+
+  // Dropping a project onto itself in the middle band does nothing.
+  assert.deepEqual(
+    resolveDropAction(manualSource, {
+      zone: 'outside-favorites',
+      row: { key: 'p1', container: '', canReorder: true, position: 'before', isProject: true, inMiddleBand: true }
+    }),
+    { kind: 'none' }
+  )
+})
+
+test('middle band on a project inside a group adds to that group; Favorites and Folder modes never create a group', () => {
+  const ungrouped: DragSource = { key: 'p1', container: '', section: 'projects', isProject: true, canReorder: false, canFavorite: true }
+
+  // Target project inside a group -> add-to-group without position (highlight, no insertion line).
+  assert.deepEqual(
+    resolveDropAction(ungrouped, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: 'group:g1', canReorder: false, position: 'before', isProject: true, inMiddleBand: true }
+    }),
+    { kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1' }
+  )
+
+  // Favorites: middle band on a favorited project reorders, never creates a group.
+  const favSource: DragSource = { key: 'fav:p1', container: FAVORITES_SECTION_KEY, section: 'favorites', isProject: true, canReorder: true, canFavorite: true }
+  assert.deepEqual(
+    resolveDropAction(favSource, {
+      zone: 'favorites',
+      row: { key: 'fav:p2', container: FAVORITES_SECTION_KEY, canReorder: true, position: 'before', isProject: true, inMiddleBand: true }
+    }),
+    { kind: 'reorder-favorites', draggedKey: 'fav:p1', targetKey: 'fav:p2', position: 'before' }
+  )
+
+  // Folder mode: container is folder key, not '', so middle band keeps reorder (Manual) or no-op (Name).
+  const folderManual: DragSource = { key: 'p1', container: 'folder:/a', section: 'projects', isProject: true, canReorder: true, canFavorite: true }
+  assert.deepEqual(
+    resolveDropAction(folderManual, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: 'folder:/a', canReorder: true, position: 'after', isProject: true, inMiddleBand: true }
+    }),
+    { kind: 'reorder-projects', draggedKey: 'p1', targetKey: 'p2', position: 'after' }
+  )
+  const folderName: DragSource = { key: 'p1', container: 'folder:/a', section: 'projects', isProject: true, canReorder: false, canFavorite: true }
+  assert.deepEqual(
+    resolveDropAction(folderName, {
+      zone: 'outside-favorites',
+      row: { key: 'p2', container: 'folder:/a', canReorder: false, position: 'after', isProject: true, inMiddleBand: true }
+    }),
+    { kind: 'none' }
+  )
+})
+
+test('showsCreateGroupHint is true only for create-group drop actions', () => {
+  assert.equal(showsCreateGroupHint({ kind: 'create-group', targetKey: 'p2', draggedKey: 'p1' }), true)
+  assert.equal(showsCreateGroupHint({ kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1' }), false)
+  assert.equal(showsCreateGroupHint({ kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1', position: 'before' }), false)
+  assert.equal(showsCreateGroupHint({ kind: 'remove-from-group', projectKey: 'p1' }), false)
+  assert.equal(showsCreateGroupHint({ kind: 'reorder-projects', draggedKey: 'p1', targetKey: 'p2', position: 'before' }), false)
+  assert.equal(showsCreateGroupHint({ kind: 'reorder-favorites', draggedKey: 'fav:p1', targetKey: 'fav:p2', position: 'after' }), false)
+  assert.equal(showsCreateGroupHint({ kind: 'add-favorite', key: 'p1' }), false)
+  assert.equal(showsCreateGroupHint({ kind: 'remove-favorite', key: 'p1' }), false)
+  assert.equal(showsCreateGroupHint({ kind: 'hide-project', key: 'p1' }), false)
+  assert.equal(showsCreateGroupHint({ kind: 'unhide-project', key: 'p1' }), false)
+  assert.equal(showsCreateGroupHint({ kind: 'none' }), false)
+})
+
+test('dropping into a Favorites group keeps the target when Sort by is not Manual', () => {
+  const sorted: DragSource = { key: 'p1', container: '', section: 'projects', isProject: true, canReorder: false, canFavorite: true }
+  assert.deepEqual(
+    resolveDropAction(sorted, {
+      zone: 'favorites',
+      row: { key: 'fav:p2', container: 'fav:group:g1', canReorder: false, position: 'before' }
+    }),
+    { kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1', position: 'before', targetKey: 'p2' }
+  )
+})
+
+test('dropping onto Favorites does nothing when favorites are off, even on a group', () => {
+  const noFav: DragSource = { key: 'p1', container: '', section: 'projects', isProject: true, canReorder: true, canFavorite: false }
+  assert.deepEqual(
+    resolveDropAction(noFav, {
+      zone: 'favorites',
+      row: { key: 'fav:group:g1', container: FAVORITES_SECTION_KEY, canReorder: true, position: 'before', isGroup: true, intoGroup: true }
+    }),
+    { kind: 'none' }
+  )
 })

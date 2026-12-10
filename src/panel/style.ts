@@ -79,15 +79,27 @@ body {
 .row:hover, .row.menu-target { background: color-mix(in srgb, var(--panel-accent) 55%, transparent); }
 html.dark .row:hover, html.dark .row.menu-target { background: color-mix(in srgb, var(--orca-foreground) 3.5%, transparent); }
 .row.dragging { opacity: 0.4; }
-.row.drag-ghost { position: fixed; top: -9999px; left: 0; margin: 0; pointer-events: none; transform: translateZ(0); }
-.row.current.drag-ghost { box-shadow: inset 0 0 0 1px var(--panel-active-border, color-mix(in srgb, var(--orca-border) 40%, transparent)); }
-html.dark .row.current.drag-ghost { box-shadow: inset 0 0 0 1px var(--panel-active-border, color-mix(in srgb, var(--orca-foreground) 18%, var(--orca-border))); }
+.drag-chip {
+  position: fixed; top: -9999px; left: 0; display: inline-flex; align-items: center; gap: 6px;
+  width: fit-content; max-width: 220px; padding: 4px 8px; border-radius: var(--orca-radius);
+  background: var(--orca-popover); color: var(--orca-popover-foreground); border: 1px solid var(--orca-border);
+  font: inherit; font-size: 13px; font-weight: 500; line-height: 16px; white-space: nowrap;
+  pointer-events: none; transform: translateZ(0);
+}
 .row.drop-before::before, .row.drop-after::after {
-  content: ''; position: absolute; left: var(--row-pad, 8px); right: 8px; height: 2px; border-radius: 1px;
+  content: ''; position: absolute; left: var(--drop-line-left, var(--row-pad, 8px)); right: 8px; height: 2px; border-radius: 1px;
   background: var(--orca-ring); pointer-events: none; z-index: 2;
 }
 .row.drop-before::before { top: -1px; }
 .row.drop-after::after { bottom: -1px; }
+.row.drop-into { outline: 1.5px solid var(--orca-ring); background: color-mix(in srgb, var(--orca-ring) 10%, transparent); }
+.row.drop-create-group .age, .row.drop-create-group .slot, .row:has(.age).drop-create-group:hover .slot, .row:has(.age).drop-create-group.menu-target .slot { display: none; }
+.drop-hint {
+  display: inline-flex; align-items: center; gap: 3px; flex: none; margin: 0 8px 0 4px; padding: 2px 6px;
+  border-radius: var(--orca-radius); background: var(--orca-ring);
+  font-size: 10px; line-height: 14px; font-weight: 500; color: var(--orca-primary-foreground); pointer-events: none;
+}
+.drop-hint svg { width: 12px; height: 12px; flex: none; }
 /* Orca's active card (main.css, data-worktree-card-active='primary'): a 1px border in the theme's --worktree-sidebar-active-border
    over the --worktree-sidebar-active wash. Without those tokens Orca derives them from the text colour, as below. Twice, since
    the dark hover rule above is more specific and would otherwise win over the wash. */
@@ -125,7 +137,7 @@ html.dark .row.current {
 .spacer { flex: 1; }
 /* Orca's card time (WorktreeCardSlot): text-3xs (10px, checked against the user's screenshot 2026-11-19), min-w-[22px], right-aligned; colour as the text after the name (.detail); it ends 16px inside the card. */
 .age { flex: none; min-width: 22px; margin: 0 12px 0 4px; text-align: right; font-size: 10px; line-height: 14px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--orca-muted-foreground) 65%, transparent); } /* same colour as .detail */
-/* With an age the hover actions sit to its left instead of covering it, hidden until hovered so text reaches the age. */
+/* With an age the hover actions sit to its left instead of covering it, hidden until hovered so text reaches the right. */
 .row:has(.age) .slot { display: none; }
 .row:has(.age):hover .slot, .row:has(.age).menu-target .slot { display: flex; }
 .slot { display: flex; align-items: center; gap: 2px; flex: none; }
@@ -257,6 +269,11 @@ html.dark .icon-button:hover, html.dark .icon-button:focus-visible { background:
 .menu.no-project .icon-row, .menu.no-project .agent-list { opacity: .4; pointer-events: none; }
 .menu-item:hover, .menu-item:focus-visible { background: rgb(0 0 0 / .08); }
 html.dark .menu-item:hover, html.dark .menu-item:focus-visible { background: rgb(255 255 255 / .14); }
+.menu-item.open { background: rgb(0 0 0 / .08); }
+html.dark .menu-item.open { background: rgb(255 255 255 / .14); }
+.menu-item[aria-haspopup] > svg:last-child { width: 14px; height: 14px; }
+/* The Move to group submenu: as wide as its group names, like Orca's submenus; the agent flyout keeps its fixed width. */
+.popover.submenu { width: max-content; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; }
 .menu-item:disabled { opacity: .4; pointer-events: none; }
 .menu-item svg { flex: none; width: 15px; height: 15px; color: var(--orca-muted-foreground); }
 .menu-item.destructive { color: color-mix(in srgb, var(--orca-destructive) 78%, black); }

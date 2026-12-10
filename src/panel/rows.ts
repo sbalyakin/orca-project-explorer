@@ -22,6 +22,16 @@ export function strongestBelow(node: TreeNode): Attention {
   return result
 }
 
+/** Latest `activeAt` timestamp across a node and all of its descendants, or `undefined` when none is recorded. */
+export function latestActiveAt(node: TreeNode): number | undefined {
+  let latest = node.kind === 'workspace' ? node.activeAt : undefined
+  for (const child of node.children) {
+    const childAt = latestActiveAt(child)
+    if (childAt !== undefined && (latest === undefined || childAt > latest)) latest = childAt
+  }
+  return latest
+}
+
 function ownText(node: TreeNode): string {
   if (node.kind !== 'workspace') return node.label
   const parts = [node.label]

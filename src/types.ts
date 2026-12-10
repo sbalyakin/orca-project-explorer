@@ -15,6 +15,8 @@ export type GroupNode = {
   children: TreeNode[]
   /** A section of the "Group by Status" view, drawn as `title count chevron`. Set by the panel, never by the worker. */
   section?: true
+  /** A user-made project group, drawn with Folder icon, name, chevron and latest activity age. Set by the panel. */
+  userGroup?: true
 }
 
 /** A project's own icon, as Orca shows it; an absent icon falls back to the default box. */

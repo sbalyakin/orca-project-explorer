@@ -1,0 +1,372 @@
+// User-made project groups: pure state helpers, parsing, pruning, creation, renaming, and ungrouping. No DOM.
+import { canonicalHiddenKey } from './hidden'
+import type { ManualOrder } from './manual-order'
+
+export const GROUPS_STORAGE_KEY = 'groups:v1'
+export const GROUP_PREFIX = 'group:'
+
+export type UserGroup = {
+  id: string
+  name: string
+  projects: string[]
+}
+
+export function groupKey(id: string): string {
+  return `${GROUP_PREFIX}${id}`
+}
+
+export function isUserGroupKey(key: string): boolean {
+  return canonicalHiddenKey(key).startsWith(GROUP_PREFIX)
+}
+
+export function groupIdFromKey(key: string): string | null {
+  const canonical = canonicalHiddenKey(key)
+  return canonical.startsWith(GROUP_PREFIX) ? canonical.slice(GROUP_PREFIX.length) : null
+}
+
+/** Generates a unique group id not already used in `existing`. */
+export function generateGroupId(existing: readonly UserGroup[]): string {
+  const used = new Set(existing.map((group) => group.id))
+  for (let attempt = 0; attempt < 16; attempt++) {
+    const candidate =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    if (!used.has(candidate)) return candidate
+  }
+  return `g-${Date.now()}-${existing.length}`
+}
+
+/**
+ * Validates stored groups: drops invalid entries (non-object, non-string/empty id or name, empty groups,
+ * non-string/empty project keys) and keeps each project key only in the first group that lists it.
+ */
+export function parseGroups(stored: unknown): UserGroup[] {
+  if (!Array.isArray(stored)) return []
+  const seenIds = new Set<string>()
+  const seenProjects = new Set<string>()
+  const result: UserGroup[] = []
+  for (const item of stored) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
+    const record = item as Record<string, unknown>
+    if (typeof record.id !== 'string' || record.id.trim() === '') continue
+    if (seenIds.has(record.id)) continue
+    if (typeof record.name !== 'string') continue
+    const name = record.name.trim()
+    if (name === '') continue
+    if (!Array.isArray(record.projects)) continue
+    const projects: string[] = []
+    for (const rawKey of record.projects) {
+      if (typeof rawKey !== 'string' || rawKey === '') continue
+      const key = canonicalHiddenKey(rawKey)
+      if (key === '' || seenProjects.has(key)) continue
+      seenProjects.add(key)
+      projects.push(key)
+    }
+    if (projects.length === 0) continue
+    seenIds.add(record.id)
+    result.push({ id: record.id, name, projects })
+  }
+  return result
+}
+
+export function groupOfProject(groups: readonly UserGroup[], projectKey: string): UserGroup | undefined {
+  const canonical = canonicalHiddenKey(projectKey)
+  return groups.find((group) => group.projects.includes(canonical))
+}
+
+export type ProjectGroupMenu = {
+  showNewGroup: boolean
+  showRemoveFromGroup: boolean
+  moveToGroups: UserGroup[]
+}
+
+/** Decides which group items a project row menu shows and which target groups `Move to group` lists. */
+export function projectGroupMenu(
+  groups: readonly UserGroup[],
+  projectKey: string,
+  groupMode: 'folder' | 'status' | 'none'
+): ProjectGroupMenu {
+  if (groupMode !== 'none') {
+    return { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
+  }
+  const current = groupOfProject(groups, projectKey)
+  if (current) {
+    return {
+      showNewGroup: false,
+      showRemoveFromGroup: true,
+      moveToGroups: groups.filter((group) => group.id !== current.id)
+    }
+  }
+  return {
+    showNewGroup: true,
+    showRemoveFromGroup: false,
+    moveToGroups: [...groups]
+  }
+}
+
+/** Removes `projectKey` from whichever group contains it, deleting the group if it becomes empty. */
+export function removeProjectFromGroup(groups: readonly UserGroup[], projectKey: string): UserGroup[] {
+  const canonical = canonicalHiddenKey(projectKey)
+  const result: UserGroup[] = []
+  for (const group of groups) {
+    if (!group.projects.includes(canonical)) {
+      result.push(group)
+      continue
+    }
+    const remaining = group.projects.filter((key) => key !== canonical)
+    if (remaining.length > 0) result.push({ ...group, projects: remaining })
+  }
+  return result
+}
+
+/**
+ * Creates a new group containing `projectKeys` (removing them from any previous groups, deleting emptied ones).
+ * Returns `null` when `name` is empty or whitespace-only, or when no valid project keys remain.
+ */
+export function createGroup(
+  groups: readonly UserGroup[],
+  name: string,
+  projectKeys: string | readonly string[],
+  id?: string
+): { groups: UserGroup[]; group: UserGroup } | null {
+  const trimmed = name.trim()
+  if (trimmed === '') return null
+  const rawList = typeof projectKeys === 'string' ? [projectKeys] : projectKeys
+  const projects: string[] = []
+  for (const rawKey of rawList) {
+    const canonical = canonicalHiddenKey(rawKey)
+    if (canonical === '' || projects.includes(canonical)) continue
+    projects.push(canonical)
+  }
+  if (projects.length === 0) return null
+  let cleaned: UserGroup[] = [...groups]
+  for (const key of projects) {
+    cleaned = removeProjectFromGroup(cleaned, key)
+  }
+  const group: UserGroup = {
+    id: id ?? generateGroupId(cleaned),
+    name: trimmed,
+    projects
+  }
+  return { groups: [...cleaned, group], group }
+}
+
+/** Renames a group while keeping its id and projects. Returns `null` when `name` is empty or whitespace-only. */
+export function renameGroup(groups: readonly UserGroup[], groupId: string, name: string): UserGroup[] | null {
+  const trimmed = name.trim()
+  if (trimmed === '') return null
+  return groups.map((group) => (group.id === groupId ? { ...group, name: trimmed } : group))
+}
+
+export type GroupPlacement = {
+  position: 'before' | 'after'
+  targetKey?: string
+}
+
+/** Moves `projectKey` into `targetGroupId`, removing it from any previous group (deleting an emptied group). */
+export function moveProjectToGroup(
+  groups: readonly UserGroup[],
+  projectKey: string,
+  targetGroupId: string,
+  placement?: GroupPlacement
+): UserGroup[] {
+  const canonical = canonicalHiddenKey(projectKey)
+  if (!groups.some((group) => group.id === targetGroupId)) return [...groups]
+  const result: UserGroup[] = []
+  for (const group of groups) {
+    if (group.id === targetGroupId) {
+      let projects: string[]
+      if (placement) {
+        const without = group.projects.filter((key) => key !== canonical)
+        if (placement.targetKey) {
+          const target = canonicalHiddenKey(placement.targetKey)
+          const index = without.indexOf(target)
+          if (index !== -1) {
+            const insertAt = placement.position === 'before' ? index : index + 1
+            projects = [...without.slice(0, insertAt), canonical, ...without.slice(insertAt)]
+          } else {
+            projects = [...without, canonical]
+          }
+        } else if (placement.position === 'after') {
+          projects = [canonical, ...without]
+        } else {
+          projects = [...without, canonical]
+        }
+      } else {
+        projects = group.projects.includes(canonical) ? group.projects : [...group.projects, canonical]
+      }
+      result.push({ ...group, projects })
+      continue
+    }
+    const remaining = group.projects.filter((key) => key !== canonical)
+    if (remaining.length > 0) result.push({ ...group, projects: remaining })
+  }
+  return result
+}
+
+/** Drops project keys no longer present in the tree and deletes groups left empty. Returns `null` when unchanged. */
+export function pruneGroups(groups: readonly UserGroup[], presentProjectKeys: ReadonlySet<string>): UserGroup[] | null {
+  if (groups.length === 0) return null
+  let changed = false
+  const kept: UserGroup[] = []
+  for (const group of groups) {
+    const projects = group.projects.filter((key) => presentProjectKeys.has(key))
+    if (projects.length !== group.projects.length) changed = true
+    if (projects.length > 0) kept.push(projects.length === group.projects.length ? group : { ...group, projects })
+    else changed = true
+  }
+  return changed ? kept : null
+}
+
+/**
+ * Replaces `projectKey` with `nextKey` in the manual order so a newly created group takes the project's slot.
+ * If `projectKey` is not yet in `currentOrder`, seeds the order from `visibleTopKeys` with `projectKey` replaced.
+ */
+export function replaceInManualOrder(
+  currentOrder: readonly string[],
+  visibleTopKeys: readonly string[],
+  projectKey: string,
+  nextKey: string
+): string[] {
+  const index = currentOrder.indexOf(projectKey)
+  if (index !== -1) {
+    const next = currentOrder.filter((key) => key !== nextKey)
+    const at = next.indexOf(projectKey)
+    next.splice(at, 1, nextKey)
+    return next
+  }
+  const seeded = visibleTopKeys.map((key) => (key === projectKey ? nextKey : key))
+  const seen = new Set(seeded)
+  return [...seeded, ...currentOrder.filter((key) => !seen.has(key) && key !== projectKey)]
+}
+
+function replaceOneWithMany(list: readonly string[], target: string, replacements: readonly string[]): string[] {
+  const index = list.indexOf(target)
+  if (index === -1) return [...list]
+  const existing = new Set(list)
+  existing.delete(target)
+  const fresh = replacements.filter((key) => !existing.has(key))
+  return [...list.slice(0, index), ...fresh, ...list.slice(index + 1)]
+}
+
+function replaceOneWithManyAtSlot(list: readonly string[], target: string, replacements: readonly string[]): string[] {
+  const index = list.indexOf(target)
+  if (index === -1) return [...list]
+  const replacing = new Set(replacements)
+  const before = list.slice(0, index).filter((key) => !replacing.has(key))
+  const after = list.slice(index + 1).filter((key) => !replacing.has(key))
+  return [...before, ...replacements, ...after]
+}
+
+/**
+ * Removes any `group:<id>` keys whose groups no longer exist in `groups`,
+ * and optionally removes `excludeKey` (canonicalized) from `list`.
+ */
+export function syncGroupKeys(
+  list: readonly string[],
+  groups: readonly UserGroup[],
+  excludeKey?: string
+): string[] {
+  const activeGroupKeys = new Set(groups.map((group) => groupKey(group.id)))
+  const excluded = excludeKey ? canonicalHiddenKey(excludeKey) : null
+  return list.filter((key) => {
+    if (excluded && key === excluded) return false
+    if (isUserGroupKey(key) && !activeGroupKeys.has(key)) return false
+    return true
+  })
+}
+
+/**
+ * Unhides `key`: if `key` is a project inside a hidden group, removes it from that group
+ * (and removes the group's key from `hidden` if that empties and deletes the group);
+ * otherwise removes `key` directly from `hidden`.
+ */
+export function unhideWithGroups(
+  hidden: readonly string[],
+  groups: readonly UserGroup[],
+  key: string
+): { hidden: string[]; groups: UserGroup[]; groupsChanged: boolean } {
+  const canonical = canonicalHiddenKey(key)
+  if (!isUserGroupKey(canonical)) {
+    const group = groupOfProject(groups, canonical)
+    if (group && hidden.includes(groupKey(group.id))) {
+      const nextGroups = removeProjectFromGroup(groups, canonical)
+      const nextHidden = syncGroupKeys(hidden, nextGroups, canonical)
+      return { hidden: nextHidden, groups: nextGroups, groupsChanged: true }
+    }
+  }
+  return { hidden: hidden.filter((item) => item !== canonical), groups: [...groups], groupsChanged: false }
+}
+
+/**
+ * Removes `projectKey` from its group and updates `favorites` so that if the group was favorited,
+ * the removed project stays in `favorites` (directly after the group if the group still exists,
+ * or at the group's former slot if removing the project emptied and deleted the group).
+ */
+export function removeProjectFromGroupWithFavorites(
+  groups: readonly UserGroup[],
+  favorites: readonly string[],
+  projectKey: string
+): { groups: UserGroup[]; favorites: string[]; favoritesChanged: boolean } {
+  const canonical = canonicalHiddenKey(projectKey)
+  const currentGroup = groupOfProject(groups, canonical)
+  const nextGroups = removeProjectFromGroup(groups, canonical)
+  let nextFavorites = syncGroupKeys(favorites, nextGroups)
+  if (currentGroup && favorites.includes(groupKey(currentGroup.id)) && !nextFavorites.includes(canonical)) {
+    const gKey = groupKey(currentGroup.id)
+    if (nextFavorites.includes(gKey)) {
+      const at = nextFavorites.indexOf(gKey)
+      nextFavorites = [...nextFavorites.slice(0, at + 1), canonical, ...nextFavorites.slice(at + 1)]
+    } else {
+      const at = favorites.indexOf(gKey)
+      nextFavorites = [...nextFavorites.slice(0, at), canonical, ...nextFavorites.slice(at)]
+    }
+  }
+  const favoritesChanged =
+    nextFavorites.length !== favorites.length || nextFavorites.some((key, i) => key !== favorites[i])
+  return { groups: nextGroups, favorites: nextFavorites, favoritesChanged }
+}
+
+export type UngroupState = {
+  groups: readonly UserGroup[]
+  favorites: readonly string[]
+  hidden: readonly string[]
+  manualOrder: ManualOrder
+}
+
+/**
+ * Deletes `groupId` and leaves its projects in the section where the group was:
+ * `Favorites` (at the group's position), `Hidden`, or `Projects` (expanding its slot in `manualOrder.flat`).
+ */
+export function ungroup(
+  state: UngroupState,
+  groupId: string
+): { groups: UserGroup[]; favorites: string[]; hidden: string[]; manualOrder: ManualOrder } {
+  const group = state.groups.find((item) => item.id === groupId)
+  if (!group) {
+    return {
+      groups: [...state.groups],
+      favorites: [...state.favorites],
+      hidden: [...state.hidden],
+      manualOrder: { folder: [...state.manualOrder.folder], flat: [...state.manualOrder.flat] }
+    }
+  }
+  const gKey = groupKey(groupId)
+  const groups = state.groups.filter((item) => item.id !== groupId)
+  const favorites = state.favorites.includes(gKey)
+    ? replaceOneWithMany(state.favorites, gKey, group.projects)
+    : [...state.favorites]
+  const hidden = state.hidden.includes(gKey)
+    ? replaceOneWithMany(state.hidden, gKey, group.projects)
+    : [...state.hidden]
+  const flat = state.manualOrder.flat.includes(gKey)
+    ? replaceOneWithManyAtSlot(state.manualOrder.flat, gKey, group.projects)
+    : [...state.manualOrder.flat]
+  return {
+    groups,
+    favorites,
+    hidden,
+    manualOrder: { folder: [...state.manualOrder.folder], flat }
+  }
+}

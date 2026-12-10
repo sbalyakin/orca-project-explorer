@@ -1,6 +1,7 @@
 // The right-click menu, drawn the way Orca draws its new-tab menu: a search field, a row of icon
 // buttons, agent rows with a chevron segment, and a flyout for the chosen agent. A plugin cannot
 // draw outside its frame, so both live inside the panel and are kept in view.
+import { agentFlyoutWidth, fitFlyoutWidth, FLYOUT_EDGE, flyoutCovers as coversMenu, flyoutLeft, flyoutTop } from './flyout'
 import { icon } from './icons'
 import { setTip } from './tooltip'
 
@@ -8,16 +9,22 @@ export type AgentEntry = { id: string; label: string; glyph: () => Element }
 
 export type Popover = {
   close: () => void
-  /** Shows `content` beside the menu, level with `anchor`; at most one at a time. */
-  flyout: (anchor: HTMLElement, content: HTMLElement, onClosed: () => void) => void
+  /**
+   * Shows `content` beside the menu, level with `anchor`; at most one at a time. `fit` sizes it to its content
+   * (a submenu) instead of the agent flyout's width; `focus: false` leaves the keyboard where it is (opened by hover).
+   */
+  flyout: (anchor: HTMLElement, content: HTMLElement, onClosed: () => void, options?: { fit?: boolean; focus?: boolean }) => void
   /** `restoreFocus` returns the keyboard to the agent row the flyout belonged to. */
   closeFlyout: (restoreFocus?: boolean) => void
-  /** True when the panel is too narrow for a flyout beside the menu, so it would be drawn over it. */
-  flyoutCovers: () => boolean
+  /** True when the panel is too narrow for a flyout of `width` (default: the agent flyout's) beside the menu, so it would be drawn over it. */
+  flyoutCovers: (width?: number) => boolean
+  /** The width a `fit` flyout with `content` would have. */
+  measureFlyout: (content: HTMLElement) => number
+  /** The open flyout's frame, if any. */
+  flyoutElement: () => HTMLElement | null
 }
 
-const EDGE = 8
-const FLYOUT_WIDTH = 416
+const EDGE = FLYOUT_EDGE
 let closeCurrent: (() => void) | null = null
 
 export function closePopover(): void {
@@ -54,42 +61,46 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
     flyoutClosed = null
     flyoutAnchor = null
     closed?.()
-    if (restoreFocus) anchor?.querySelector('button')?.focus()
+    if (restoreFocus) (anchor instanceof HTMLButtonElement ? anchor : anchor?.querySelector('button'))?.focus()
   }
 
-  const flyoutWidth = (): number => Math.min(FLYOUT_WIDTH, window.innerWidth - 2 * EDGE)
-  const flyoutCovers = (): boolean => {
-    const main = frame.getBoundingClientRect()
-    const width = flyoutWidth()
-    return main.right + 4 + width > window.innerWidth - EDGE && main.left - width - 4 < EDGE
+  const flyoutCovers = (width = agentFlyoutWidth(window.innerWidth)): boolean =>
+    coversMenu(frame.getBoundingClientRect(), width, window.innerWidth)
+
+  const measureFlyout = (body: HTMLElement): number => {
+    const probe = document.createElement('div')
+    probe.className = 'popover submenu'
+    probe.style.visibility = 'hidden'
+    probe.appendChild(body)
+    document.body.appendChild(probe)
+    const { width } = probe.getBoundingClientRect()
+    probe.remove()
+    body.remove()
+    return fitFlyoutWidth(width, window.innerWidth)
   }
 
-  const flyout: Popover['flyout'] = (anchor, body, onClosed) => {
+  const flyout: Popover['flyout'] = (anchor, body, onClosed, options = {}) => {
     closeFlyout()
     const element = document.createElement('div')
-    element.className = 'popover picker'
-    element.style.width = `${flyoutWidth()}px`
+    // A submenu is as wide as its content; the agent flyout and the project list have Orca's fixed width.
+    element.className = options.fit ? 'popover submenu' : 'popover picker'
+    if (!options.fit) element.style.width = `${agentFlyoutWidth(window.innerWidth)}px`
     element.appendChild(body)
     document.body.appendChild(element)
     flyoutFrame = element
     flyoutAnchor = anchor
     flyoutClosed = onClosed
     const placeFlyout = (): void => {
-      const main = frame.getBoundingClientRect()
       const row = anchor.getBoundingClientRect()
       const { width, height } = element.getBoundingClientRect()
-      // Beside the menu when there is room, else over it, as Orca's submenu does in a narrow window.
-      let left = main.right + 4
-      if (left + width > window.innerWidth - EDGE) left = main.left - width - 4
-      if (left < EDGE) left = Math.max(EDGE, window.innerWidth - width - EDGE)
-      element.style.left = `${left}px`
-      element.style.top = `${Math.max(EDGE, Math.min(row.top - 5, window.innerHeight - height - EDGE))}px`
+      element.style.left = `${flyoutLeft(frame.getBoundingClientRect(), width, window.innerWidth)}px`
+      element.style.top = `${flyoutTop(row.top, height, window.innerHeight)}px`
     }
     placeFlyout()
     // Its height follows the model list as it loads and filters.
     observer = new ResizeObserver(placeFlyout)
     observer.observe(element)
-    element.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true })
+    if (options.focus !== false) element.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true })
   }
 
   const onPointerDown = (event: PointerEvent): void => {
@@ -122,7 +133,14 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
   document.addEventListener('keydown', onKeyDown, true)
   window.addEventListener('blur', close)
   window.addEventListener('resize', close)
-  return { close, flyout, closeFlyout: (restoreFocus) => closeFlyout(restoreFocus), flyoutCovers }
+  return {
+    close,
+    flyout,
+    closeFlyout: (restoreFocus) => closeFlyout(restoreFocus),
+    flyoutCovers,
+    measureFlyout,
+    flyoutElement: () => flyoutFrame
+  }
 }
 
 /** `onNewWorkspace` is absent for a linked worktree, whose menu has New tab only. */
@@ -131,6 +149,16 @@ export type RowMenuOptions = {
   onNewWorkspace?: () => void
   /** Present for an openable workspace: adds `Mark Read` (when unread) or `Mark Unread` below a separator. */
   markRead?: { unread: boolean; onToggle: () => void }
+  /** Present for an ungrouped project row in `Group by: None`: adds `New group from project` below a separator. */
+  onNewGroup?: () => void
+  /** Present for a grouped project row in `Group by: None`: adds `Remove from group` below a separator. */
+  onRemoveFromGroup?: () => void
+  /**
+   * Present for a project row in `Group by: None` when target groups exist: adds `Move to group` below a separator.
+   * `onOpen` runs on click, Enter, Right (`byHover` false) and on mouse hover (true); `onHoverOther` when the pointer
+   * enters another item of this menu.
+   */
+  moveToGroup?: { onOpen: (anchor: HTMLElement, byHover: boolean) => void; onHoverOther: () => void }
   /** Present for any project or worktree row: adds `Add to Favorites` / `Remove from Favorites` below a separator. */
   favorite?: { active: boolean; onToggle: () => void }
   /** Present for a project row: adds `Hide` (outside Hidden) or `Unhide` (inside Hidden) below a separator. */
@@ -147,25 +175,47 @@ export type RowMenuOptions = {
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   const menu = el('div', 'menu')
   menu.setAttribute('role', 'menu')
-  const { onNewWorkspace, markRead, favorite, hidden, onEdit, onDelete } = options
+  const { onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, markRead, favorite, hidden, onEdit, onDelete } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
-  type Entry = readonly ['add' | 'branch' | 'bell' | 'bellOff' | 'star' | 'eye' | 'eye-off' | 'edit' | 'trash', string, () => void, boolean?]
-  const top: Entry[] = [['add', labels.tab, options.onNewTab]]
-  if (onNewWorkspace) top.push(['branch', labels.workspace, onNewWorkspace])
+  type Entry = readonly [
+    'add' | 'branch' | 'bell' | 'bellOff' | 'star' | 'eye' | 'eye-off' | 'edit' | 'trash' | 'folderPlus' | 'folderInput' | 'folderOutput',
+    string,
+    (item: HTMLElement) => void,
+    boolean?,
+    boolean?
+  ]
+  const top: Entry[] = [['add', labels.tab, () => options.onNewTab()]]
+  if (onNewWorkspace) top.push(['branch', labels.workspace, () => onNewWorkspace()])
   const bottom: Entry[] = []
-  if (favorite) bottom.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', favorite.onToggle])
-  if (hidden) bottom.push([hidden.active ? 'eye' : 'eye-off', hidden.active ? 'Unhide' : 'Hide', hidden.onToggle])
-  if (markRead) bottom.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', markRead.onToggle])
-  if (onEdit) bottom.push(['edit', 'Edit Details…', onEdit])
-  if (onDelete) bottom.push(['trash', 'Delete', onDelete, true])
-  const makeItem = ([name, text, onPress, destructive]: Entry): HTMLElement => {
+  if (onNewGroup) bottom.push(['folderPlus', 'New group from project', () => onNewGroup()])
+  if (onRemoveFromGroup) bottom.push(['folderOutput', 'Remove from group', () => onRemoveFromGroup()])
+  if (moveToGroup) bottom.push(['folderInput', 'Move to group', (item) => moveToGroup.onOpen(item, false), false, true])
+  if (favorite) bottom.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', () => favorite.onToggle()])
+  if (hidden) bottom.push([hidden.active ? 'eye' : 'eye-off', hidden.active ? 'Unhide' : 'Hide', () => hidden.onToggle()])
+  if (markRead) bottom.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', () => markRead.onToggle()])
+  if (onEdit) bottom.push(['edit', 'Edit Details…', () => onEdit()])
+  if (onDelete) bottom.push(['trash', 'Delete', () => onDelete(), true])
+  const makeItem = ([name, text, onPress, destructive, submenu]: Entry): HTMLElement => {
     const item = el('button', destructive ? 'menu-item destructive' : 'menu-item')
     item.type = 'button'
     item.setAttribute('role', 'menuitem')
+    if (submenu) item.setAttribute('aria-haspopup', 'menu')
     const label = el('span', 'launch-label')
     label.textContent = text
-    item.append(icon(name), label)
-    item.addEventListener('click', onPress)
+    item.append(icon(name), label, ...(submenu ? [icon('chevron')] : []))
+    item.addEventListener('click', () => onPress(item))
+    if (submenu) {
+      item.addEventListener('keydown', (event) => {
+        if (event.key === 'ArrowRight') {
+          event.preventDefault()
+          onPress(item)
+        }
+      })
+      // Moving, not entering: rows sliding under a resting pointer must not open the submenu.
+      item.addEventListener('pointermove', (event) => {
+        if (event.pointerType === 'mouse') moveToGroup?.onOpen(item, true)
+      })
+    } else if (moveToGroup) item.addEventListener('pointerenter', () => moveToGroup.onHoverOther())
     return item
   }
   const topItems = top.map(makeItem)
@@ -196,17 +246,135 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   return menu
 }
 
+export type GroupMenuOptions = {
+  onRename: () => void
+  onUngroup: () => void
+  favorite?: { active: boolean; onToggle: () => void }
+  hidden: { active: boolean; onToggle: () => void }
+}
+
+/** The menu of a user group row: Rename, Ungroup all projects, Favorites, Hide/Unhide; no New tab or New workspace. */
+export function buildGroupMenu(options: GroupMenuOptions): HTMLElement {
+  const menu = el('div', 'menu')
+  menu.setAttribute('role', 'menu')
+  type Entry = readonly ['edit' | 'folderX' | 'star' | 'eye' | 'eye-off', string, () => void]
+  const top: Entry[] = [
+    ['edit', 'Rename…', options.onRename],
+    ['folderX', 'Ungroup all projects', options.onUngroup]
+  ]
+  const bottom: Entry[] = []
+  if (options.favorite) bottom.push(['star', options.favorite.active ? 'Remove from Favorites' : 'Add to Favorites', options.favorite.onToggle])
+  bottom.push([options.hidden.active ? 'eye' : 'eye-off', options.hidden.active ? 'Unhide' : 'Hide', options.hidden.onToggle])
+  const makeItem = ([name, text, onPress]: Entry): HTMLElement => {
+    const item = el('button', 'menu-item')
+    item.type = 'button'
+    item.setAttribute('role', 'menuitem')
+    const label = el('span', 'launch-label')
+    label.textContent = text
+    item.append(icon(name), label)
+    item.addEventListener('click', onPress)
+    return item
+  }
+  const topItems = top.map(makeItem)
+  const bottomItems = bottom.map(makeItem)
+  const items = [...topItems, ...bottomItems]
+  items[0].dataset.autofocus = ''
+  const separator = el('div', 'menu-separator')
+  separator.setAttribute('role', 'separator')
+  menu.append(...topItems, separator, ...bottomItems)
+  menu.addEventListener('keydown', (event) => {
+    const at = items.findIndex((item) => item === document.activeElement)
+    const go = (target: HTMLElement | undefined): void => {
+      target?.focus()
+      event.preventDefault()
+    }
+    switch (event.key) {
+      case 'ArrowDown':
+        return go(items[Math.min(items.length - 1, at + 1)])
+      case 'ArrowUp':
+        return go(items[Math.max(0, at - 1)])
+      case 'Tab':
+        closePopover()
+        return
+    }
+  })
+  return menu
+}
+
+export type MoveToGroupOptions = {
+  groups: readonly { id: string; name: string }[]
+  onPick: (groupId: string) => void
+  onBack: () => void
+  /** The submenu covers the menu, so a mouse needs a visible way back to it: a `Back` row on top. */
+  showBack: boolean
+}
+
+/** Submenu for `Move to group`: existing target groups as plain name rows, like Orca's submenus. */
+export function buildMoveToGroupMenu(options: MoveToGroupOptions): HTMLElement {
+  const menu = el('div', 'menu')
+  menu.setAttribute('role', 'menu')
+  const items: HTMLButtonElement[] = []
+  for (const group of options.groups) {
+    const item = el('button', 'menu-item')
+    item.type = 'button'
+    item.setAttribute('role', 'menuitem')
+    const label = el('span', 'launch-label')
+    label.textContent = group.name
+    item.append(label)
+    item.addEventListener('click', () => options.onPick(group.id))
+    items.push(item)
+  }
+  if (options.showBack) {
+    const back = el('button', 'menu-item')
+    back.type = 'button'
+    back.tabIndex = -1
+    back.setAttribute('aria-label', 'Back to menu')
+    const label = el('span', 'launch-label')
+    label.textContent = 'Back'
+    back.append(icon('back'), label)
+    back.addEventListener('click', () => options.onBack())
+    const separator = el('div', 'menu-separator')
+    separator.setAttribute('role', 'separator')
+    menu.append(back, separator)
+  }
+  menu.append(...items)
+  if (items.length > 0) items[0].dataset.autofocus = ''
+  menu.addEventListener('keydown', (event) => {
+    const at = items.findIndex((item) => item === document.activeElement)
+    const go = (target: HTMLElement | undefined): void => {
+      target?.focus()
+      event.preventDefault()
+    }
+    switch (event.key) {
+      case 'ArrowDown':
+        return go(items[Math.min(items.length - 1, at + 1)])
+      case 'ArrowUp':
+        return go(items[Math.max(0, at - 1)])
+      case 'ArrowLeft':
+        event.preventDefault()
+        options.onBack()
+        return
+      case 'Tab':
+        closePopover()
+        return
+    }
+  })
+  return menu
+}
+
 export type EditFormOptions = {
   name: string
+  title?: string
+  submitLabel?: string
   /** Called with the trimmed name when it is not blank. */
   onSave: (name: string) => void
 }
 
-/** The body of `Edit Details…`: one field for the workspace's name; Enter saves, Escape and Tab (the popover's) cancel. */
+/** One-field name form (`Edit Details…`, `New group`, `Rename…`); Enter saves, Escape and Tab cancel. */
 export function buildEditForm(options: EditFormOptions): HTMLElement {
   const form = el('form', 'edit-form')
   const title = el('div', 'options-title')
-  title.textContent = 'Edit details'
+  title.textContent = options.title ?? 'Edit details'
   const label = el('label', 'edit-label')
   label.textContent = 'Name'
   const input = el('input', 'edit-input')
@@ -217,7 +385,7 @@ export function buildEditForm(options: EditFormOptions): HTMLElement {
   label.appendChild(input)
   const save = el('button', 'btn primary edit-save')
   save.type = 'submit'
-  save.textContent = 'Save'
+  save.textContent = options.submitLabel ?? 'Save'
   const sync = (): void => {
     save.disabled = input.value.trim() === ''
   }

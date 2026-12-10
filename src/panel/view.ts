@@ -7,7 +7,7 @@ import { FAVORITES_SECTION_KEY, canonicalKey } from './favorites'
 import { HIDDEN_SECTION_KEY, isHiddenCopy } from './hidden'
 import { icon, projectIcon } from './icons'
 import { rowLayout } from './layout'
-import { rowDescription, type Row } from './rows'
+import { latestActiveAt, rowDescription, type Row } from './rows'
 import { setRichTip, setTip } from './tooltip'
 
 export type ViewState = {
@@ -33,11 +33,13 @@ export type ViewState = {
   favoritesDraggable: boolean
   /** True when no filter is active: projects can be dragged to/from the Hidden section. */
   hiddenDraggable: boolean
+  /** True when Group by is None and no filter is active: projects can be dragged into/out of groups. */
+  groupsDraggable?: boolean
   titles: ReadonlyMap<string, AgentText>
 }
 
-function glyphName(row: Row): 'folder' | 'folderOpen' | 'repo' | 'branch' | 'home' {
-  if (row.node.kind === 'group') return row.expanded ? 'folderOpen' : 'folder'
+function glyphName(row: Row): 'folder' | 'folderOpen' | 'group' | 'repo' | 'branch' | 'home' {
+  if (row.node.kind === 'group') return row.node.userGroup ? 'group' : row.expanded ? 'folderOpen' : 'folder'
   if (row.node.primary) return 'home'
   return row.node.linked ? 'branch' : 'repo'
 }
@@ -134,16 +136,24 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
   el.className = `row ${node.kind}`
   el.id = `${idPrefix}-${index}`
   el.dataset.key = node.key
+  el.dataset.container = row.parentKey ?? ''
+  const isUserGroup = node.kind === 'group' && Boolean(node.userGroup)
+  if (isUserGroup) {
+    el.classList.add('user-group')
+    el.dataset.userGroup = 'true'
+  }
   const dragMeta = classifyDraggable(node, row.depth, {
     manualReorder: state.draggable,
     favoritesEnabled: state.favoritesDraggable,
-    hiddenEnabled: state.hiddenDraggable
+    hiddenEnabled: state.hiddenDraggable,
+    groupsEnabled: state.groupsDraggable
   })
   if (dragMeta) {
     el.draggable = true
     el.dataset.draggable = 'true'
     el.dataset.dragSection = dragMeta.section
     el.dataset.dragProject = dragMeta.isProject ? 'true' : 'false'
+    el.dataset.dragGroup = dragMeta.isGroup ? 'true' : 'false'
     el.dataset.canReorder = dragMeta.canReorder ? 'true' : 'false'
     el.dataset.canFavorite = dragMeta.canFavorite ? 'true' : 'false'
     el.dataset.container =
@@ -180,7 +190,7 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
 
   const twistie = document.createElement('span')
   twistie.className = row.expandable ? `twistie${row.expanded ? ' open' : ''}` : 'twistie'
-  const isFolder = node.kind === 'group'
+  const isFolder = node.kind === 'group' && !isUserGroup
   const showArrow = !isFolder || state.folderMark === 'arrows' || state.folderMark === 'both'
   const showGlyph = !isFolder || state.folderMark === 'icons' || state.folderMark === 'both'
   if (row.expandable && showArrow) twistie.appendChild(icon('chevron'))
@@ -214,7 +224,7 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
     status.appendChild(createStatusMark(row.attention))
     el.appendChild(status)
   }
-  // A folder drops the cells it does not show; a workspace never has an arrow cell, even with worktrees under it, and always keeps its icon.
+  // A folder drops the cells it does not show; a user group and a workspace never have an arrow cell.
   el.append(...(isFolder && showArrow ? [twistie] : []), ...(showGlyph ? [glyph] : []))
   if (isOpenable(node)) {
     // Baseline-align name and detail together while the row itself stays vertically centred on its icon.
@@ -236,8 +246,8 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
     el.appendChild(text)
   } else {
     el.appendChild(label)
-    // A project with worktrees says so right after its name: a chevron down when open, right when folded.
-    if (isProjectFolder(node)) {
+    // A project with worktrees or a user group says so right after its name: a chevron down when open, right when folded.
+    if (isProjectFolder(node) || isUserGroup) {
       const mark = document.createElement('span')
       mark.className = 'worktrees-mark'
       mark.appendChild(icon(row.expanded ? 'chevronDown' : 'chevron'))
@@ -248,7 +258,7 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
     el.appendChild(spacer)
   }
 
-  if (node.kind !== 'workspace') return el
+  if (node.kind !== 'workspace' && !isUserGroup) return el
   const slot = document.createElement('span')
   slot.className = 'slot'
   if (!isHiddenCopy(node.key)) {
@@ -272,11 +282,12 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
   more.appendChild(icon('more'))
   slot.append(more)
   el.appendChild(slot)
-  if (isOpenable(node) && state.showTime && node.activeAt) {
+  const activeAt = isUserGroup ? latestActiveAt(node) : isOpenable(node) ? node.activeAt : undefined
+  if (state.showTime && activeAt) {
     const age = document.createElement('span')
     age.className = 'age'
-    age.dataset.at = String(node.activeAt)
-    age.textContent = shortAge(node.activeAt, Date.now())
+    age.dataset.at = String(activeAt)
+    age.textContent = shortAge(activeAt, Date.now())
     el.appendChild(age)
   }
   return el

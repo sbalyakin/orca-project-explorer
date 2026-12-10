@@ -1,5 +1,6 @@
 // Favorites section: pure state helpers, cloning, pruning and drag-and-drop reordering. No DOM.
 import type { GroupNode, ProjectIcon, TreeNode, WorkspaceNode } from '../types'
+import { groupKey, type UserGroup } from './groups'
 
 export const FAVORITES_SECTION_KEY = 'section:favorites'
 export const FAV_PREFIX = 'fav:'
@@ -70,12 +71,16 @@ function collectWorkspaceKeys(nodes: readonly TreeNode[], out: Set<string>): voi
   }
 }
 
-/** Drops keys that no longer exist in the tree. Returns null when nothing changed. */
-export function pruneFavorites(favorites: readonly string[], nodes: readonly TreeNode[]): string[] | null {
+/** Drops keys that no longer exist in the tree (or in `validGroupKeys`). Returns null when nothing changed. */
+export function pruneFavorites(
+  favorites: readonly string[],
+  nodes: readonly TreeNode[],
+  validGroupKeys?: ReadonlySet<string>
+): string[] | null {
   if (favorites.length === 0) return null
   const valid = new Set<string>()
   collectWorkspaceKeys(nodes, valid)
-  const kept = favorites.filter((key) => valid.has(key))
+  const kept = favorites.filter((key) => valid.has(key) || (validGroupKeys?.has(key) ?? false))
   return kept.length === favorites.length ? null : kept
 }
 
@@ -128,13 +133,36 @@ function cloneWithPrefix(node: WorkspaceNode, skipChildren: ReadonlySet<string>)
 }
 
 /** Builds the top-level Favorites section in the user's saved order, or null when empty. */
-export function buildFavoritesSection(nodes: readonly TreeNode[], favorites: readonly string[]): GroupNode | null {
+export function buildFavoritesSection(
+  nodes: readonly TreeNode[],
+  favorites: readonly string[],
+  userGroups: readonly UserGroup[] = []
+): GroupNode | null {
   if (favorites.length === 0) return null
   const index = new Map<string, IndexedWorkspace>()
   indexWorkspaces(nodes, undefined, index)
+  const groupByKey = new Map(userGroups.map((group) => [groupKey(group.id), group]))
   const favSet = new Set(favorites)
-  const children: WorkspaceNode[] = []
+  const children: TreeNode[] = []
   for (const key of favorites) {
+    const group = groupByKey.get(key)
+    if (group) {
+      const groupChildren: WorkspaceNode[] = []
+      for (const projectKey of group.projects) {
+        const entry = index.get(projectKey)
+        if (!entry) continue
+        groupChildren.push(cloneWithPrefix(entry.node, favSet))
+      }
+      if (groupChildren.length === 0) continue
+      children.push({
+        kind: 'group',
+        key: `${FAV_PREFIX}${key}`,
+        label: group.name,
+        userGroup: true,
+        children: groupChildren
+      })
+      continue
+    }
     const entry = index.get(key)
     if (!entry) continue
     const cloned = cloneWithPrefix(entry.node, favSet)
@@ -149,30 +177,51 @@ export function buildFavoritesSection(nodes: readonly TreeNode[], favorites: rea
   return { kind: 'group', key: FAVORITES_SECTION_KEY, label: 'Favorites', section: true, children }
 }
 
-/** Removes favorited projects and worktrees from the main tree, dropping groups that become empty. */
-export function excludeFavorites(nodes: readonly TreeNode[], favorites: ReadonlySet<string>): TreeNode[] {
+/** Removes favorited projects, worktrees and groups from the main tree, dropping folders that become empty. */
+export function excludeFavorites(
+  nodes: readonly TreeNode[],
+  favorites: ReadonlySet<string>,
+  userGroups: readonly UserGroup[] = []
+): TreeNode[] {
   if (favorites.size === 0) return [...nodes]
-  const kept: TreeNode[] = []
-  for (const node of nodes) {
-    if (node.kind === 'workspace') {
-      if (favorites.has(node.key)) continue
-      if (node.children.length > 0) {
-        const children = excludeFavorites(node.children, favorites)
-        kept.push({ ...node, children })
-      } else {
-        kept.push(node)
-      }
-    } else {
-      const children = excludeFavorites(node.children, favorites)
-      if (children.length === 0) continue
-      if (!node.section && children.length === 1 && children[0].kind === 'group' && !children[0].section) {
-        const only = children[0]
-        const label = node.label === '/' ? `/${only.label}` : `${node.label}/${only.label}`
-        kept.push({ ...only, label })
-      } else {
-        kept.push({ ...node, children })
-      }
+  const excluded = new Set(favorites)
+  for (const group of userGroups) {
+    if (favorites.has(groupKey(group.id))) {
+      for (const projectKey of group.projects) excluded.add(projectKey)
     }
   }
-  return kept
+  const walk = (list: readonly TreeNode[]): TreeNode[] => {
+    const kept: TreeNode[] = []
+    for (const node of list) {
+      if (node.kind === 'workspace') {
+        if (excluded.has(node.key)) continue
+        if (node.children.length > 0) {
+          const children = walk(node.children)
+          kept.push({ ...node, children })
+        } else {
+          kept.push(node)
+        }
+      } else {
+        if (excluded.has(node.key)) continue
+        const children = walk(node.children)
+        if (children.length === 0) continue
+        if (
+          !node.section &&
+          !node.userGroup &&
+          children.length === 1 &&
+          children[0].kind === 'group' &&
+          !children[0].section &&
+          !children[0].userGroup
+        ) {
+          const only = children[0]
+          const label = node.label === '/' ? `/${only.label}` : `${node.label}/${only.label}`
+          kept.push({ ...only, label })
+        } else {
+          kept.push({ ...node, children })
+        }
+      }
+    }
+    return kept
+  }
+  return walk(nodes)
 }

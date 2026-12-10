@@ -39,7 +39,12 @@ const PANEL_ICONS = {
   reset: 'ListX',
   star: 'Star',
   eye: 'Eye',
-  'eye-off': 'EyeOff'
+  'eye-off': 'EyeOff',
+  group: 'Folder',
+  folderPlus: 'FolderPlus',
+  folderInput: 'FolderInput',
+  folderOutput: 'FolderOutput',
+  folderX: 'FolderX'
 } as const
 
 export type IconName = keyof typeof PANEL_ICONS

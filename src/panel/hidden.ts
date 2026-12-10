@@ -1,6 +1,7 @@
 // Hidden projects section: pure state helpers, splitting, pruning, header attention and reveal. No DOM.
 import { isOpenable, type Attention, type GroupNode, type TreeNode, type WorkspaceNode } from '../types'
 import { buildFavoritesSection, canonicalKey, excludeFavorites } from './favorites'
+import { groupKey, type UserGroup } from './groups'
 import { pathTo, projectsOf, strongestBelow } from './rows'
 
 export const HIDDEN_SECTION_KEY = 'section:hidden'
@@ -53,11 +54,15 @@ export function removeHidden(hidden: readonly string[], key: string): string[] {
   return hidden.filter((item) => item !== canonical)
 }
 
-/** Drops hidden keys that no longer exist as projects in the tree. Returns null when nothing changed. */
-export function pruneHidden(hidden: readonly string[], nodes: readonly TreeNode[]): string[] | null {
+/** Drops hidden keys that no longer exist as projects in the tree (or in `validGroupKeys`). Returns null when nothing changed. */
+export function pruneHidden(
+  hidden: readonly string[],
+  nodes: readonly TreeNode[],
+  validGroupKeys?: ReadonlySet<string>
+): string[] | null {
   if (hidden.length === 0) return null
   const valid = new Set(projectsOf(nodes).map((project) => project.key))
-  const kept = hidden.filter((key) => valid.has(key))
+  const kept = hidden.filter((key) => valid.has(key) || (validGroupKeys?.has(key) ?? false))
   return kept.length === hidden.length ? null : kept
 }
 
@@ -67,16 +72,28 @@ function collectNodeKeys(node: TreeNode, out: Set<string>): void {
 }
 
 /**
- * Hides a project: adds its key to `hidden` and removes its key (and any of its worktree keys) from `favorites`.
- * Rejects non-project keys (e.g. linked worktrees or unknown keys) when `nodes` is provided.
+ * Hides a project or user group: adds its key to `hidden` and removes its key (and any of its project/worktree keys) from `favorites`.
+ * Rejects non-project/non-group keys (e.g. linked worktrees or unknown keys) when `nodes` is provided.
  */
 export function hideProject(
   hidden: readonly string[],
   favorites: readonly string[],
   nodes: readonly TreeNode[],
-  key: string
+  key: string,
+  userGroups: readonly UserGroup[] = []
 ): { hidden: string[]; favorites: string[] } {
   const canonical = canonicalHiddenKey(key)
+  const group = userGroups.find((item) => groupKey(item.id) === canonical)
+  if (group) {
+    const nextHidden = addHidden(hidden, canonical)
+    const removedKeys = new Set<string>([canonical])
+    const projectSet = new Set(group.projects)
+    for (const project of projectsOf(nodes)) {
+      if (projectSet.has(project.key)) collectNodeKeys(project, removedKeys)
+    }
+    const nextFavorites = favorites.filter((fav) => !removedKeys.has(fav))
+    return { hidden: nextHidden, favorites: nextFavorites }
+  }
   const project = projectsOf(nodes).find((item) => item.key === canonical)
   if (!project) return { hidden: [...hidden], favorites: [...favorites] }
   const nextHidden = addHidden(hidden, canonical)
@@ -94,53 +111,103 @@ function cloneHidden(node: WorkspaceNode): WorkspaceNode {
   }
 }
 
-/** Builds the flat Hidden section sorted by project name, or null when no projects are hidden. */
-export function buildHiddenSection(nodes: readonly TreeNode[], hidden: readonly string[]): GroupNode | null {
+/** Builds the flat Hidden section sorted by label, or null when no projects or groups are hidden. */
+export function buildHiddenSection(
+  nodes: readonly TreeNode[],
+  hidden: readonly string[],
+  userGroups: readonly UserGroup[] = []
+): GroupNode | null {
   if (hidden.length === 0) return null
   const hiddenSet = new Set(hidden)
-  const children = projectsOf(nodes)
-    .filter((project) => hiddenSet.has(project.key))
-    .sort((a, b) => collator.compare(a.label, b.label))
-    .map(cloneHidden)
+  const allProjects = projectsOf(nodes)
+  const projectByKey = new Map(allProjects.map((project) => [project.key, project]))
+  const groupedHiddenProjects = new Set<string>()
+  const children: TreeNode[] = []
+  for (const group of userGroups) {
+    const gKey = groupKey(group.id)
+    if (!hiddenSet.has(gKey)) continue
+    const groupProjects = group.projects
+      .map((projectKey) => projectByKey.get(projectKey))
+      .filter((project): project is WorkspaceNode => project !== undefined)
+      .sort((a, b) => collator.compare(a.label, b.label))
+      .map(cloneHidden)
+    if (groupProjects.length === 0) continue
+    for (const projectKey of group.projects) groupedHiddenProjects.add(projectKey)
+    children.push({
+      kind: 'group',
+      key: `${HIDDEN_PREFIX}${gKey}`,
+      label: group.name,
+      userGroup: true,
+      children: groupProjects
+    })
+  }
+  for (const project of allProjects) {
+    if (hiddenSet.has(project.key) && !groupedHiddenProjects.has(project.key)) {
+      children.push(cloneHidden(project))
+    }
+  }
+  children.sort((a, b) => collator.compare(a.label, b.label))
   if (children.length === 0) return null
   return { kind: 'group', key: HIDDEN_SECTION_KEY, label: 'Hidden', section: true, children }
 }
 
-/** Removes hidden projects (and their subtrees) from the tree, dropping groups that become empty. */
-export function excludeHidden(nodes: readonly TreeNode[], hidden: ReadonlySet<string>): TreeNode[] {
+/** Removes hidden projects and groups (and their subtrees) from the tree, dropping folders that become empty. */
+export function excludeHidden(
+  nodes: readonly TreeNode[],
+  hidden: ReadonlySet<string>,
+  userGroups: readonly UserGroup[] = []
+): TreeNode[] {
   if (hidden.size === 0) return [...nodes]
-  const kept: TreeNode[] = []
-  for (const node of nodes) {
-    if (node.kind === 'workspace') {
-      if (hidden.has(node.key)) continue
-      kept.push(node)
-    } else {
-      const children = excludeHidden(node.children, hidden)
-      if (children.length === 0) continue
-      if (!node.section && children.length === 1 && children[0].kind === 'group' && !children[0].section) {
-        const only = children[0]
-        const label = node.label === '/' ? `/${only.label}` : `${node.label}/${only.label}`
-        kept.push({ ...only, label })
-      } else {
-        kept.push({ ...node, children })
-      }
+  const excluded = new Set(hidden)
+  for (const group of userGroups) {
+    if (hidden.has(groupKey(group.id))) {
+      for (const projectKey of group.projects) excluded.add(projectKey)
     }
   }
-  return kept
+  const walk = (list: readonly TreeNode[]): TreeNode[] => {
+    const kept: TreeNode[] = []
+    for (const node of list) {
+      if (node.kind === 'workspace') {
+        if (excluded.has(node.key)) continue
+        kept.push(node)
+      } else {
+        if (excluded.has(node.key)) continue
+        const children = walk(node.children)
+        if (children.length === 0) continue
+        if (
+          !node.section &&
+          !node.userGroup &&
+          children.length === 1 &&
+          children[0].kind === 'group' &&
+          !children[0].section &&
+          !children[0].userGroup
+        ) {
+          const only = children[0]
+          const label = node.label === '/' ? `/${only.label}` : `${node.label}/${only.label}`
+          kept.push({ ...only, label })
+        } else {
+          kept.push({ ...node, children })
+        }
+      }
+    }
+    return kept
+  }
+  return walk(nodes)
 }
 
-/** Splits the grouped tree into Favorites, main Projects, and Hidden sections; hidden projects appear only in Hidden. */
+/** Splits the grouped tree into Favorites, main Projects, and Hidden sections; hidden projects/groups appear only in Hidden. */
 export function splitSections(
   rawNodes: readonly TreeNode[],
   groupedNodes: readonly TreeNode[],
   favorites: readonly string[],
-  hidden: readonly string[]
+  hidden: readonly string[],
+  userGroups: readonly UserGroup[] = []
 ): { favSection: GroupNode | null; mainNodes: TreeNode[]; hiddenSection: GroupNode | null } {
   const hiddenSet = new Set(hidden)
-  const hiddenSection = buildHiddenSection(rawNodes, hidden)
-  const visibleGrouped = hiddenSection ? excludeHidden(groupedNodes, hiddenSet) : [...groupedNodes]
-  const favSection = buildFavoritesSection(visibleGrouped, favorites)
-  const mainNodes = favSection ? excludeFavorites(visibleGrouped, new Set(favorites)) : visibleGrouped
+  const hiddenSection = buildHiddenSection(rawNodes, hidden, userGroups)
+  const visibleGrouped = hiddenSection ? excludeHidden(groupedNodes, hiddenSet, userGroups) : [...groupedNodes]
+  const favSection = buildFavoritesSection(visibleGrouped, favorites, userGroups)
+  const mainNodes = favSection ? excludeFavorites(visibleGrouped, new Set(favorites), userGroups) : visibleGrouped
   return { favSection, mainNodes, hiddenSection }
 }
 
@@ -177,9 +244,10 @@ export function resolveReveal(
   hidden: readonly string[],
   collapsed: ReadonlySet<string>,
   selectedKey: string | null,
-  workspaceId: string
+  workspaceId: string,
+  userGroups: readonly UserGroup[] = []
 ): RevealResult {
-  const { favSection, mainNodes, hiddenSection } = splitSections(rawNodes, groupedNodes, favorites, hidden)
+  const { favSection, mainNodes, hiddenSection } = splitSections(rawNodes, groupedNodes, favorites, hidden, userGroups)
   const isIt = (node: TreeNode): boolean => isOpenable(node) && node.workspaceId === workspaceId
   const favAbove = favSection ? pathTo([favSection], isIt) : null
   const mainAbove = favAbove ? null : pathTo(mainNodes, isIt)
