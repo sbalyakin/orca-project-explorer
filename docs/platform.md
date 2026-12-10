@@ -50,3 +50,8 @@ Facts about Orca's plugin system that the code does not show. The installed Orca
 - A GUI-started Orca has a thin `PATH` and does not read `~/.zshenv`. `src/catalog/run.ts` also searches `~/.local/bin`, `~/.opencode/bin`, `/opt/homebrew/bin` and the like. OpenCode's wrapper `opencode-jb` goes before `opencode`.
 - Which Orca to read (2026-11-19): the installed app is the source of truth, `/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/` (compiled but readable JS; `defaults read /Applications/Orca.app/Contents/Info CFBundleShortVersionString` gives the version, 1.4.263). The checkout `~/Space/Development/_external/orca` is for `.tsx` components and `build.py` only: it is detached at `v1.4.261`, two versions behind, and the newest tag it has is `v1.4.261` (`git fetch --tags` failed: no remote access). Run `git -C ~/Space/Development/_external/orca describe --tags` and compare it with the app's version before you trust a comparison; on `main` its `package.json` version lagged the app.
 - Plugins get only 5 events (`PLUGIN_EVENT_NAMES`, same on 1.4.261; not rechecked on 1.4.263): no event for project add, rename, icon or colour. Orca's own `repos:changed` goes to its window only (checked 2026-11-17).
+
+## Releasing
+
+- The registry (`orca.dev/plugins/...`) reads the version from `orca-plugin.json`, not from the tag name. Bump `version` first, commit, then tag `v<version>` on that commit and push the tag (2026-12-10).
+- A tag whose manifest still holds an already listed version is refused: `tag v0.1.11 moved: version 0.1.10 was first listed at commit 36f6810... publish a new version instead`. A listed version cannot be re-pointed; publish the next version. `v0.1.11` was lost this way and `0.1.12` replaced it (2026-12-10).
