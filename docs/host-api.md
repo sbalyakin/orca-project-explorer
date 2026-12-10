@@ -31,12 +31,11 @@ Also in frames and the worker, not in the table above: `storage.*`, `settings.*`
 Rebuild the list (names, then capability and `since` beside each name):
 
 ```sh
-cd /Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/shared/plugins/workers
-rg -o --no-filename "^    '[a-z]+\.[A-Za-z.]+'" plugin-host-api-*.js | sort -u
-rg -n -A5 "^    '[a-z]+\.[A-Za-z.]+': " plugin-host-api-*.js | rg "'[a-z]+\.[A-Za-z.]+': |capability"
+cd /Applications/Orca.app/Contents/Resources/app.asar.unpacked/out
+rg -o '"[a-z]+\.[A-Za-z]+(\.[A-Za-z]+)?":k\(\{summary' main/chunks/node-cli-startup-*.js | sort -u
 ```
 
-`workspace.readContext` lives in `main/chunks/plugin-host-api-*.js`, one level up, so the `workers/` commands do not list it.
+By 1.4.304 the method table moved into the bundled `main/chunks/node-cli-startup-*.js` (one `"method":k({summary:…})` entry each); the old `shared/plugins/workers/plugin-host-api-*.js` files hold only a few appearance and typography methods (checked 2026-12-10).
 
 ## What has no host method, and what reaches it instead
 
@@ -49,13 +48,19 @@ Checked 2026-11-18 on the CLI help and the bundle; the CLI rows were not run on 
 | Parent & Children | CLI `--parent-worktree <selector>` / `--no-parent` |
 | Move to Status | CLI `--workspace-status <id>` (defaults `todo`, `in-progress`, `in-review`, `completed`) |
 | Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. A worktree with changes is refused with the generic code `runtime_error` and the message `Failed to delete worktree at <path>. <git status --short lines>` (the first line loses its leading space); `deleteFailureText` matches that text, and only then the panel offers `Force Delete` (`--force`). Orca's toast also offers force only for refusals it recognises (`canForceDelete`); unknown errors are a plain error toast (bundle `delete-worktree-failure-toast-*.js`, checked 2026-12-09) |
-| Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide`. Folder groups: no CLI |
+| Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide` |
+| Project groups (create, rename, delete, move a project) | None: no host method, no CLI, `project.list` has no group field (Orca 1.4.304, checked 2026-12-10). Groups live only in `profile-state.db`, below |
 | Sleep | None. `worktree.sleep` exists only in Orca's internal RPC |
 | Pin | None. `isPinned` is app-internal |
 | Mute Notifications | None. `muteNotifications` is UI-only |
 | Copy path or branch | Not needed; the worker knows both |
 | Open in → editor or Finder | Detour: `open -a <app> <path>` from the worker; it ignores the app list in Orca's settings (`openInApplications`, only readable from `profile-state.db`) |
 | Open project settings | `app.settings` keybinding only: the worker can press it like the create-worktree shortcut, and it opens the general page, not the project's. Orca's `openSettingsTarget` is not exposed. Default binding on macOS is empty; this Mac has `Cmd+,` in `~/.orca/keybindings.json` |
+
+Orca's project groups (checked 2026-12-10, Orca 1.4.304):
+
+- Stored in `~/Library/Application Support/orca/profiles/local-default/profile-state.db`, table `profile_state_documents`, row `domain='projectGroups'`: JSON list of `{id, name, parentPath, parentGroupId, createdFrom, tabOrder, isCollapsed, color, …}`. Membership is on the `repos` row: `projectGroupId`, `projectGroupOrder`.
+- The worker could read it with `sqlite3 -readonly` (an undocumented format that can change). Writing it while Orca runs is unsafe: Orca keeps the state in memory and overwrites the file. The plugin's own groups (`decisions.md`) exist for this reason.
 
 Project properties:
 
