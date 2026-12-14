@@ -8,7 +8,7 @@ import { groupPaint } from './group-color'
 import { HIDDEN_SECTION_KEY, isHiddenCopy } from './hidden'
 import { icon, projectIcon } from './icons'
 import { rowLayout } from './layout'
-import { latestActiveAt, rowDescription, rowMarksChanged, type Row, type RowMarks } from './rows'
+import { latestActiveAt, rowDescription, rowMarksChanged, rowRenderKey, type Row, type RowMarks } from './rows'
 import { setRichTip, setTip } from './tooltip'
 
 export type ViewState = RowMarks & {
@@ -41,7 +41,7 @@ function glyphName(row: Row): 'folder' | 'folderOpen' | 'group' | 'repo' | 'bran
   return row.node.linked ? 'branch' : 'repo'
 }
 
-function buildRowTooltip(row: Row, state: ViewState): HTMLElement {
+function buildRowTooltip(row: Row, titles: ViewState['titles']): HTMLElement {
   const { node } = row
   const card = document.createElement('div')
   card.className = 'tip-card'
@@ -58,7 +58,7 @@ function buildRowTooltip(row: Row, state: ViewState): HTMLElement {
   head.append(glyph, name)
   card.appendChild(head)
 
-  const text = state.titles.get(node.workspaceId)
+  const text = titles.get(node.workspaceId)
   const tabCount = (node.terminals ?? 0) + (text?.chats ?? 0)
   if (node.detail || tabCount > 0) {
     const meta = document.createElement('div')
@@ -127,7 +127,11 @@ function buildRowTooltip(row: Row, state: ViewState): HTMLElement {
   return card
 }
 
+const renderedKeys = new WeakMap<Element, string>()
+
 function setRowMarks(el: Element, { node }: Row, state: RowMarks): void {
+  // A selection or menu change can update the element without going through renderRows.
+  renderedKeys.delete(el)
   const selected = node.key === state.selectedKey
   el.setAttribute('aria-selected', String(selected))
   el.classList.toggle('selected', selected)
@@ -143,7 +147,7 @@ export function refreshRowMarks(container: HTMLElement, rows: readonly Row[], be
   })
 }
 
-function renderRow(row: Row, index: number, state: ViewState, idPrefix: string): HTMLElement {
+function renderRow(row: Row, index: number, state: ViewState, idPrefix: string, isFav: boolean): HTMLElement {
   const { node } = row
   const el = document.createElement('div')
   el.className = `row ${node.kind}`
@@ -194,7 +198,9 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
     }
   }
   const description = rowDescription(row)
-  if (isOpenable(node)) setRichTip(el, () => buildRowTooltip(row, state))
+  // A reused row must not keep a previous tree alive via the view state.
+  const { titles } = state
+  if (isOpenable(node)) setRichTip(el, () => buildRowTooltip(row, titles))
   else setTip(el, description)
   el.setAttribute('aria-label', description)
 
@@ -280,7 +286,6 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
   const slot = document.createElement('span')
   slot.className = 'slot'
   if (!isHiddenCopy(node.key)) {
-    const isFav = state.favorites.has(canonicalKey(node.key))
     const fav = document.createElement('button')
     fav.type = 'button'
     fav.className = isFav ? 'tool fav active' : 'tool fav'
@@ -337,7 +342,24 @@ export function createStatusMark(attention: Attention): Element {
 }
 
 export function renderRows(container: HTMLElement, rows: readonly Row[], state: ViewState, idPrefix = 'row'): void {
-  container.replaceChildren(...rows.map((row, index) => renderRow(row, index, state, idPrefix)))
+  // IDs depend on position. Reuse only unchanged rows at the same index in this section.
+  let previous = container.firstElementChild
+  for (const [index, row] of rows.entries()) {
+    const isFav = state.favorites.has(canonicalKey(row.node.key))
+    const key = rowRenderKey(row, state, isFav)
+    const current = previous
+    previous = current?.nextElementSibling ?? null
+    if (current && renderedKeys.get(current) === key) continue
+    const el = renderRow(row, index, state, idPrefix, isFav)
+    renderedKeys.set(el, key)
+    if (current) current.replaceWith(el)
+    else container.appendChild(el)
+  }
+  while (previous) {
+    const next = previous.nextElementSibling
+    previous.remove()
+    previous = next
+  }
 }
 
 export function renderMessage(container: HTMLElement, text: string, isError = false): void {

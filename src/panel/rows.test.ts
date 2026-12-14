@@ -1,8 +1,8 @@
 import { assert, test } from 'orca/testing'
 import type { Attention, TreeNode, WorkspaceNode } from '../types'
-import { allCollapsed, canRename, containerKeys, keepLooks, latestActiveAt, navigate, pathTo, projectOf, projectsOf, rowDescription, rowMarksChanged, rowMarksOnly, toggleAllCollapsed, visibleRows } from './rows'
+import { allCollapsed, canRename, containerKeys, keepLooks, latestActiveAt, navigate, pathTo, projectOf, projectsOf, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
 
-function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): TreeNode {
+function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): WorkspaceNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label, linked: false, attention, children }
 }
 function group(key: string, children: TreeNode[]): TreeNode {
@@ -69,7 +69,7 @@ test('a tree without looks takes them from the earlier tree by row key', () => {
   assert.deepEqual(b, ws('b', 'beta'))
 })
 
-test('only changes to the selection, open workspace and menu can reuse the rendered rows', () => {
+test('only changes to the selection, open workspace and menu can skip computing rows', () => {
   assert.equal(rowMarksOnly({ selectedKey: 'ws:a', currentWorkspaceId: 'a', menuKey: null }), true)
   assert.equal(rowMarksOnly({ menuKey: 'fav:ws:b' }), true)
   assert.equal(rowMarksOnly({ selectedKey: 'ws:a', collapsed: new Set() }), false)
@@ -101,6 +101,57 @@ test('switching workspaces alone updates both workspaces but not the folding par
   assert.equal(rowMarksChanged(primary, before, after), true)
   assert.equal(rowMarksChanged(parent, before, after), false)
   assert.equal(rowMarksChanged(primary, after, after), false)
+})
+
+const view = {
+  selectedKey: null, currentWorkspaceId: null, menuKey: null, detailMode: 'branch', folderMark: 'arrows',
+  guides: 'none', flat: false, showTime: true, draggable: false, favoritesDraggable: true,
+  hiddenDraggable: true, titles: new Map(), favorites: new Set<string>()
+} as const
+
+test('changing one title invalidates only rows showing that title', () => {
+  const titles = new Map([['a', { title: 'First', message: 'Hello' }]])
+  const state = { ...view, titles, detailMode: 'title' } as const
+  const [a, b] = visibleRows([ws('a', 'Alpha'), ws('b', 'Beta')], new Set(), '')
+  const key = rowRenderKey(a, state, false)
+  const other = rowRenderKey(b, state, false)
+  const messages = { ...state, detailMode: 'message' } as const
+  const message = rowRenderKey(a, messages, false)
+  titles.set('a', { title: 'Second', message: 'Hello' })
+  assert.notEqual(rowRenderKey(a, state, false), key)
+  assert.equal(rowRenderKey(b, state, false), other)
+  assert.equal(rowRenderKey(a, messages, false), message)
+  titles.clear()
+  assert.notEqual(rowRenderKey(a, messages, false), message)
+})
+
+test('row reuse accounts for marks, tooltip data, layout and dragging', () => {
+  const node = ws('b', 'Beta')
+  const [row] = visibleRows([node], new Set(), '')
+  const key = rowRenderKey(row, view, false)
+  for (const change of [
+    { selectedKey: node.key }, { currentWorkspaceId: 'b' }, { menuKey: node.key }, { groupsDraggable: true }, { guides: 'visible' }
+  ] as const) {
+    assert.notEqual(rowRenderKey(row, { ...view, ...change }, false), key)
+  }
+  assert.notEqual(rowRenderKey(row, view, true), key)
+  assert.notEqual(rowRenderKey({ ...row, node: { ...node, terminals: 2 } }, view, false), key)
+})
+
+test('a group depends on child activity and folded status, not every child field', () => {
+  const child = ws('a', 'Alpha')
+  const key = () => {
+    const [row] = visibleRows([{ kind: 'group', key: 'g', label: 'Group', userGroup: true, children: [child] }], new Set(['g']), '')
+    return rowRenderKey(row, view, false)
+  }
+  const initial = key()
+  child.label = 'Renamed'
+  assert.equal(key(), initial)
+  child.activeAt = 1000
+  const active = key()
+  assert.notEqual(active, initial)
+  child.attention = 'unread'
+  assert.notEqual(key(), active)
 })
 
 test('arrow keys move, fold and unfold', () => {

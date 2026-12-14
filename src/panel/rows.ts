@@ -1,6 +1,8 @@
 // Flattens the tree into the rows the panel draws and moves a selection through them.
 // Pure: no DOM, so the rules are testable in Node.
 import { ATTENTION_LEVELS, isOpenable, type Attention, type TreeNode, type WorkspaceNode } from '../types'
+import { detailFor } from './display'
+import type { ViewState } from './view'
 
 export type Row = {
   node: TreeNode
@@ -18,7 +20,7 @@ export type RowMarks = {
   menuKey: string | null
 }
 
-/** Anything that can change row content, order or visibility needs a full render. */
+/** Only selection and menu changes can skip computing the visible rows. */
 export function rowMarksOnly(patch: object): boolean {
   return Object.keys(patch).every((key) => key === 'selectedKey' || key === 'currentWorkspaceId' || key === 'menuKey')
 }
@@ -27,6 +29,19 @@ export function rowMarksChanged(node: TreeNode, before: RowMarks, after: RowMark
   return (node.key === before.selectedKey) !== (node.key === after.selectedKey) ||
     (node.key === before.menuKey) !== (node.key === after.menuKey) ||
     (isOpenable(node) && (node.workspaceId === before.currentWorkspaceId) !== (node.workspaceId === after.currentWorkspaceId))
+}
+
+/** Snapshot the inputs to one row, not its subtree. Tooltips read the live titles map when opened. */
+export function rowRenderKey(row: Row, state: ViewState, isFavorite: boolean): string {
+  const { node } = row
+  return JSON.stringify([
+    { ...node, children: node.children.length }, row.depth, row.parentKey, row.expandable, row.expanded, row.attention,
+    node.kind === 'group' && node.userGroup ? latestActiveAt(node) : null,
+    detailFor(node, state.detailMode, state.titles), isFavorite,
+    node.key === state.selectedKey, node.key === state.menuKey, isOpenable(node) && node.workspaceId === state.currentWorkspaceId,
+    state.folderMark, state.guides, state.flat, state.showTime, state.draggable,
+    state.favoritesDraggable, state.hiddenDraggable, state.groupsDraggable
+  ])
 }
 
 function stronger(a: Attention, b: Attention): Attention {
