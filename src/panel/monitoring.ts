@@ -51,13 +51,15 @@ export function prunePanes(panes: PaneStates, before: ReadonlySet<string>, after
  * A workspace the panel has heard nothing about stays `working`: the panel may have opened after the event.
  */
 export function applyMonitoring(nodes: readonly TreeNode[], panes: PaneStates): TreeNode[] {
-  const byWorkspace = new Map<string, boolean[]>()
-  for (const pane of panes.values()) byWorkspace.set(pane.workspaceId, [...(byWorkspace.get(pane.workspaceId) ?? []), pane.monitoring])
-  return nodes.map((node) => {
-    const children = applyMonitoring(node.children, panes)
+  const byWorkspace = new Map<string, boolean>()
+  for (const { workspaceId, monitoring } of panes.values()) {
+    byWorkspace.set(workspaceId, monitoring && byWorkspace.get(workspaceId) !== false)
+  }
+  const mark = (node: TreeNode): TreeNode => {
+    const children = node.children.map(mark)
     if (node.kind === 'group') return { ...node, children }
-    const seen = byWorkspace.get(node.workspaceId)
-    const attention: Attention = node.attention === 'working' && seen !== undefined && seen.every(Boolean) ? 'monitoring' : node.attention
+    const attention: Attention = node.attention === 'working' && byWorkspace.get(node.workspaceId) ? 'monitoring' : node.attention
     return { ...node, attention, children }
-  })
+  }
+  return nodes.map(mark)
 }

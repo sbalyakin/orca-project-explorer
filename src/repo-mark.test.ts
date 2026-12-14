@@ -16,6 +16,10 @@ test('generated letters: a taken candidate (any case) gives the next one in Orca
   assert.equal(generateLetters('notes', ['NO', 'NT']), 'NS')
 })
 
+test('generated letters fall back to the first candidate when all are taken', () => {
+  assert.equal(generateLetters('hacks', ['HA', 'HC', 'HK', 'HS', 'H']), 'HA')
+})
+
 test('generated letters: stop words are skipped unless the name has nothing else', () => {
   assert.equal(generateLetters('the-orca-js'), 'OR')
   assert.equal(generateLetters('the'), 'TH')
@@ -28,6 +32,12 @@ test('two icon-less projects whose first candidate collides: the older one keeps
   const marks = marksOf([row('hackathon', 2), row('hacks', 1)])
   assert.deepEqual(marks.hacks.icon, { type: 'letters', text: 'HA' })
   assert.deepEqual(marks.hackathon.icon, { type: 'letters', text: 'HC' })
+})
+
+test('generated letters avoid both user letters and earlier generated ones in the same batch', () => {
+  const marks = marksOf([row('hacks', 2), row('hackathon', 1), row('mine', 3, { icon: { type: 'letters', text: 'ha' } })])
+  assert.deepEqual(marks.hackathon.icon, { type: 'letters', text: 'HC' })
+  assert.deepEqual(marks.hacks.icon, { type: 'letters', text: 'HK' })
 })
 
 test('equal createdAt is ordered by id', () => {

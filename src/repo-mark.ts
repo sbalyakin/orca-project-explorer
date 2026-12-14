@@ -44,7 +44,10 @@ export function sanitizeLetters(text: unknown): string | null {
 
 /** Orca's `F`: the first candidate monogram for `name` not in `taken` (case-insensitive), else the first one, else `?`. */
 export function generateLetters(name: string, taken: Iterable<string> = []): string {
-  const used = new Set(Array.from(taken, (text) => text.toUpperCase()))
+  return pickLetters(name, new Set(Array.from(taken, (text) => text.toUpperCase())))
+}
+
+function pickLetters(name: string, used: ReadonlySet<string>): string {
   const words = nameWords(name)
   if (words.length === 0) return '?'
   const [first, ...rest] = words.map((word) => Array.from(word.toUpperCase()))
@@ -58,9 +61,14 @@ export function generateLetters(name: string, taken: Iterable<string> = []): str
     ...rest.map((word) => word[0] + (word[1] ?? '')),
     head
   ]
-    .map(sanitizeLetters)
-    .filter((text): text is string => text !== null)
-  return candidates.find((text) => !used.has(text)) ?? candidates[0] ?? '?'
+  let fallback: string | undefined
+  for (const candidate of candidates) {
+    const text = sanitizeLetters(candidate)
+    if (!text) continue
+    if (!used.has(text)) return text
+    fallback ??= text
+  }
+  return fallback ?? '?'
 }
 
 export type MarkRow = { id: string; displayName: string; createdAt: number; icon?: ProjectIcon; badgeColor?: unknown }
@@ -90,13 +98,17 @@ export function assignMarks(rows: readonly MarkRow[]): Map<string, Mark> {
   for (const row of sorted) {
     let icon = row.icon
     if (!icon) {
-      const text = generateLetters(row.displayName, taken)
+      const text = pickLetters(row.displayName, taken)
       taken.add(text)
       icon = { type: 'letters', text }
     }
     const group = icon.type === 'letters' ? LETTERS_GROUP : icon.type === 'lucide' ? icon.name : null
     if (group === null) marks.set(row.id, { icon, color: chosenColor(row.badgeColor) ?? DEFAULT_BADGE_COLOR })
-    else groups.set(group, [...(groups.get(group) ?? []), { row, icon }])
+    else {
+      const members = groups.get(group)
+      if (members) members.push({ row, icon })
+      else groups.set(group, [{ row, icon }])
+    }
   }
   for (const members of groups.values()) {
     const chosen = new Set(members.map(({ row }) => chosenColor(row.badgeColor)))

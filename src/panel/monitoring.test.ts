@@ -20,6 +20,25 @@ test('one agent that really works keeps the workspace working', () => {
   assert.deepEqual(attentionOf(applyMonitoring([ws('a', 'working')], panes)), ['working'])
 })
 
+test('nested rows share one pass over the panes, and a waiting pane cannot override a working one', () => {
+  let reads = 0
+  const panes: PaneStates = new Map([
+    ['p1', { workspaceId: 'a', monitoring: false }],
+    ['p2', { workspaceId: 'a', monitoring: true }]
+  ])
+  panes.set('p3', {
+    workspaceId: 'b',
+    get monitoring() {
+      reads++
+      return true
+    }
+  })
+  const folder: TreeNode = { kind: 'group', key: 'g', label: 'g', children: [ws('a', 'working'), ws('b', 'working')] }
+  const [marked] = applyMonitoring([folder], panes)
+  assert.deepEqual(attentionOf(marked.children), ['working', 'monitoring'])
+  assert.equal(reads, 1)
+})
+
 test('a workspace the panel has heard nothing about stays working', () => {
   assert.deepEqual(attentionOf(applyMonitoring([ws('a', 'working')], new Map())), ['working'])
 })

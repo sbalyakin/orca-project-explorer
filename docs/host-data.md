@@ -19,6 +19,10 @@ What `workspace.list`, `project.list`, `orca project list` and agent events give
 - A project's main checkout is the workspace whose `path` equals the project path. Linked worktrees nest under it. A project with worktrees besides the main checkout is drawn as a folding row (`isProjectFolder`, `types.ts`): it keeps the main checkout's `workspaceId` for menus and the project picker, but shows no status or text and opens nothing; its first child is the main checkout again (`primary`, key `ws:<id>:primary`, home icon, label = project name, branch as text). Any code that looks a workspace up by id or opens one must test `isOpenable(node)` (`types.ts`), which skips the folding row; without it the lookup finds the folding row before the primary.
 - Event ids from `workspace.changed` equal the ids in `workspace.list`.
 
+## Timing tree updates
+
+- Synthetic Node 26.14.0 measurements against `7c96a0a` (checked 2026-12-14, medians of 11 batches, same outputs). `applyMonitoring` on 100 projects with 10 active panes: ~35 → 2.4 µs. `assignMarks` on 1,000 icon-less projects with random two-word names: ~17 → 1.5 ms; on 30: ~80 → 31 µs. Repeated initials leave fewer distinct letters to copy in the old version, so numbered names like `project-1` understate that cost. Neither timing includes Orca calls or rendering; `assignMarks` runs on the background refresh.
+
 ## Agent status
 
 - `workspace.list` `status.state` is `working | permission | done | active | inactive`. Orca's sidebar also has `monitoring` (a yellow `Activity` glyph: the main agent finished its turn, a timer or background task still runs); the plugin API folds it into `working` (checked 2026-11-18, `orca agent list` does too).
