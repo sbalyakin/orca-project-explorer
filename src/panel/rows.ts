@@ -1,6 +1,6 @@
 // Flattens the tree into the rows the panel draws and moves a selection through them.
 // Pure: no DOM, so the rules are testable in Node.
-import { ATTENTION_LEVELS, type Attention, type TreeNode, type WorkspaceNode } from '../types'
+import { ATTENTION_LEVELS, isOpenable, type Attention, type TreeNode, type WorkspaceNode } from '../types'
 
 export type Row = {
   node: TreeNode
@@ -10,6 +10,23 @@ export type Row = {
   expanded: boolean
   /** The node's own status, or the strongest one below it while the node is folded shut. */
   attention: Attention
+}
+
+export type RowMarks = {
+  selectedKey: string | null
+  currentWorkspaceId: string | null
+  menuKey: string | null
+}
+
+/** Anything that can change row content, order or visibility needs a full render. */
+export function rowMarksOnly(patch: object): boolean {
+  return Object.keys(patch).every((key) => key === 'selectedKey' || key === 'currentWorkspaceId' || key === 'menuKey')
+}
+
+export function rowMarksChanged(node: TreeNode, before: RowMarks, after: RowMarks): boolean {
+  return (node.key === before.selectedKey) !== (node.key === after.selectedKey) ||
+    (node.key === before.menuKey) !== (node.key === after.menuKey) ||
+    (isOpenable(node) && (node.workspaceId === before.currentWorkspaceId) !== (node.workspaceId === after.currentWorkspaceId))
 }
 
 function stronger(a: Attention, b: Attention): Attention {

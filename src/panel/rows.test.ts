@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Attention, TreeNode, WorkspaceNode } from '../types'
-import { allCollapsed, canRename, containerKeys, keepLooks, latestActiveAt, navigate, pathTo, projectOf, projectsOf, rowDescription, toggleAllCollapsed, visibleRows } from './rows'
+import { allCollapsed, canRename, containerKeys, keepLooks, latestActiveAt, navigate, pathTo, projectOf, projectsOf, rowDescription, rowMarksChanged, rowMarksOnly, toggleAllCollapsed, visibleRows } from './rows'
 
 function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): TreeNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label, linked: false, attention, children }
@@ -67,6 +67,40 @@ test('a tree without looks takes them from the earlier tree by row key', () => {
   const [a, b] = fresh[0].children
   assert.deepEqual(a, { ...ws('a', 'alpha', 'unread'), icon: { type: 'emoji', emoji: '📚' }, color: '#8b5cf6' })
   assert.deepEqual(b, ws('b', 'beta'))
+})
+
+test('only changes to the selection, open workspace and menu can reuse the rendered rows', () => {
+  assert.equal(rowMarksOnly({ selectedKey: 'ws:a', currentWorkspaceId: 'a', menuKey: null }), true)
+  assert.equal(rowMarksOnly({ menuKey: 'fav:ws:b' }), true)
+  assert.equal(rowMarksOnly({ selectedKey: 'ws:a', collapsed: new Set() }), false)
+  assert.equal(rowMarksOnly({ filter: 'beta' }), false)
+  assert.equal(rowMarksOnly({ tree: { nodes: tree } }), false)
+})
+
+test('moving the selection alone updates both the old and new rows', () => {
+  const before = { selectedKey: 'ws:a', currentWorkspaceId: null, menuKey: null }
+  const after = { ...before, selectedKey: 'g' }
+  assert.equal(rowMarksChanged(ws('a', 'alpha'), before, after), true)
+  assert.equal(rowMarksChanged(group('g', []), before, after), true)
+})
+
+test('opening and closing a menu updates an already selected row', () => {
+  const row = ws('b', 'beta')
+  const closed = { selectedKey: row.key, currentWorkspaceId: null, menuKey: null }
+  const open = { ...closed, menuKey: row.key }
+  assert.equal(rowMarksChanged(row, closed, open), true)
+  assert.equal(rowMarksChanged(row, open, closed), true)
+})
+
+test('switching workspaces alone updates both workspaces but not the folding parent', () => {
+  const primary: WorkspaceNode = { ...(ws('p', 'project') as WorkspaceNode), linked: true, primary: true, key: 'ws:p:primary' }
+  const parent = ws('p', 'project', 'none', [primary])
+  const before = { selectedKey: null, currentWorkspaceId: 'a', menuKey: null }
+  const after = { ...before, currentWorkspaceId: 'p' }
+  assert.equal(rowMarksChanged(ws('a', 'alpha'), before, after), true)
+  assert.equal(rowMarksChanged(primary, before, after), true)
+  assert.equal(rowMarksChanged(parent, before, after), false)
+  assert.equal(rowMarksChanged(primary, after, after), false)
 })
 
 test('arrow keys move, fold and unfold', () => {

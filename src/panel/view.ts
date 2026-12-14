@@ -8,14 +8,10 @@ import { groupPaint } from './group-color'
 import { HIDDEN_SECTION_KEY, isHiddenCopy } from './hidden'
 import { icon, projectIcon } from './icons'
 import { rowLayout } from './layout'
-import { latestActiveAt, rowDescription, type Row } from './rows'
+import { latestActiveAt, rowDescription, rowMarksChanged, type Row, type RowMarks } from './rows'
 import { setRichTip, setTip } from './tooltip'
 
-export type ViewState = {
-  selectedKey: string | null
-  currentWorkspaceId: string | null
-  /** The row whose menu is open, kept marked while the menu covers the tree. */
-  menuKey: string | null
+export type ViewState = RowMarks & {
   /** What follows a row's name, and what the agents say, which it may come from. */
   detailMode: DetailMode
   /** What marks a folder: its arrow, its icon, both or neither. A hidden mark leaves no cell, so the name moves left. */
@@ -131,6 +127,22 @@ function buildRowTooltip(row: Row, state: ViewState): HTMLElement {
   return card
 }
 
+function setRowMarks(el: Element, { node }: Row, state: RowMarks): void {
+  const selected = node.key === state.selectedKey
+  el.setAttribute('aria-selected', String(selected))
+  el.classList.toggle('selected', selected)
+  el.classList.toggle('menu-target', node.key === state.menuKey)
+  el.classList.toggle('current', isOpenable(node) && node.workspaceId === state.currentWorkspaceId)
+}
+
+export function refreshRowMarks(container: HTMLElement, rows: readonly Row[], before: RowMarks, after: RowMarks): void {
+  // Both lists run through Favorites, Projects and Hidden in display order.
+  const elements = container.getElementsByClassName('row')
+  rows.forEach((row, index) => {
+    if (rowMarksChanged(row.node, before, after)) setRowMarks(elements[index], row, after)
+  })
+}
+
 function renderRow(row: Row, index: number, state: ViewState, idPrefix: string): HTMLElement {
   const { node } = row
   const el = document.createElement('div')
@@ -166,12 +178,9 @@ function renderRow(row: Row, index: number, state: ViewState, idPrefix: string):
   }
   el.setAttribute('role', 'treeitem')
   el.setAttribute('aria-level', String(row.depth + 1))
-  el.setAttribute('aria-selected', String(node.key === state.selectedKey))
+  setRowMarks(el, row, state)
   if (row.expandable) el.setAttribute('aria-expanded', String(row.expanded))
-  if (node.key === state.selectedKey) el.classList.add('selected')
-  if (node.key === state.menuKey) el.classList.add('menu-target')
   if (row.attention === 'unread') el.classList.add('unread')
-  if (isOpenable(node) && node.workspaceId === state.currentWorkspaceId) el.classList.add('current')
   const layout = rowLayout(row.depth, state.flat)
   el.style.paddingLeft = `${layout.pad}px`
   el.style.setProperty('--row-pad', `${layout.pad}px`)

@@ -57,6 +57,15 @@ test('the latest title wins, an empty one is ignored, gone workspaces are droppe
   assert.deepEqual([...titles.keys()], ['a'])
 })
 
+test('status events report only real title changes and keep the last message', () => {
+  const titles: WorkspaceTexts = new Map([['a', { title: 'One', message: 'Done' }]])
+  assert.equal(recordTitle(titles, { workspaceListId: 'a', title: ' One ' }), false)
+  assert.equal(recordTitle(titles, { workspaceListId: 'a' }), false)
+  assert.equal(recordTitle(titles, { title: 'Two' }), false)
+  assert.equal(recordTitle(titles, { workspaceListId: 'a', title: 'Two' }), true)
+  assert.deepEqual(titles.get('a'), { title: 'Two', message: 'Done' })
+})
+
 test('saved texts keep only well-formed entries', () => {
   const stored = { a: { title: 'T', message: 'M' }, b: { title: 5 }, c: null, d: { message: 'only' } }
   assert.deepEqual(parseTexts(stored), [['a', { title: 'T', message: 'M' }], ['d', { message: 'only' }]])

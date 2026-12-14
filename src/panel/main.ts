@@ -38,13 +38,13 @@ import {
 } from './groups'
 import { HIDDEN_SECTION_KEY, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, pruneHidden, resolveReveal, splitSections } from './hidden'
 import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, pruneManualOrder, reorderProjects, type ManualOrder } from './manual-order'
-import { allCollapsed, canRename, filterNodes, keepLooks, navigate, projectOf, projectsOf, toggleAllCollapsed, visibleRows, type NavKey, type Row } from './rows'
+import { allCollapsed, canRename, filterNodes, keepLooks, navigate, projectOf, projectsOf, rowMarksOnly, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
 import { applyMonitoring, prunePanes, recordPane, workspaceIds, type PaneStates } from './monitoring'
 import { lookFor, parseLooks } from './sidebar'
 import { CSS } from './style'
 import { shrinkImages } from './thumbs'
 import { installTooltips, setTip } from './tooltip'
-import { createStatusMark, refreshAges, renderMessage, renderRows } from './view'
+import { createStatusMark, refreshAges, refreshRowMarks, renderMessage, renderRows } from './view'
 
 const COLLAPSED_KEY = 'collapsed'
 /** Bump the version when `ProjectTree` changes shape, so an old cache is not drawn. */
@@ -60,15 +60,12 @@ const HIDDEN_KEY = 'hidden:v1'
 const RELOAD_DEBOUNCE_MS = 300
 const LOOK_RELOAD_MIN_MS = 5000
 
-type State = {
+type State = RowMarks & {
   tree: ProjectTree | null
   treeSignature: string
   error: string | null
   collapsed: ReadonlySet<string>
   filter: string
-  selectedKey: string | null
-  currentWorkspaceId: string | null
-  menuKey: string | null
   agents: readonly InstalledAgent[]
   display: DisplayOptions
   manualOrder: ManualOrder
@@ -332,8 +329,8 @@ function render(scrollToSelected = false): void {
     search.value = ''
     clearButton.hidden = true
   }
-  treeEl.removeAttribute('aria-activedescendant')
   if (!state.tree) {
+    treeEl.removeAttribute('aria-activedescendant')
     syncFoldButton([])
     favSectionEl.hidden = true
     hiddenSectionEl.hidden = true
@@ -457,8 +454,15 @@ function render(scrollToSelected = false): void {
       titles
     })
   }
+  syncSelection(scrollToSelected)
+}
+
+function syncSelection(scrollToSelected: boolean): void {
   const selected = scrollEl.querySelector('.row.selected')
-  if (!selected) return
+  if (!selected) {
+    treeEl.removeAttribute('aria-activedescendant')
+    return
+  }
   treeEl.setAttribute('aria-activedescendant', selected.id)
   if (scrollToSelected) selected.scrollIntoView({ block: 'nearest' })
 }
@@ -470,8 +474,14 @@ function setFilter(filter: string): void {
 }
 
 function setState(next: Partial<State>, scrollToSelected = false): void {
+  const before = state
   state = { ...state, ...next }
-  render(scrollToSelected)
+  if (state.tree && !dragState && !renderDeferred && rowMarksOnly(next)) {
+    refreshRowMarks(scrollEl, rows, before, state)
+    syncSelection(scrollToSelected)
+  } else {
+    render(scrollToSelected)
+  }
 }
 
 function setCollapsed(collapsed: ReadonlySet<string>): void {
@@ -501,7 +511,9 @@ function reveal(workspaceId: string | null): void {
   )
   // A workspace that is not in the tree yet (just created) is revealed after the next load.
   pendingReveal = result.pendingReveal
-  setState({ currentWorkspaceId: workspaceId, collapsed: result.collapsed, selectedKey: result.selectedKey }, result.found)
+  // Revealing can only remove collapsed ancestors. Keep the existing rows if none opened.
+  const expanded = result.collapsed.size !== state.collapsed.size
+  setState({ currentWorkspaceId: workspaceId, selectedKey: result.selectedKey, ...(expanded ? { collapsed: result.collapsed } : {}) }, result.found)
 }
 
 /** What the agent events say per pane; Orca's workspace list cannot tell "works" from "waits for background work". */
@@ -517,7 +529,7 @@ let titlesTimer: ReturnType<typeof setTimeout> | undefined
 let textsSignature = ''
 
 /**
- * Reads each workspace's agent title and last reply from the host; only the title and message modes show them, so only then is it asked for.
+ * Tooltips read the live titles map in every mode. Only title and message rows need a redraw.
  * The read starts a CLI, so a busy agent's stream of events gets at most one read per `TITLES_MIN_MS` (the last
  * request is not lost: it runs when the pause ends). `now` skips the pause, for a change of mode.
  */
@@ -538,7 +550,7 @@ function loadTitles(now = false): void {
       if (signature === textsSignature) return
       titles.clear()
       for (const [id, text] of Object.entries(found)) titles.set(id, text)
-      render()
+      if (needsAgentText(activeDisplay().detail)) render()
       textsSignature = signature
       orca.storage.set(TEXTS_KEY, found).catch(() => {
         // Nothing (or the old value) is stored: write again at the next read.
@@ -1666,8 +1678,7 @@ orca.on('workspace.created', reloadSoon)
 orca.on('workspace.removed', reloadSoon)
 orca.on('agent.status.changed', (event) => {
   recordPane(panes, event)
-  recordTitle(titles, event)
-    if (needsAgentText(activeDisplay().detail)) render()
+  if (recordTitle(titles, event) && activeDisplay().detail === 'title') render()
   reloadSoon()
 })
 orca.plugin.on('tree.changed', reloadSoon)
@@ -1736,7 +1747,8 @@ async function loadAgents(): Promise<void> {
   try {
     const installed = await orca.plugin.request('agents.installed')
     if (installed && installed.length > 0) {
-      setState({ agents: installed })
+      // Only the next launch menu reads this list, not the rows.
+      state = { ...state, agents: installed }
       orca.storage.set(INSTALLED_AGENTS_KEY, installed).catch(() => {})
     }
   } catch (error: unknown) {

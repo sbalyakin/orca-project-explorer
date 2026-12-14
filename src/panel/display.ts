@@ -149,9 +149,12 @@ export type WorkspaceTexts = Map<string, AgentText>
 /** The parts of an `agent.status.changed` payload this module reads. */
 export type TitleEvent = { workspaceListId?: string; title?: string }
 
-export function recordTitle(texts: WorkspaceTexts, event: TitleEvent): void {
+export function recordTitle(texts: WorkspaceTexts, event: TitleEvent): boolean {
+  const id = event.workspaceListId
   const title = event.title?.trim()
-  if (event.workspaceListId && title) texts.set(event.workspaceListId, { ...texts.get(event.workspaceListId), title })
+  if (!id || !title || texts.get(id)?.title === title) return false
+  texts.set(id, { ...texts.get(id), title })
+  return true
 }
 
 /** Forgets workspaces that are no longer in the tree. */
