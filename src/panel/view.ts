@@ -8,7 +8,7 @@ import { groupPaint } from './group-color'
 import { HIDDEN_SECTION_KEY, isHiddenCopy } from './hidden'
 import { icon, projectIcon } from './icons'
 import { rowLayout } from './layout'
-import { latestActiveAt, rowDescription, rowMarksChanged, rowRenderKey, type Row, type RowMarks } from './rows'
+import { latestActiveAt, matchRowKeys, rowDescription, rowMarksChanged, rowRenderKey, type Row, type RowMarks } from './rows'
 import { setRichTip, setTip } from './tooltip'
 
 export type ViewState = RowMarks & {
@@ -147,11 +147,10 @@ export function refreshRowMarks(container: HTMLElement, rows: readonly Row[], be
   })
 }
 
-function renderRow(row: Row, index: number, state: ViewState, idPrefix: string, isFav: boolean): HTMLElement {
+function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   const { node } = row
   const el = document.createElement('div')
   el.className = `row ${node.kind}`
-  el.id = `${idPrefix}-${index}`
   el.dataset.key = node.key
   el.dataset.container = row.parentKey ?? ''
   const isUserGroup = node.kind === 'group' && Boolean(node.userGroup)
@@ -342,23 +341,20 @@ export function createStatusMark(attention: Attention): Element {
 }
 
 export function renderRows(container: HTMLElement, rows: readonly Row[], state: ViewState, idPrefix = 'row'): void {
-  // IDs depend on position. Reuse only unchanged rows at the same index in this section.
-  let previous = container.firstElementChild
+  const previous = Array.from(container.children)
+  const isFavorite = (row: Row) => state.favorites.has(canonicalKey(row.node.key))
+  const keys = rows.map((row) => rowRenderKey(row, state, isFavorite(row)))
+  const { reuse, remove } = matchRowKeys(previous.map((el) => renderedKeys.get(el)), keys)
+  // Remove folded children first so the rows below them stay in place in the DOM.
+  for (const index of remove) previous[index].remove()
+  let cursor = container.firstElementChild
   for (const [index, row] of rows.entries()) {
-    const isFav = state.favorites.has(canonicalKey(row.node.key))
-    const key = rowRenderKey(row, state, isFav)
-    const current = previous
-    previous = current?.nextElementSibling ?? null
-    if (current && renderedKeys.get(current) === key) continue
-    const el = renderRow(row, index, state, idPrefix, isFav)
-    renderedKeys.set(el, key)
-    if (current) current.replaceWith(el)
-    else container.appendChild(el)
-  }
-  while (previous) {
-    const next = previous.nextElementSibling
-    previous.remove()
-    previous = next
+    const oldIndex = reuse[index]
+    const el = oldIndex === -1 ? renderRow(row, state, isFavorite(row)) : previous[oldIndex]
+    if (oldIndex === -1) renderedKeys.set(el, keys[index])
+    if (oldIndex !== index) el.id = `${idPrefix}-${index}`
+    if (el === cursor) cursor = cursor.nextElementSibling
+    else container.insertBefore(el, cursor)
   }
 }
 

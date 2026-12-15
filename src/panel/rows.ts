@@ -44,6 +44,25 @@ export function rowRenderKey(row: Row, state: ViewState, isFavorite: boolean): s
   ])
 }
 
+/** Match complete row snapshots within one section. A -1 needs a new row; undefined is an invalidated snapshot. */
+export function matchRowKeys(previous: readonly (string | undefined)[], next: readonly string[]): { reuse: number[]; remove: number[] } {
+  const reuse = new Array<number>(next.length).fill(-1)
+  const remove: number[] = []
+  // On ordinary status updates most rows stay put. Avoid hashing those snapshots (including image data).
+  const positions = new Map<string, number>()
+  next.forEach((key, index) => {
+    if (previous[index] === key) reuse[index] = index
+    else positions.set(key, index)
+  })
+  previous.forEach((key, index) => {
+    if (reuse[index] === index) return
+    const target = key === undefined ? undefined : positions.get(key)
+    if (target === undefined || reuse[target] !== -1) remove.push(index)
+    else reuse[target] = index
+  })
+  return { reuse, remove }
+}
+
 function stronger(a: Attention, b: Attention): Attention {
   return ATTENTION_LEVELS.indexOf(a) >= ATTENTION_LEVELS.indexOf(b) ? a : b
 }

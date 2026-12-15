@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Attention, TreeNode, WorkspaceNode } from '../types'
-import { allCollapsed, canRename, containerKeys, keepLooks, latestActiveAt, navigate, pathTo, projectOf, projectsOf, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
+import { allCollapsed, canRename, containerKeys, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
 
 function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): WorkspaceNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label, linked: false, attention, children }
@@ -108,6 +108,23 @@ const view = {
   guides: 'none', flat: false, showTime: true, draggable: false, favoritesDraggable: true,
   hiddenDraggable: true, titles: new Map(), favorites: new Set<string>()
 } as const
+
+test('folding and unfolding a folder keeps unrelated rows even when their positions shift', () => {
+  const nodes = [group('g', [ws('a', 'Alpha')]), ws('b', 'Beta'), ws('c', 'Gamma')]
+  const snapshots = (collapsed: string[]) => visibleRows(nodes, new Set(collapsed), '').map((row) => rowRenderKey(row, view, false))
+  const open = snapshots([])
+  const folded = snapshots(['g'])
+  assert.deepEqual(matchRowKeys(open, folded), { reuse: [-1, 2, 3], remove: [0, 1] })
+  assert.deepEqual(matchRowKeys(folded, open), { reuse: [-1, -1, 1, 2], remove: [0] })
+})
+
+test('reordering consumes each row once and drops rows invalidated by selection changes', () => {
+  assert.deepEqual(matchRowKeys(['a', undefined, 'c'], ['c', 'a', 'b']), { reuse: [2, 0, -1], remove: [1] })
+  assert.deepEqual(matchRowKeys(['a'], ['a', 'a']), { reuse: [0, -1], remove: [] })
+  assert.deepEqual(matchRowKeys(['a', 'a'], ['a']), { reuse: [0], remove: [1] })
+  assert.deepEqual(matchRowKeys(['b', 'a', 'a'], ['a']), { reuse: [1], remove: [0, 2] })
+  assert.deepEqual(matchRowKeys(['a', 'a'], ['b', 'c', 'a']), { reuse: [-1, -1, 0], remove: [1] })
+})
 
 test('changing one title invalidates only rows showing that title', () => {
   const titles = new Map([['a', { title: 'First', message: 'Hello' }]])
