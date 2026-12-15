@@ -264,7 +264,11 @@ hiddenSectionEl.append(hiddenHeader, hiddenListEl)
 
 const scrollEl = document.createElement('div')
 scrollEl.className = 'scroll'
-scrollEl.append(favSectionEl, header, treeEl, hiddenSectionEl)
+// The `Projects` header and tree: lit as one block while a drop would take a row out of Favorites or a group.
+const projectsSectionEl = document.createElement('div')
+projectsSectionEl.className = 'projects-section'
+projectsSectionEl.append(header, treeEl)
+scrollEl.append(favSectionEl, projectsSectionEl, hiddenSectionEl)
 document.body.append(toolbar, scrollEl, footer)
 installTooltips()
 // ---------------------------------------------------------------- state
@@ -1288,7 +1292,7 @@ function clearDropIndicator(): void {
   pendingDrop?.rowEl?.style.removeProperty('--drop-line-left')
   favSectionEl.classList.remove('drop-target')
   hiddenSectionEl.classList.remove('drop-target')
-  scrollEl.classList.remove('drop-remove')
+  projectsSectionEl.classList.remove('drop-remove')
   pendingDrop = null
 }
 
@@ -1583,7 +1587,7 @@ function dragOver(clientX: number, clientY: number): void {
   }
   if (pendingDrop?.action.kind === action.kind && pendingDrop.rowEl === null) return
   clearDropIndicator()
-  scrollEl.classList.add('drop-remove')
+  projectsSectionEl.classList.add('drop-remove')
   pendingDrop = { action, rowEl: null }
 }
 
