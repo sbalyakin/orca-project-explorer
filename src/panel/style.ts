@@ -80,12 +80,13 @@ body {
 html.dark .row:hover, html.dark .row.menu-target { background: color-mix(in srgb, var(--orca-foreground) 3.5%, transparent); }
 .row.dragging { opacity: 0.4; }
 .drag-chip {
-  position: fixed; top: -9999px; left: 0; display: inline-flex; align-items: center; gap: 6px;
+  position: fixed; top: 0; left: 0; z-index: 1000; will-change: transform; display: inline-flex; align-items: center; gap: 6px;
   width: fit-content; max-width: 220px; padding: 4px 8px; border-radius: var(--orca-radius);
   background: var(--orca-popover); color: var(--orca-popover-foreground); border: 1px solid var(--orca-border);
   font: inherit; font-size: 13px; font-weight: 500; line-height: 16px; white-space: nowrap;
   pointer-events: none; transform: translateZ(0);
 }
+body.row-dragging, body.row-dragging * { cursor: grabbing !important; }
 .row.drop-before::before, .row.drop-after::after {
   content: ''; position: absolute; left: var(--drop-line-left, var(--row-pad, 8px)); right: 8px; height: 2px; border-radius: 1px;
   background: var(--orca-ring); pointer-events: none; z-index: 2;

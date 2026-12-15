@@ -165,7 +165,6 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     groupsEnabled: state.groupsDraggable
   })
   if (dragMeta) {
-    el.draggable = true
     el.dataset.draggable = 'true'
     el.dataset.dragSection = dragMeta.section
     el.dataset.dragProject = dragMeta.isProject ? 'true' : 'false'
