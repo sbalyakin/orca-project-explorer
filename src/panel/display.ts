@@ -61,7 +61,7 @@ export const TIME_LABELS: Record<TimeMode, { short: string; full: string }> = {
 export const GROUP_MODES = ['none', 'folder', 'status'] as const
 export type GroupMode = (typeof GROUP_MODES)[number]
 
-export const DEFAULT_GROUP: GroupMode = 'folder'
+export const DEFAULT_GROUP: GroupMode = 'none'
 
 export const GROUP_LABELS: Record<GroupMode, { short: string; full: string }> = {
   none: { short: 'None', full: 'No grouping' },

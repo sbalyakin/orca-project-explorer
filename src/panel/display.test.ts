@@ -99,8 +99,8 @@ test('parseDisplay reads the tree guides and defaults to none', () => {
 test('parseDisplay reads the grouping and defaults to folder', () => {
   assert.equal(parseDisplay({ group: 'none' }).group, 'none')
   assert.equal(parseDisplay({ group: 'status' }).group, 'status')
-  assert.equal(parseDisplay({ group: 'x' }).group, 'folder')
-  assert.equal(parseDisplay(null).group, 'folder')
+  assert.equal(parseDisplay({ group: 'x' }).group, 'none')
+  assert.equal(parseDisplay(null).group, 'none')
 })
 
 test('parseDisplay reads the density and defaults to comfort', () => {

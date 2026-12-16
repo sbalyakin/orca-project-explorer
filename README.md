@@ -11,7 +11,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 ## Features
 
 ### Tree and navigation
-- Groups projects under their directory hierarchy (starting from the top-level folder under `~`, such as `~/projects`; projects outside `~` hang off their parent folder).
+- Can group projects under their directory hierarchy (starting from the top-level folder under `~`, such as `~/projects`; projects outside `~` hang off their parent folder).
 - Nests linked worktrees under their parent project, with the main checkout as the first child.
 - Loads projects from paired Orca servers in the background. When projects span multiple hosts, use **Hosts** in Display options to filter the tree. You can search, group, favorite and hide paired projects here. Right-click a paired workspace → **New tab** for a terminal or an agent on that server. On a paired Git project, **New workspace** asks for a name and creates a worktree there. Use Orca's own sidebar to switch to it.
 - Supports pinning workspaces and project groups to a **Favorites** section above the main tree.
@@ -40,7 +40,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 
 ### Grouping, sorting, and display options
 - **Sort by** (`ArrowUpDown` button): sort by `Name`, `Recent` (last activity), `Status` (attention priority), or `Manual` (drag-and-drop projects with separate saved orders for folder and flat views, plus a reset option).
-- **Group by** (gear menu): `Folder` (directory tree), `None` (flat list), or `Status` (collapsible sections for Permission, Failed, Unread, Working, Monitoring, and Idle).
+- **Group by** (gear menu): `None` (flat list, the default), `Folder` (directory tree), or `Status` (collapsible sections for Permission, Failed, Unread, Working, Monitoring, and Idle).
 - **Details**: choose what appears after each workspace name (`None`, git `Branch`, latest agent `Title`, or latest agent `Message` as a single line).
 - **Visual tuning**: configure folder markers (`None`, `Arrows`, `Icons`, `Both`), `Tree guides` (`none`, `subtle`, `visible`), row `Density` (`compact`, `normal`, `spacious`), and `Activity time` visibility.
 

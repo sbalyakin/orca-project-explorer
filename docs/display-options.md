@@ -16,7 +16,7 @@ The toolbar gear (to the right of the filter field, since options apply to both 
 
 ### `Group by`
 
-2026-11-18, user request; first section, `GroupMode`, stored as `group`, default `Folder`. Not checked on the live panel.
+2026-11-18, user request; first section, `GroupMode`, stored as `group`, default `None` (was `Folder` until 2026-12-16, user request). Not checked on the live panel.
 
 - `None`: flat list by name. `Folder`: the worker's tree. `Status`: sections `Permission`, `Failed`, `Unread`, `Working`, `Monitoring`, `Idle` by the strongest `Attention` in each project, empty ones hidden, projects by name.
 - The panel regroups the worker's tree in `groupTree` (`grouping.ts`); the worker is untouched. Worktrees stay under their project in every mode.
