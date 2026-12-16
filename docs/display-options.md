@@ -1,6 +1,6 @@
 # Display options
 
-The gear window's settings and what each does. Rows and the checks for a changed tree are in `tree.md`. Moved here from `menu.md` on 2026-11-19; facts keep their dates. Nothing here is checked on the live panel unless it says so.
+The gear window's settings and what each does. Rows and the checks for a changed tree are in `tree.md`; the `Sort by` button is in `sorting.md`. Moved here from `menu.md` on 2026-11-19; facts keep their dates. Nothing here is checked on the live panel unless it says so.
 
 ## Adding a setting
 
@@ -26,17 +26,6 @@ The toolbar gear (to the right of the filter field, since options apply to both 
 - In `None` the list starts at 24 px, not 8 (`rowLayout(depth, flat)`, 2026-11-19, user report): projects sit at depth 0 with no folder above, and the 8 px gutter squeezed the status mark to 8 px at `left: 0`. `Folder` mode still has this at depth 0 for a folded top-level folder; not changed, nobody reported it. Checked by node test only, not on the live panel.
 - `Folders` and `Tree guides` show only for `Folder`; guides are also forced off in the other modes.
 - Board status (`todo`, `in-review`) is not used (see `host-data.md`, `Agent status`).
-
-## Sort button
-
-2026-11-19, user request: a separate header button (`ArrowUpDown`) to the left of `Display options` opens a compact `Sort by` menu (`buildSortMenu`, `options-menu.ts`), stored in `display:v1` as `sort` (`SortMode`, default `name`) and `sortDir` (`SortDirection`, default `asc` for `name`, `desc` for `recent` and `status`). Menu UI checked on the live panel 2026-11-19.
-
-- Items `Name`, `Recent`, `Status`, `Manual`. Picking an inactive item applies its default direction; clicking an active directional item toggles `asc` / `desc` (`ArrowUp` / `ArrowDown` on the right) and keeps the menu open.
-- `Name`: alphabetical by label (`Intl.Collator`), reversed in `desc`.
-- `Recent`: by `activeAt` (`lastActivityAt`; max across a project's worktrees); rows without `activeAt` always stay last by `Name`, even in `asc`.
-- `Status`: by strongest `Attention` (`permission` → `unread` → `working` → `monitoring` → `none`, reversed in `asc`), ties broken by `Recent` (`desc`), then `Name`.
-- `Manual` (2026-11-19, user request): drag-and-drop project rows within their current container (folders stay above projects alphabetically; worktrees stay alphabetical; drop on worktree rows is ignored; dragging is disabled while a filter is active; in `Group by: None`, dragging a project into or out of a user group also works in every other sort mode without writing `manualOrder`). No direction arrow or toggle. Stored in `orca.storage` under `manualOrder:v1` as two buckets: `folder` for `Folder` grouping and `flat` shared by `None` and `Status`. Unseen projects fall to the end alphabetically; removed projects are pruned on `tree.load`. `Reset manual order` (with `ListX` icon) always appears under a separator in the `Sort by` menu, disabled when the current bucket has no saved order, and clears that bucket at once. Checked live by the user 2026-11-19 (the always-visible `Reset manual order` item not re-checked).
-- In `Folder` mode, folders stay above projects in alphabetical order; projects inside each folder and linked worktrees inside each project are sorted by the active rule (except `Manual`, where linked worktrees stay alphabetical), while `primary` always stays first (user request 2026-11-24).
 
 ### `Details`
 
@@ -74,3 +63,7 @@ Segments `None`, `Branch` (default), `Title`, `Message`. Text for a workspace ro
 ### `Activity time`
 
 `show` (default) / `hide` (`TimeMode`, 2026-11-19, user request): drawn as a switch row (`role="switch"`, like Orca's Filters) rather than segments. Toggles the age at the right of a workspace row (`now`, `5m`, `1d`; see `tree.md`). `hide` draws no `.age`, so the `…` slot is back in the row's flow. Not checked on the live panel.
+
+### `Hosts`
+
+`hiddenHosts` (2026-12-15, user request): one switch per host (`Monitor` local, `Server` remote) under `Group by` when projects span 2+ hosts (`hosts.md`). Stored as the ids turned off, so a new host shows. A turned-off host leaves `Projects` only; `Favorites` and `Hidden` keep its projects. With a host of this tree off and nothing left in `Projects`, it says `No projects on the shown hosts`; an id left by a host that is gone does not count (`someHostTurnedOff`). Not checked on the live panel.

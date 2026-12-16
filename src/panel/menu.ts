@@ -146,7 +146,7 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
 
 /** `onNewWorkspace` is absent for a linked worktree, whose menu has New tab only. */
 export type RowMenuOptions = {
-  onNewTab: () => void
+  onNewTab?: () => void
   onNewWorkspace?: () => void
   /** Present for an openable workspace: adds `Mark Read` (when unread) or `Mark Unread` below a separator. */
   markRead?: { unread: boolean; onToggle: () => void }
@@ -185,7 +185,8 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
     boolean?,
     boolean?
   ]
-  const top: Entry[] = [['add', labels.tab, () => options.onNewTab()]]
+  const top: Entry[] = []
+  if (options.onNewTab) top.push(['add', labels.tab, options.onNewTab])
   if (onNewWorkspace) top.push(['branch', labels.workspace, () => onNewWorkspace()])
   const bottom: Entry[] = []
   if (onNewGroup) bottom.push(['folderPlus', 'New group from project', () => onNewGroup()])
@@ -223,11 +224,11 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   const bottomItems = bottom.map(makeItem)
   const items = [...topItems, ...bottomItems]
   items[0].dataset.autofocus = ''
-  if (bottomItems.length > 0) {
+  if (topItems.length && bottomItems.length) {
     const separator = el('div', 'menu-separator')
     separator.setAttribute('role', 'separator')
     menu.append(...topItems, separator, ...bottomItems)
-  } else menu.append(...topItems)
+  } else menu.append(...items)
   menu.addEventListener('keydown', (event) => {
     const at = items.findIndex((item) => item === document.activeElement)
     const go = (target: HTMLElement | undefined): void => {

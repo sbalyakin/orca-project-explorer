@@ -57,6 +57,7 @@ Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-
 - `lucide-data.ts` holds every Lucide icon the panel draws (chrome icons and Orca's 20 project icons), taken from the `lucide-react` version in Orca's `pnpm-lock.yaml` (0.577.0, checked 2026-11-17) via `npm pack`. An icon that version lacks stops the script.
 - A new chrome icon needs its Lucide name in `PANEL_LUCIDE` (`build.py`) and `PANEL_ICONS` (`src/panel/icons.ts`).
 - Rerun it after updating the Orca checkout; set `ORCA_SRC` for another path.
+- Checked 2026-12-16: Orca `d7ecfc4e6d7` and `v1.4.307` generated Lucide but failed parsing an agent SVG (`xml.parsers.expat.ExpatError: not well-formed (invalid token): line 1, column 1576`). Set `ORCA_SRC` to a `git archive` of `v1.4.261` for the full run: same Lucide 0.577.0, unchanged font and agent icons.
 - An agent with no icon gets a letter in a box, as in Orca. `currentColor` glyphs (Pi, OpenCode, Codex) follow the theme.
 
 ## The `+` menu (2026-11-18)

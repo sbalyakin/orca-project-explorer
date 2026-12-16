@@ -36,7 +36,7 @@ declare module 'orca' {
   interface PluginPanelEvents {
     /** A background refresh finished for one agent. */
     'models.updated': ModelCatalog
-    /** Project icons or colours changed; the next `tree.load` has them. */
+    /** Project appearance or paired server data changed; read the new snapshot with `tree.load`. */
     'tree.changed': Record<string, never>
   }
 }

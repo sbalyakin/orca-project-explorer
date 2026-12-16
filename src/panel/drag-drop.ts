@@ -4,6 +4,7 @@ import type { GroupMode, SortMode } from './display'
 import { FAVORITES_SECTION_KEY, canonicalKey, isFavoriteCopy } from './favorites'
 import { isUserGroupKey } from './groups'
 import { canonicalHiddenKey, isHiddenCopy } from './hidden'
+import { isTopContainer } from './hosts'
 import type { Row } from './rows'
 
 export type DragSection = 'favorites' | 'projects' | 'hidden'
@@ -25,6 +26,8 @@ export type DraggableMeta = {
 export type DragSource = DraggableMeta & {
   key: string
   container: string
+  /** For a project in a user group: the container of the group row, so it leaves the group only within its own host section. */
+  groupContainer?: string
 }
 
 export type DropRowInfo = {
@@ -216,7 +219,7 @@ export function resolveDropAction(source: DragSource, target: DropTargetInfo): D
       }
       return { kind: 'none' }
     }
-    if (source.isProject && row && row.isProject && row.inMiddleBand && row.container === '') {
+    if (source.isProject && row && row.isProject && row.inMiddleBand && isTopContainer(row.container)) {
       if (row.key === source.key) return { kind: 'none' }
       return { kind: 'create-group', targetKey: row.key, draggedKey: source.key }
     }
@@ -225,7 +228,8 @@ export function resolveDropAction(source: DragSource, target: DropTargetInfo): D
     }
     if (source.isProject && isUserGroupKey(source.container)) {
       if (!row) return { kind: 'remove-from-group', projectKey: source.key }
-      if (row.container === '' && row.key !== source.container && !row.intoGroup) {
+      const sameLevel = source.groupContainer === undefined || row.container === source.groupContainer
+      if (isTopContainer(row.container) && sameLevel && row.key !== source.container && !row.intoGroup) {
         return {
           kind: 'remove-from-group',
           projectKey: source.key,
@@ -281,7 +285,9 @@ export function dropLineDepth(action: DropAction, rows: readonly Pick<Row, 'node
     return (groupRow?.depth ?? 0) + 1
   }
   if (action.kind === 'remove-from-group' && action.position) {
-    return 0
+    // The project leaves for its group's level: depth 0, or 1 under a host section.
+    const projectRow = rows.find((row) => row.node.key === action.projectKey)
+    return Math.max(0, (projectRow?.depth ?? 1) - 1)
   }
   if (action.kind === 'reorder-projects') {
     const targetRow = rows.find((row) => row.node.key === action.targetKey)

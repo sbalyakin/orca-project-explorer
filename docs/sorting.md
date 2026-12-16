@@ -1,0 +1,14 @@
+# Sorting
+
+The `Sort by` header button and the manual order. Split from `display-options.md` on 2026-12-15 when that file passed 8 KB; facts keep their dates.
+
+## Sort button
+
+2026-11-19, user request: a separate header button (`ArrowUpDown`) to the left of `Display options` opens a compact `Sort by` menu (`buildSortMenu`, `options-menu.ts`), stored in `display:v1` as `sort` (`SortMode`, default `name`) and `sortDir` (`SortDirection`, default `asc` for `name`, `desc` for `recent` and `status`). Menu UI checked on the live panel 2026-11-19.
+
+- Items `Name`, `Recent`, `Status`, `Manual`. Picking an inactive item applies its default direction; clicking an active directional item toggles `asc` / `desc` (`ArrowUp` / `ArrowDown` on the right) and keeps the menu open.
+- `Name`: alphabetical by label (`Intl.Collator`), reversed in `desc`.
+- `Recent`: by `activeAt` (`lastActivityAt`; max across a project's worktrees); rows without `activeAt` always stay last by `Name`, even in `asc`.
+- `Status`: by strongest `Attention` (`permission` → `unread` → `working` → `monitoring` → `none`, reversed in `asc`), ties broken by `Recent` (`desc`), then `Name`.
+- `Manual` (2026-11-19, user request): drag-and-drop project rows within their current container (folders stay above projects alphabetically; worktrees stay alphabetical; drop on worktree rows is ignored; dragging is disabled while a filter is active; in `Group by: None`, dragging a project into or out of a user group also works in every other sort mode without writing `manualOrder`). No direction arrow or toggle. Stored in `orca.storage` under `manualOrder:v1` as two buckets: `folder` for `Folder` grouping and `flat` shared by `None` and `Status`. Unseen projects fall to the end alphabetically; removed projects are pruned on `tree.load`. `Reset manual order` (with `ListX` icon) always appears under a separator in the `Sort by` menu, disabled when the current bucket has no saved order, and clears that bucket at once. Checked live by the user 2026-11-19 (the always-visible `Reset manual order` item not re-checked).
+- In `Folder` mode, folders stay above projects in alphabetical order; projects inside each folder and linked worktrees inside each project are sorted by the active rule (except `Manual`, where linked worktrees stay alphabetical), while `primary` always stays first (user request 2026-11-24).

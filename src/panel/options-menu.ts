@@ -1,5 +1,6 @@
 // The "Display options" window under the gear: drawn like Orca's "Workspace options" popover.
 import { DENSITY_LABELS, DENSITY_MODES, DETAIL_LABELS, DETAIL_MODES, FOLDER_MARKS, FOLDER_MARK_LABELS, GROUP_LABELS, GROUP_MODES, GUIDE_LABELS, GUIDE_MODES, SETTING_TITLES, SORT_LABELS, SORT_MODES, defaultSortDirection, hasSortDirection, type DensityMode, type DetailMode, type FolderMark, type GroupMode, type GuideMode, type SortDirection, type SortMode, type TimeMode } from './display'
+import { hostIcon } from './hosts'
 import { icon, type IconName } from './icons'
 import { closePopover } from './menu'
 import { setTip } from './tooltip'
@@ -17,6 +18,10 @@ export type OptionsMenuOptions = {
   onDensity: (mode: DensityMode) => void
   time: TimeMode
   onTime: (mode: TimeMode) => void
+  /** Hosts with projects, as id and name; the filter shows only when there are two or more. */
+  hosts: readonly { id: string; name: string }[]
+  hiddenHosts: readonly string[]
+  onHiddenHosts: (hidden: string[]) => void
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
@@ -140,6 +145,24 @@ export function buildOptionsMenu(options: OptionsMenuOptions): HTMLElement {
     }),
     folderOptions
   )
+  if (options.hosts.length > 1) {
+    // One switch per host, as Orca's host filter: a host turned off leaves Projects; Favorites and Hidden keep its projects.
+    const hidden = new Set(options.hiddenHosts)
+    const heading = el('div', 'options-section')
+    heading.textContent = SETTING_TITLES.hiddenHosts
+    root.append(
+      heading,
+      ...options.hosts.map(({ id, name }) => {
+        const row = toggleRow(name, `Show projects on ${name}`, hostIcon(id), !hidden.has(id), (on) => {
+          if (on) hidden.delete(id)
+          else hidden.add(id)
+          options.onHiddenHosts([...hidden])
+        })
+        row.classList.add('host-toggle')
+        return row
+      })
+    )
+  }
   root.addEventListener('keydown', (event) => {
     if (event.key === 'Tab') closePopover()
   })

@@ -6,7 +6,7 @@ Read this before you answer "can the plugin do X?" or plan a menu item that chan
 
 | Method | Capability | Notes |
 |---|---|---|
-| `workspace.list`, `project.list` | `workspace:read` | The tree's two sources (see `host-data.md`). |
+| `workspace.list`, `project.list` | `workspace:read` | Both carry `hostId` but omit paired servers on Orca 1.4.311. Their rows and all host names come from the CLI (`hosts.md`, checked 2026-12-16). |
 | `workspace.readContext` | `workspace:read` | Id, branch, name, terminal ids of the focused workspace. |
 | `workspace.open` | `workspace:write` | Shows a workspace. |
 | `workspace.rename` | `workspace:write` | Name only, at most 200 characters, one line. Used by `Edit Details…`. |

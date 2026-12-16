@@ -1,18 +1,19 @@
 # Project Explorer
 
-An [Orca](https://orca.stably.ai) plugin that replaces flat workspace scrolling with a hierarchical project tree in the right sidebar. It groups your repositories and worktrees by folder or agent status, shows live activity at a glance, and lets you open terminals, workspaces, or configured agent sessions from any row.
+An [Orca](https://orca.stably.ai) plugin that replaces flat workspace scrolling with a hierarchical project tree in the right sidebar. It groups your repositories and worktrees by folder or agent status, shows live activity at a glance, and lets you open terminals, workspaces, or configured agent sessions on the current Orca runtime.
 
 ![Project Explorer icon and title beside light and dark sidebar panels](images/cover.jpg)
 
 ## Why use it
 
-Orca's built-in sidebar lists projects one by one. When you work across dozens of repositories and linked worktrees, finding a specific project or seeing which agent needs attention takes extra scrolling. Project Explorer puts your workspace hierarchy into a compact tree with filtering, sorting, and Orca's own launcher menu right on every row.
+Orca's built-in sidebar lists projects one by one. When you work across dozens of repositories and linked worktrees, finding a specific project or seeing which agent needs attention takes extra scrolling. Project Explorer puts your workspace hierarchy into a compact tree with filtering, sorting, and Orca's own launcher menu on supported rows.
 
 ## Features
 
 ### Tree and navigation
 - Groups projects under their directory hierarchy (starting from the top-level folder under `~`, such as `~/projects`; projects outside `~` hang off their parent folder).
 - Nests linked worktrees under their parent project, with the main checkout as the first child.
+- Loads projects from paired Orca servers in the background. When projects span multiple hosts, use **Hosts** in Display options to filter the tree. You can search, group, favorite and hide paired projects here. Open them and run workspace commands from Orca's own sidebar.
 - Supports pinning workspaces and project groups to a **Favorites** section above the main tree.
 - Supports organizing projects into custom **Project groups** in `Group by: None` via `New group from project`, `Move to group` and `Remove from group` or drag-and-drop; groups can be edited (`Edit…`: name and one of Orca's project colours), ungrouped (`Ungroup all projects`), favorited, or hidden as a whole.
 - Supports hiding whole projects (not individual worktrees) in a collapsible **Hidden** section below the project tree, collapsed by default and expandable like **Favorites**. Hide a project via the right-click menu item `Hide` (and show it again via `Unhide`), or drag a project onto **Hidden** to hide it and drag it out to unhide it. Hiding is stored in the plugin only and does not hide the project in Orca itself.
@@ -45,7 +46,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 
 ## Privacy
 
-The plugin collects no data and sends nothing anywhere. Its only network requests download the project icons Orca shows from web addresses (favicons, avatars), from the same addresses Orca uses, because the panel itself has no network access.
+The plugin uses the Orca CLI to read project and workspace lists from your paired Orca servers, including servers filtered out of the tree. It also downloads favicons and avatars from the same addresses Orca uses. The plugin sends no analytics.
 
 ## Install
 

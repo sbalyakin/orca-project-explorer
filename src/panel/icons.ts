@@ -32,6 +32,8 @@ const PANEL_ICONS = {
   permission: 'MessageCircleQuestion',
   monitoring: 'Activity',
   clock: 'Clock',
+  monitor: 'Monitor',
+  server: 'Server',
   bell: 'Bell',
   bellOff: 'BellOff',
   trash: 'Trash2',

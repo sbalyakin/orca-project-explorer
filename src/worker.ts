@@ -6,7 +6,8 @@ import './protocol'
 import { readSidebarLooks } from './apptheme'
 import { createLooksCache, type LooksCache } from './appearance'
 import { fetchInstalledAgents } from './agents'
-import { buildTree } from './tree'
+import { buildTree, type ProjectRow, type WorkspaceRow } from './tree'
+import { createPairedCache, type PairedCache } from './paired'
 import { createCatalogs } from './catalog/catalogs'
 import { launchAgent } from './launch'
 import { agentKey, fetchCliAgents, latestByPath, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
@@ -16,14 +17,29 @@ import { readFontFace } from './pluginfont'
 import { demoConfig, demoTexts, demoTree, isDemoMode } from './demo'
 import type { AgentText, ProjectTree } from './types'
 
-export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache): Promise<ProjectTree> {
+export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, readPaired: PairedCache): Promise<ProjectTree> {
   const [projects, workspaces] = await Promise.all([
     orca.host.call('project.list', {}),
     orca.host.call('workspace.list', { includeStatus: true })
   ])
   const known = looks()
-  const nodes = buildTree(projects.projects, workspaces.workspaces, homedir() || null, known ?? new Map())
-  return known ? { nodes } : { nodes, looksPending: true as const }
+  const hostIds = new Set(projects.projects.filter((project) => !project.hidden).map((project) => project.hostId ?? 'local'))
+  const paired = readPaired([...hostIds])
+  const allProjects: ProjectRow[] = [...projects.projects]
+  const allWorkspaces: WorkspaceRow[] = [...workspaces.workspaces]
+  for (const [host, rows] of paired.servers) {
+    if (hostIds.has(host) || !rows.projects.length) continue
+    hostIds.add(host)
+    allProjects.push(...rows.projects)
+    allWorkspaces.push(...rows.workspaces)
+  }
+  const tree: ProjectTree = { nodes: buildTree(allProjects, allWorkspaces, homedir() || null, known ?? new Map()) }
+  if (!known) tree.looksPending = true
+  if (paired.incomplete) tree.remoteIncomplete = true
+  if (hostIds.size > 1 || (hostIds.size === 1 && !hostIds.has('local'))) {
+    tree.hosts = Object.fromEntries([...hostIds].map((id) => [id, paired.names[id] ?? id]))
+  }
+  return tree
 }
 
 function invalidParams(message: string): Error {
@@ -62,9 +78,10 @@ export async function loadTitles(orca: OrcaWorkerApi, fetchAgents: () => Promise
 
 export default function activate(orca: OrcaWorkerApi): void {
   const looks = createLooksCache(undefined, () => orca.panels.post('tree.changed', {}))
+  const paired = createPairedCache(() => orca.panels.post('tree.changed', {}))
   orca.panels.handle('tree.load', () => {
     const cfg = demoConfig()
-    return cfg ? demoTree(Date.now(), cfg) : loadTree(orca, looks)
+    return cfg ? demoTree(Date.now(), cfg) : loadTree(orca, looks, paired)
   })
 
   orca.panels.handle('font.face', ({ alias, index }) =>

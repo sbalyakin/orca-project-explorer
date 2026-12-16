@@ -2,6 +2,7 @@
 // Pure: no DOM, so the rules are testable in Node.
 import { ATTENTION_LEVELS, isOpenable, type Attention, type TreeNode, type WorkspaceNode } from '../types'
 import { detailFor } from './display'
+import { isTopContainer } from './hosts'
 import type { ViewState } from './view'
 
 export type Row = {
@@ -227,6 +228,11 @@ export function navigate(rows: readonly Row[], selectedKey: string | null, key: 
  */
 export function canRename(node: WorkspaceNode): boolean {
   return node.linked && !node.primary
+}
+
+/** Only status sections show a count, including those nested under a host. */
+export function sectionCount(node: TreeNode): number | null {
+  return isTopContainer(node.key) ? null : projectsOf(node.children).length
 }
 
 /** Every project (a main checkout, not a linked worktree), in tree order. */

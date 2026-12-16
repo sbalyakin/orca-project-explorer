@@ -5,10 +5,11 @@ import { detailFor, type DetailMode, type FolderMark, type GuideMode } from './d
 import { classifyDraggable } from './drag-drop'
 import { FAVORITES_SECTION_KEY, canonicalKey } from './favorites'
 import { groupPaint } from './group-color'
-import { HIDDEN_SECTION_KEY, isHiddenCopy } from './hidden'
+import { HIDDEN_SECTION_KEY, hasRowActions, isHiddenCopy } from './hidden'
+import { hostSectionIcon } from './hosts'
 import { icon, projectIcon } from './icons'
 import { rowLayout } from './layout'
-import { latestActiveAt, matchRowKeys, rowDescription, rowMarksChanged, rowRenderKey, type Row, type RowMarks } from './rows'
+import { latestActiveAt, matchRowKeys, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
 import { setRichTip, setTip } from './tooltip'
 
 export type ViewState = RowMarks & {
@@ -224,16 +225,22 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   }
   if (node.kind === 'group' && node.section) {
     el.classList.add('section')
-    // A status section reads `title count chevron`; it has no folder mark and no status of its own.
-    const count = document.createElement('span')
-    count.className = 'section-count'
-    count.textContent = String(node.children.length)
+    const hostMark = hostSectionIcon(node.key)
+    if (hostMark) el.appendChild(icon(hostMark))
+    el.appendChild(label)
+    const total = sectionCount(node)
+    if (total !== null) {
+      const count = document.createElement('span')
+      count.className = 'section-count'
+      count.textContent = String(total)
+      el.appendChild(count)
+    }
     const chevron = document.createElement('span')
     chevron.className = 'worktrees-mark'
     chevron.appendChild(icon(row.expanded ? 'chevronDown' : 'chevron'))
     const rest = document.createElement('span')
     rest.className = 'spacer'
-    el.append(label, count, chevron, rest)
+    el.append(chevron, rest)
     return el
   }
   // The status (a workspace's own, or what a folded row sums up) sits in the indent left of the row's first mark,
@@ -280,10 +287,22 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     el.appendChild(spacer)
   }
 
-  if (node.kind !== 'workspace' && !isUserGroup) return el
+  if (hasRowActions(node)) el.appendChild(actionSlot(node.key, isFav))
+  const activeAt = isUserGroup ? latestActiveAt(node) : isOpenable(node) ? node.activeAt : undefined
+  if (state.showTime && activeAt) {
+    const age = document.createElement('span')
+    age.className = 'age'
+    age.dataset.at = String(activeAt)
+    age.textContent = shortAge(activeAt, Date.now())
+    el.appendChild(age)
+  }
+  return el
+}
+
+function actionSlot(key: string, isFav: boolean): HTMLElement {
   const slot = document.createElement('span')
   slot.className = 'slot'
-  if (!isHiddenCopy(node.key)) {
+  if (!isHiddenCopy(key)) {
     const fav = document.createElement('button')
     fav.type = 'button'
     fav.className = isFav ? 'tool fav active' : 'tool fav'
@@ -302,16 +321,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   more.tabIndex = -1
   more.appendChild(icon('more'))
   slot.append(more)
-  el.appendChild(slot)
-  const activeAt = isUserGroup ? latestActiveAt(node) : isOpenable(node) ? node.activeAt : undefined
-  if (state.showTime && activeAt) {
-    const age = document.createElement('span')
-    age.className = 'age'
-    age.dataset.at = String(activeAt)
-    age.textContent = shortAge(activeAt, Date.now())
-    el.appendChild(age)
-  }
-  return el
+  return slot
 }
 
 /** Re-reads the clock for every shown age without rebuilding rows, so a row under the pointer keeps its hover. */

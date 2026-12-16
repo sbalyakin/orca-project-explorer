@@ -11,7 +11,9 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/host-api.md` | Asked "can the plugin do X?"; adding an action that changes a workspace or a project; before you search Orca's source for a method |
 | `docs/host-data.md` | Changing what `tree.load` returns, ids, project icons, agent status |
 | `docs/tree.md` | Changing rows, the tree's node kinds, status marks, indent or guides |
+| `docs/hosts.md` | Projects on other hosts (SSH, Orca servers): host sections, the host filter, host names |
 | `docs/display-options.md` | Changing the Display options window or one of its settings: group by, text after the name, folder marks, tree guides, density |
+| `docs/sorting.md` | Changing the `Sort by` button, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |
 | `docs/menu.md` | Changing the menu, the flyout, icons, or comparing with Orca's own menu |
 | `docs/launching.md` | Changing agent launch, model probes, the model cache, reasoning levels, or after an agent CLI update |

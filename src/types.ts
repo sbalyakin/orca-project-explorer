@@ -40,6 +40,8 @@ export type WorkspaceNode = {
   linked: boolean
   /** The project's main checkout listed as the first child of a project that has other worktrees. */
   primary?: true
+  /** The host a project lives on (`ssh:…`, `runtime:…`); absent for this machine. Set on a main checkout only. */
+  host?: string
   /** The project's icon and badge colour; set on a main checkout only. */
   icon?: ProjectIcon
   color?: string
@@ -58,6 +60,11 @@ export type WorkspaceNode = {
 }
 
 export type TreeNode = GroupNode | WorkspaceNode
+
+/** Synthetic ids from paired servers cannot be passed to this runtime's workspace commands. */
+export function isPairedWorkspace(node: WorkspaceNode): boolean {
+  return node.workspaceId.startsWith('paired:')
+}
 
 /**
  * A project with worktrees besides its main checkout: it only folds and unfolds its children (the main checkout
@@ -85,6 +92,10 @@ export type ProjectTree = {
   nodes: TreeNode[]
   /** The worker has not loaded project icons and colours yet; `tree.changed` follows when it has. */
   looksPending?: true
+  /** A paired server may still supply missing rows. Don't prune saved keys against this snapshot. */
+  remoteIncomplete?: true
+  /** Host names by id, sent only when a project lives on another host. */
+  hosts?: Record<string, string>
   /** Favorites shown in demo mode without touching the user's saved favorites. */
   demoFavorites?: string[]
   /** Display overrides applied in demo mode without touching saved Display options. */

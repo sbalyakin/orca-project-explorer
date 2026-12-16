@@ -2,7 +2,7 @@
 // agent in a workspace. Orca wraps this module in a page; there is no build step.
 import type {} from 'orca/frame'
 import '../protocol'
-import { CHANGED_FILES_NOTE, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TreeNode, type WorkspaceNode } from '../types'
+import { CHANGED_FILES_NOTE, isOpenable, isPairedWorkspace, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TreeNode, type WorkspaceNode } from '../types'
 import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, pruneTitles, recordTitle, type DisplayOptions, type WorkspaceTexts } from './display'
 import { agentLabel, defaultAgents, parseStoredAgents } from './agents'
 import { agentIcon, icon, projectIcon, type IconName } from './icons'
@@ -36,7 +36,8 @@ import {
   unhideWithGroups,
   type UserGroup
 } from './groups'
-import { HIDDEN_SECTION_KEY, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, pruneHidden, resolveReveal, splitSections } from './hidden'
+import { groupDropContainer, hostsIn, isTopContainer, topLevelKeys, type HostView } from './hosts'
+import { HIDDEN_SECTION_KEY, hasRowActions, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, pruneHidden, resolveReveal, splitSections } from './hidden'
 import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, pruneManualOrder, reorderProjects, type ManualOrder } from './manual-order'
 import { allCollapsed, canRename, filterNodes, keepLooks, navigate, projectOf, projectsOf, rowMarksOnly, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
 import { applyMonitoring, prunePanes, recordPane, workspaceIds, type PaneStates } from './monitoring'
@@ -148,11 +149,26 @@ function shownNodes(): TreeNode[] {
   return groupTree(state.tree?.nodes ?? [], display.group, display.sort, display.sortDir, state.manualOrder[bucket], state.groups)
 }
 
+function hostView(): HostView {
+  return { names: state.tree?.hosts ?? {}, hidden: activeDisplay().hiddenHosts }
+}
+
 function projectsNodes(): TreeNode[] {
   const raw = state.tree?.nodes ?? []
   const grouped = shownNodes()
   const activeFavorites = state.tree?.demoFavorites ?? state.favorites
-  return splitSections(raw, grouped, activeFavorites, state.hidden, state.groups).mainNodes
+  return splitSections(raw, grouped, activeFavorites, state.hidden, state.groups, hostView()).mainNodes
+}
+
+/** True when Projects is split into host sections, so its rows are no longer a flat list at depth 0. */
+function hostSectionsShown(): boolean {
+  return hostsIn(state.tree?.nodes ?? [], hostView().names).length > 1
+}
+
+/** A host of this tree is turned off; an id left in `hiddenHosts` by a host that is gone does not count. */
+function someHostTurnedOff(): boolean {
+  const hosts = hostsIn(state.tree?.nodes ?? [], hostView().names)
+  return hosts.length > 1 && activeDisplay().hiddenHosts.some((id) => hosts.includes(id))
 }
 
 function syncFoldButton(nodes: readonly TreeNode[]): void {
@@ -348,7 +364,7 @@ function render(scrollToSelected = false): void {
   const filtering = needle !== ''
   const favoritesDraggable = !filtering && !state.tree?.demoFavorites
   const hiddenDraggable = !filtering
-  const { favSection, mainNodes, hiddenSection } = splitSections(state.tree.nodes, grouped, activeFavorites, state.hidden, state.groups)
+  const { favSection, mainNodes, hiddenSection } = splitSections(state.tree.nodes, grouped, activeFavorites, state.hidden, state.groups, hostView())
   const favNodes = favSection ? (filtering ? filterNodes(favSection.children, needle) : favSection.children) : []
   let favRows: Row[] = []
   if (favNodes.length > 0) {
@@ -435,11 +451,13 @@ function render(scrollToSelected = false): void {
         ? favRows.length > 0 || hiddenRows.length > 0
           ? 'No other matching projects'
           : 'No matching projects'
-        : favSection
-          ? 'All projects are in Favorites'
-          : hiddenSection
-            ? 'All projects are hidden'
-            : 'No projects yet'
+        : someHostTurnedOff()
+          ? 'No projects on the shown hosts'
+          : favSection
+            ? 'All projects are in Favorites'
+            : hiddenSection
+              ? 'All projects are hidden'
+              : 'No projects yet'
     )
   } else {
     const dragOpts = projectsDragOptions(display.group, display.sort, filtering, Boolean(state.tree?.demoFavorites))
@@ -448,7 +466,7 @@ function render(scrollToSelected = false): void {
       detailMode: display.detail,
       folderMark: display.folders,
       guides: display.group === 'folder' ? display.guides : 'none',
-      flat: display.group === 'none',
+      flat: display.group === 'none' && !hostSectionsShown(),
       showTime: display.time === 'show',
       draggable: dragOpts.manualReorder,
       favorites: favoritesSet,
@@ -511,7 +529,8 @@ function reveal(workspaceId: string | null): void {
     state.collapsed,
     state.selectedKey,
     workspaceId,
-    state.groups
+    state.groups,
+    hostView()
   )
   // A workspace that is not in the tree yet (just created) is revealed after the next load.
   pendingReveal = result.pendingReveal
@@ -571,12 +590,14 @@ function loadTitles(now = false): void {
 async function reload(): Promise<void> {
   const seq = ++loadSeq
   try {
-    const { looksPending, ...loaded } = await orca.plugin.request('tree.load')
+    const { looksPending, remoteIncomplete, ...loaded } = await orca.plugin.request('tree.load')
+    if (seq !== loadSeq) return
     const ids = workspaceIds(loaded.nodes)
     prunePanes(panes, knownWorkspaceIds, ids)
     knownWorkspaceIds = ids
     pruneTitles(titles, ids)
-    if (!loaded.demoFavorites) {
+    // A local-only first reply must not erase remote favorites, groups, hidden rows or order.
+    if (!loaded.demoFavorites && !remoteIncomplete) {
       const presentProjectKeys = new Set(projectsOf(loaded.nodes).map((project) => project.key))
       const prunedGroups = pruneGroups(state.groups, presentProjectKeys)
       const activeGroups = prunedGroups ?? state.groups
@@ -597,7 +618,7 @@ async function reload(): Promise<void> {
     if (loadErrorOwner !== null) clearFooter(loadErrorOwner)
     // A worker just started has no icons yet; keep the ones on screen until `tree.changed`.
     if (looksPending) keepLooks(tree.nodes, state.tree?.nodes ?? [])
-    const signature = JSON.stringify(tree.nodes)
+    const signature = signatureOf(tree)
     if (signature === state.treeSignature) return
     setState({ tree, treeSignature: signature, error: null })
     // The cache is optional: a tree past the 256 KiB storage limit is not kept, nor is an older one.
@@ -631,8 +652,9 @@ async function openWorkspace(workspaceId: string): Promise<void> {
 /** Pressing a row: open its workspace, or open/close a folder. */
 function activate(row: Row): void {
   setState({ selectedKey: row.node.key })
-  if (isOpenable(row.node)) void openWorkspace(row.node.workspaceId)
-  else toggle(row.node.key, !row.expanded)
+  if (!isOpenable(row.node)) toggle(row.node.key, !row.expanded)
+  else if (isPairedWorkspace(row.node)) showFooter('Open this workspace from the server in Orca’s sidebar.', false)
+  else void openWorkspace(row.node.workspaceId)
 }
 
 type LastChoice = { model?: string; effort?: string }
@@ -659,6 +681,7 @@ let menuCount = 0
 /** The menu for a row, opened at a screen point: a project gets New tab / New workspace, a worktree New tab only, a user group its group menu. */
 function showMenu(row: Row, x: number, y: number): void {
   const { node } = row
+  if (!hasRowActions(node)) return
   if (node.kind === 'group' && node.userGroup) {
     showGroupMenu(node, x, y)
     return
@@ -669,6 +692,7 @@ function showMenu(row: Row, x: number, y: number): void {
 
 /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
 function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
+  const paired = isPairedWorkspace(node)
   const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
   const groupMenu = canGroup
     ? projectGroupMenu(
@@ -679,7 +703,7 @@ function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
     : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
   let submenuCloseTimer = 0
   const menu = buildRowMenu({
-    onNewTab: () => {
+    onNewTab: paired ? undefined : () => {
       popover.close()
       showWorkspaceMenu(node, x, y)
     },
@@ -769,7 +793,7 @@ function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
           }
         }
       : {}),
-    ...(isOpenable(node)
+    ...(!paired && isOpenable(node)
       ? {
           markRead: {
             unread: Boolean(node.unread),
@@ -784,7 +808,7 @@ function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
           }
         }
       : {}),
-    ...(canRename(node)
+    ...(!paired && canRename(node)
       ? {
           onEdit: () => {
             popover.close()
@@ -796,7 +820,7 @@ function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
           }
         }
       : {}),
-    ...(node.linked
+    ...(paired || node.linked
       ? {}
       : {
           onNewWorkspace: () => {
@@ -969,7 +993,7 @@ function createGroupForProject(projectKey: string, name: string, color: string, 
   if (secondProjectKey) nextFavorites = syncGroupKeys(nextFavorites, created.groups, secondProjectKey)
   const favoritesChanged = nextFavorites.length !== state.favorites.length
   if (state.display.sort === 'manual' && state.display.group === 'none') {
-    const visibleTopKeys = projectsNodes().map((node) => node.key)
+    const visibleTopKeys = topLevelKeys(projectsNodes())
     const replaced = replaceInManualOrder(state.manualOrder.flat, visibleTopKeys, canonicalKey(projectKey), groupKey(created.group.id))
     const nextFlat = secondProjectKey ? replaced.filter((key) => key !== canonicalKey(secondProjectKey)) : replaced
     const nextManualOrder = { ...state.manualOrder, flat: nextFlat }
@@ -1113,6 +1137,9 @@ function showOptions(anchor: HTMLElement): void {
     onDensity: (density) => setDisplay({ density }),
     time: state.display.time,
     onTime: (time) => setDisplay({ time }),
+    hosts: hostsIn(state.tree?.nodes ?? [], hostView().names).map((id) => ({ id, name: hostView().names[id] ?? id })),
+    hiddenHosts: state.display.hiddenHosts,
+    onHiddenHosts: (hiddenHosts) => setDisplay({ hiddenHosts }),
     onFolders: (folders) => setDisplay({ folders }),
     onDetail: (detail) => {
       setDisplay({ detail })
@@ -1126,7 +1153,8 @@ function showOptions(anchor: HTMLElement): void {
 function defaultProject(): WorkspaceNode | null {
   const nodes = state.tree?.nodes ?? []
   const selected = rowFor(state.selectedKey)?.node
-  return projectOf(nodes, state.currentWorkspaceId) ?? (selected?.kind === 'workspace' ? projectOf(nodes, selected.workspaceId) : null)
+  const project = projectOf(nodes, state.currentWorkspaceId) ?? (selected?.kind === 'workspace' ? projectOf(nodes, selected.workspaceId) : null)
+  return project && !isPairedWorkspace(project) ? project : null
 }
 
 /**
@@ -1194,7 +1222,7 @@ function showWorkspaceMenu(node: WorkspaceNode | null, x: number, y: number, wit
     setupRequest++
     openAgent = null
     menu.markOpen(null)
-    const projects = projectsOf(state.tree?.nodes ?? [])
+    const projects = projectsOf(state.tree?.nodes ?? []).filter((project) => !isPairedWorkspace(project))
     const picker = buildProjectPicker({
       projects: projects.map((project) => ({ id: project.workspaceId, label: project.label, glyph: () => projectIcon(project.icon, project.color) })),
       current: target?.workspaceId ?? null,
@@ -1452,9 +1480,14 @@ function startDrag(rowEl: HTMLElement): boolean {
     hiddenStatusEl.replaceChildren()
     hiddenListEl.hidden = true
   }
+  const container = rowEl.dataset.container ?? ''
+  const groupRow = isUserGroupKey(container) ? rows.find((row) => row.node.key === container) : undefined
+  const dragged = rows.find((row) => row.node.key === key)?.node
+  const groupContainer = groupRow ? groupDropContainer(groupRow.parentKey ?? '', dragged?.kind === 'workspace' ? dragged.host : undefined) : undefined
   dragState = {
     key,
-    container: rowEl.dataset.container ?? '',
+    container,
+    ...(groupContainer !== undefined ? { groupContainer } : {}),
     section,
     isProject,
     isGroup,
@@ -1562,7 +1595,7 @@ function dragOver(clientX: number, clientY: number): void {
       return
     }
     const lineDepth = dropLineDepth(action, rows)
-    const flat = zone === 'favorites' || state.display.group === 'none'
+    const flat = zone === 'favorites' || (state.display.group === 'none' && !hostSectionsShown())
     clearDropIndicator()
     if (lineDepth !== null) {
       rowEl?.style.setProperty('--drop-line-left', `${rowLayout(lineDepth, flat).pad}px`)
@@ -1686,7 +1719,7 @@ function drop(clientX: number, clientY: number): void {
             (isProjectRow(row.node) || (row.node.kind === 'group' && Boolean(row.node.userGroup))) &&
             !isFavoriteCopy(row.node.key) &&
             !isHiddenCopy(row.node.key) &&
-            (row.parentKey ?? '') === ''
+            isTopContainer(row.parentKey ?? '')
         )
         .map((row) => row.node.key)
       if (topKeys.includes(activeAction.targetKey)) {
@@ -1858,8 +1891,15 @@ async function loadAgents(): Promise<void> {
 
 /** The tree from the last session. Orca stops an idle worker after 5 minutes, and a cold `tree.load` takes about 2 s. */
 function cachedTree(stored: unknown): Partial<State> {
-  const nodes = (stored as Partial<ProjectTree> | null)?.nodes
-  return Array.isArray(nodes) ? { tree: { nodes }, treeSignature: JSON.stringify(nodes) } : {}
+  const { nodes, hosts } = (stored as Partial<ProjectTree> | null) ?? {}
+  if (!Array.isArray(nodes)) return {}
+  const tree: ProjectTree = { nodes, ...(hosts && typeof hosts === 'object' ? { hosts } : {}) }
+  return { tree, treeSignature: signatureOf(tree) }
+}
+
+/** Host names count too: a tree whose only change is a host name must still redraw. */
+function signatureOf(tree: ProjectTree): string {
+  return JSON.stringify([tree.nodes, tree.hosts ?? null])
 }
 
 async function start(): Promise<void> {
