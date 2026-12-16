@@ -145,6 +145,12 @@ export function parseDisplay(stored: unknown): DisplayOptions {
   }
 }
 
+/** Where reading the saved settings stands. */
+export type SettingsLoad = 'loading' | 'ready' | { failed: string }
+
+/** Only settings that were read may be saved: before that every value is a default and would overwrite the real one. */
+export const settingsWritable = (settings: SettingsLoad): boolean => settings === 'ready'
+
 /** Whether a mode reads the agents' words, which costs a CLI call. */
 export const needsAgentText = (mode: DetailMode): boolean => mode === 'title' || mode === 'message'
 

@@ -24,6 +24,10 @@ Facts about Orca's plugin system that the code does not show. The installed Orca
   - Since 0.1.10 the panel sets `"whenHidden": "keep"` (Orca 1.4.291+): the page usually survives a tab switch, keeping scroll and filter. It is only a hint (Orca keeps a few hidden pages and may close one), so the `tree:v1` cache stays. On becoming visible the page reloads via `visibilitychange` and `pointerenter` (`main.ts`).
   - The panel tab icon is an inline SVG path (Orca 1.4.274+): the `images/icon.svg` mark (the P and the pill) moved by (-20, -20) into one `path`, `viewBox` `0 0 216 216`, `mode: fill`; Orca draws it in the theme colour, so the pill's amber is lost. Orca takes one `<path>` only: change `icon.svg`, then redo the path by hand. Checked in the activity bar 2026-12-07.
 - Orca stops an idle worker after 5 minutes (`PLUGIN_WORKER_IDLE_REAP_MS`). A cold `tree.load` measured 1.2-1.9 s while it waited for looks, 0.8 s since it does not (worker start alone; checked 2026-11-17); a warm one about 20 ms; modules load in about 90 ms. So the panel draws the last tree from `orca.storage` key `tree:v1` first (shown at about 105 ms, checked 2026-11-17). Panel `orca.storage` is served by Orca's main process, not the worker.
+- Panel request limit (Orca 1.4.311, read in `app.asar` 2026-12-16): `maxMessages:120, perMs:1e4`, so 120 requests per 10 s per plugin. A refused call rejects with code `rate_limited`, text `too many panel requests`; an event subscription refused this way logs `[orca] cannot receive workspace.changed: too many panel requests` and is not retried.
+  - A burst of reloads (an agent editing many files) hits it. On 2026-12-16 the panel then came up with default settings while `storage.json` still held them: one refused read made `start()`'s `Promise.all` drop all of them.
+  - Now `loadSettings()` in `main.ts` retries each read (`retry` in `src/panel/retry.ts`, about 12 s, past the window). Until the settings are read the panel shows `Loading settings…` instead of rows, the toolbar and header are `inert`, and `reload()` does not prune, so nothing can save defaults over the real values. If the reads still fail it shows `Could not load settings: …` and a `Reload settings` button.
+  - After a panel that looks reset, look at `plugins-data/local.project-explorer/storage.json` before assuming data loss.
 - `orca.storage` limits: 256 KiB per value, 5 MiB total (`plugin-host-api-storage-schemas.ts`). Uploaded project images came at up to 216 KB each (tree 503 KB), so the panel shrinks them to 48 px on a canvas (`thumbs.ts`) before drawing and caching; the cached tree is 40 KB (2026-11-17).
 - Timing the panel: `console.warn` from the frame shows in `orca plugin logs`; `orca plugin restart local.project-explorer` gives a cold worker; switching to another plugin's panel with `orca plugin open <key>` and back remounts ours.
 - The panel imports only `orca`, `orca/*` and relative files. Worker bare imports resolve as Node, but there is no `node_modules`; `orca/worker` is types only.
@@ -36,23 +40,6 @@ Facts about Orca's plugin system that the code does not show. The installed Orca
 
 `workspace:read`, `workspace:write`, `terminal:send`, `agent:read`, `storage:own`. `agent:launch` is not requested: launching goes through the CLI (see `launching.md`). `engines.orca` is `>=1.4.291` for the panel's `whenHidden: keep`; before that, `>=1.4.260` was set because `agents.list` with `workspaceId` needs host API 1.10 (`plugin-host-api.md`, checked 2026-12-07).
 
-## Dev loop
+## Dev loop, machine environment, releasing
 
-- Orca reloads the plugin and restarts its worker when its files change; `orca plugin dev reload .` says so itself (checked 2026-11-19). So an edit needs no manual reload. Run it only to re-check approval or to force a reload.
-- `orca plugin dev reload .` printed `already approved` and needed no `--approve` (checked 2026-11-19). On 2026-11-17 it asked for approval on every reload, so the fingerprint may still be needed after the capability set changes: it is in `error.data.approvalFingerprint`, and the call is `--approve <fingerprint>`. `plugin dev watch` streams logs and reloads until Ctrl-C.
-- `orca plugin shot` takes the plugin key (`local.project-explorer`), not a path, and ignores `--act` for HTML panels. `--theme` needs a hidden window; `--height` and `--in-place` are editor-only.
-- `orca plugin dev request . <name> --data '<json>' --json` calls a worker handler directly. Use it to test the worker without the UI.
-- `orca plugin logs local.project-explorer` shows `[frame]` and worker errors. A blank panel is a module load failure until the log says otherwise.
-- Live right-click and hover checks need computer use: pass `target: { scope: "app", pid, target_id }` and the `coordinate_token` from the latest screenshot. `pid` and `target_id` change when Orca restarts.
-- A test run leaves tabs behind (`orca agent launch` opens real ones). Close them with `orca terminal close --terminal <handle> --tab`.
-
-## Machine environment
-
-- A GUI-started Orca has a thin `PATH` and does not read `~/.zshenv`. `src/catalog/run.ts` also searches `~/.local/bin`, `~/.opencode/bin`, `/opt/homebrew/bin` and the like. OpenCode's wrapper `opencode-jb` goes before `opencode`.
-- Which Orca to read (2026-11-19): the installed app is the source of truth, `/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/` (compiled but readable JS; `defaults read /Applications/Orca.app/Contents/Info CFBundleShortVersionString` gives the version, 1.4.263). The checkout `~/Space/Development/_external/orca` is for `.tsx` components and `build.py` only (checked 2026-12-16: `d7ecfc4e6d7`; for icon generation use `v1.4.261`, see `menu.md`). Run `git -C ~/Space/Development/_external/orca describe --tags` and compare it with the app's version before you trust a comparison; on `main` its `package.json` version lagged the app.
-- Plugins get only 5 events (`PLUGIN_EVENT_NAMES`, same on 1.4.261; not rechecked on 1.4.263): no event for project add, rename, icon or colour. Orca's own `repos:changed` goes to its window only (checked 2026-11-17).
-
-## Releasing
-
-- The registry (`orca.dev/plugins/...`) reads the version from `orca-plugin.json`, not from the tag name. Bump `version` first, commit, then tag `v<version>` on that commit and push the tag (2026-12-10).
-- A tag whose manifest still holds an already listed version is refused: `tag v0.1.11 moved: version 0.1.10 was first listed at commit 36f6810... publish a new version instead`. A listed version cannot be re-pointed; publish the next version. `v0.1.11` was lost this way and `0.1.12` replaced it (2026-12-10).
+Moved to `dev-env.md` on 2026-12-16.

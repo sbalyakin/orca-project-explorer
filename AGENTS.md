@@ -4,7 +4,7 @@ Orca plugin `local.project-explorer`: a project tree in the right sidebar with a
 
 ## Read first
 
-Before a task, read the `docs/` files its trigger names, then open code. Read `platform.md` before touching the manifest, the worker, module names or the dev loop.
+Before a task, read the `docs/` files its trigger names, then open code. Read `platform.md` before touching the manifest, the worker or module names, and `dev-env.md` before the dev loop.
 
 | File | Read when |
 |---|---|
@@ -18,10 +18,11 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/theme-font.md` | Changing panel colours, theme or font |
 | `docs/menu.md` | Changing the menu, the flyout, icons, or comparing with Orca's own menu |
 | `docs/launching.md` | Changing agent launch, model probes, the model cache, reasoning levels, or after an agent CLI update |
-| `docs/platform.md` | Changing the manifest, worker, protocol or imports; a reload fails; the panel is blank; testing on the live panel; reading Orca's source |
+| `docs/platform.md` | Changing the manifest, worker, protocol or imports; the panel is blank; Orca refuses panel requests (`rate_limited`) |
+| `docs/dev-env.md` | A reload fails; testing on the live panel; reading Orca's source; which Orca and `PATH` the plugin sees; releasing a version |
 | `docs/decisions.md` | Before adding a feature or reverting a choice; it lists what was rejected and what is unverified |
 
-A doc is a starting point, not proof. Every fact has a date or a version; check the live file, command or Orca build before you rely on it, and fix the doc when reality differs. Orca's behaviour is read from the installed app (`platform.md`, `Machine environment`); the `_external/orca` checkout lags it.
+A doc is a starting point, not proof. Every fact has a date or a version; check the live file, command or Orca build before you rely on it, and fix the doc when reality differs. Orca's behaviour is read from the installed app (`dev-env.md`, `Machine environment`); the `_external/orca` checkout lags it.
 
 ## Layout
 
@@ -38,7 +39,7 @@ git config core.hooksPath .githooks   # once per clone: the pre-commit hook runs
 orca plugin logs local.project-explorer   # first stop when the panel is blank
 ```
 
-Orca reloads the plugin when its files change, so no manual reload is needed. `plugin shot` and live-panel testing are in `docs/platform.md`.
+Orca reloads the plugin when its files change, so no manual reload is needed. `plugin shot` and live-panel testing are in `docs/dev-env.md`.
 
 ## Rules
 

@@ -1,6 +1,12 @@
 import { assert, test } from 'orca/testing'
 import type { TreeNode } from '../types'
-import { detailFor, parseDisplay, parseTexts, pruneTitles, recordTitle, type WorkspaceTexts } from './display'
+import { detailFor, parseDisplay, parseTexts, pruneTitles, recordTitle, settingsWritable, type WorkspaceTexts } from './display'
+
+test('settings may be saved only after they were read', () => {
+  assert.equal(settingsWritable('loading'), false)
+  assert.equal(settingsWritable({ failed: 'too many panel requests' }), false)
+  assert.equal(settingsWritable('ready'), true)
+})
 
 const node: TreeNode = { kind: 'workspace', key: 'ws:a', workspaceId: 'a', label: 'a', linked: false, attention: 'none', detail: 'main', children: [] }
 

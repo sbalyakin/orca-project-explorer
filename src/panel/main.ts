@@ -3,10 +3,11 @@
 import type {} from 'orca/frame'
 import '../protocol'
 import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, PAIRED_CREATE_TIMEOUT_MS, isOpenable, isPairedWorkspace, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TreeNode, type WorkspaceNode } from '../types'
-import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, pruneTitles, recordTitle, type DisplayOptions, type WorkspaceTexts } from './display'
+import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, pruneTitles, recordTitle, settingsWritable, type DisplayOptions, type SettingsLoad, type WorkspaceTexts } from './display'
 import { agentLabel, defaultAgents, parseStoredAgents } from './agents'
 import { agentIcon, icon, projectIcon, type IconName } from './icons'
 import { readPluginFontCache, restorePluginFont, syncPluginFont } from './fontload'
+import { retry } from './retry'
 import { buildLauncher, type LauncherChoice } from './launcher'
 import { buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRowMenu, closePopover, openPopover, type Popover } from './menu'
 import { buildOptionsMenu, buildSortMenu } from './options-menu'
@@ -65,6 +66,8 @@ type State = RowMarks & {
   tree: ProjectTree | null
   treeSignature: string
   error: string | null
+  /** Saved settings: until they are read the panel shows no rows, so nothing can save defaults over them. */
+  settings: SettingsLoad
   collapsed: ReadonlySet<string>
   filter: string
   agents: readonly InstalledAgent[]
@@ -79,6 +82,7 @@ let state: State = {
   tree: null,
   treeSignature: '',
   error: null,
+  settings: 'loading',
   collapsed: new Set([HIDDEN_SECTION_KEY]),
   filter: '',
   selectedKey: null,
@@ -348,6 +352,23 @@ function render(scrollToSelected = false): void {
   if (state.tree?.demoDisplay && search.value !== '') {
     search.value = ''
     clearButton.hidden = true
+  }
+  // Header buttons write settings too, so they wait with the rows.
+  toolbar.inert = header.inert = !settingsWritable(state.settings)
+  if (state.settings !== 'ready') {
+    treeEl.removeAttribute('aria-activedescendant')
+    syncFoldButton([])
+    favSectionEl.hidden = true
+    hiddenSectionEl.hidden = true
+    if (state.settings === 'loading') return renderMessage(treeEl, 'Loading settings…')
+    renderMessage(treeEl, `Could not load settings: ${state.settings.failed}`, true)
+    const again = document.createElement('button')
+    again.type = 'button'
+    again.className = 'btn settings-retry'
+    again.textContent = 'Reload settings'
+    again.addEventListener('click', () => void loadSettings())
+    treeEl.append(again)
+    return
   }
   if (!state.tree) {
     treeEl.removeAttribute('aria-activedescendant')
@@ -635,7 +656,7 @@ async function reload(): Promise<void> {
     knownWorkspaceIds = ids
     pruneTitles(titles, ids)
     // A local-only first reply must not erase remote favorites, groups, hidden rows or order.
-    if (!loaded.demoFavorites && !remoteIncomplete) {
+    if (!loaded.demoFavorites && !remoteIncomplete && settingsWritable(state.settings)) {
       const presentProjectKeys = new Set(projectsOf(loaded.nodes).map((project) => project.key))
       const prunedGroups = pruneGroups(state.groups, presentProjectKeys)
       const activeGroups = prunedGroups ?? state.groups
@@ -701,15 +722,15 @@ type LastChoice = { model?: string; effort?: string }
 const lastKey = (agent: string, workspaceId?: string): string =>
   workspaceId?.startsWith('paired:') ? `last:${workspaceId.split(':')[1]}:${agent}` : `last:${agent}`
 
-/** The model and effort an agent was last launched with, to start the launcher on them again. */
-async function loadLast(agent: string, workspaceId?: string): Promise<LastChoice> {
+/** The model and effort an agent was last launched with, to start the launcher on them again; null when the read failed, so the caller must not save over it. */
+async function loadLast(agent: string, workspaceId?: string): Promise<LastChoice | null> {
   try {
-    const stored = await orca.storage.get(lastKey(agent, workspaceId))
+    const stored = await retry(() => orca.storage.get(lastKey(agent, workspaceId)))
     if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return {}
     const { model, effort } = stored as Record<string, unknown>
     return { ...(typeof model === 'string' ? { model } : {}), ...(typeof effort === 'string' ? { effort } : {}) }
   } catch {
-    return {}
+    return null
   }
 }
 
@@ -1268,7 +1289,11 @@ function showWorkspaceMenu(node: WorkspaceNode | null, x: number, y: number, wit
       : entries(state.agents),
     onOpen: pairedWorkspaceId ? undefined : () => onTarget((workspaceId) => void openWorkspace(workspaceId)),
     onTerminal: () => onTarget((workspaceId) => void run(() => orca.plugin.request('terminal.launch', { workspaceId }), 'Opening terminal…')),
-    onLaunch: (agent) => onTarget((workspaceId) => void loadLast(agent, workspaceId).then((last) => launchAgent(workspaceId, agent, { prompt: '', ...last }))),
+    // The pending footer goes up before the read, which can wait out Orca's throttling, so a second click is not taken for a new launch.
+    onLaunch: (agent) => onTarget((workspaceId) => void run(async () => {
+      const last = await loadLast(agent, workspaceId)
+      await startAgent(workspaceId, agent, { prompt: '', ...last }, last !== null)
+    }, launchingText(agent))),
     onSetup: (agent, anchor) => void openSetup(agent, anchor),
     onHover: (agent) => {
       if (agent === undefined || agent !== openAgent) popover.closeFlyout()
@@ -1305,11 +1330,11 @@ function showWorkspaceMenu(node: WorkspaceNode | null, x: number, y: number, wit
     const request = ++setupRequest
     openAgent = agent
     menu.markOpen(agent)
-    const initial = await loadLast(agent, pairedWorkspaceId)
+    const last = await loadLast(agent, pairedWorkspaceId)
     if (request !== setupRequest) return
     const launcher = buildLauncher({
       agentLabel: agentName(agent),
-      initial,
+      initial: last ?? {},
       load: (refresh) => orca.plugin.request('models.get', { agent, refresh, ...(pairedWorkspaceId ? { pairedWorkspaceId } : {}) }),
       subscribe: (listener) => {
         if (pairedWorkspaceId) return () => {}
@@ -1320,7 +1345,7 @@ function showWorkspaceMenu(node: WorkspaceNode | null, x: number, y: number, wit
       },
       onBack: () => popover.closeFlyout(true),
       showBack: popover.flyoutCovers(),
-      onLaunch: (choice) => onTarget((workspaceId) => void launchAgent(workspaceId, agent, choice))
+      onLaunch: (choice) => onTarget((workspaceId) => void launchAgent(workspaceId, agent, choice, last !== null))
     })
     const { dispose } = launcher
     // Opening one flyout closes the last; its callback must not undo the new one's state.
@@ -1340,13 +1365,17 @@ function agentName(id: string): string {
   return state.agents.find((agent) => agent.id === id)?.name ?? agentLabel(id)
 }
 
-async function launchAgent(workspaceId: string, agent: string, choice: LauncherChoice): Promise<void> {
+const launchingText = (agent: string): string => `Launching ${agentName(agent)}…`
+
+function launchAgent(workspaceId: string, agent: string, choice: LauncherChoice, remember: boolean): Promise<void> {
+  return run(() => startAgent(workspaceId, agent, choice, remember), launchingText(agent))
+}
+
+/** `remember` is false when the stored choice could not be read: saving then could put defaults over it. */
+function startAgent(workspaceId: string, agent: string, choice: LauncherChoice, remember: boolean): Promise<unknown> {
   const remembered: LastChoice = { ...(choice.model ? { model: choice.model } : {}), ...(choice.effort ? { effort: choice.effort } : {}) }
-  orca.storage.set(lastKey(agent, workspaceId), remembered).catch(flash)
-  await run(
-    () => orca.plugin.request('agent.launch', { workspaceId, agent, ...choice }, { timeoutMs: AGENT_REQUEST_TIMEOUT_MS }),
-    `Launching ${agentName(agent)}…`
-  )
+  if (remember) orca.storage.set(lastKey(agent, workspaceId), remembered).catch(flash)
+  return orca.plugin.request('agent.launch', { workspaceId, agent, ...choice }, { timeoutMs: AGENT_REQUEST_TIMEOUT_MS })
 }
 
 // ---------------------------------------------------------------- input
@@ -1882,7 +1911,7 @@ orca.on('agent.status.changed', (event) => {
   reloadSoon()
 })
 orca.plugin.on('tree.changed', reloadSoon)
-// Orca sends no event when a project is added, renamed or recoloured (see docs/platform.md), so a look at
+// Orca sends no event when a project is added, renamed or recoloured (see docs/dev-env.md), so a look at
 // the panel is the trigger: the pointer entering it, the window regaining focus, or the panel being shown.
 // All three share one throttle, since they often fire together.
 let lastLookAt = 0
@@ -1969,23 +1998,24 @@ function signatureOf(tree: ProjectTree): string {
   return JSON.stringify([tree.nodes, tree.hosts ?? null])
 }
 
-async function start(): Promise<void> {
-  render()
-  // At once, beside the storage reads: the worker's answer is the slow part when the cache is empty.
-  void syncPluginFont()
+/** Reads the saved settings; Orca may refuse reads for a while after a burst of reloads, so each one is retried. */
+async function loadSettings(): Promise<void> {
+  setState({ settings: 'loading' })
+  let loadedEarly = false
+  const read = (key: string) => retry(() => orca.storage.get(key))
   try {
     const [stored, tree, sidebar, pluginFont, display, texts, manualOrder, storedFavorites, storedHidden, storedGroups, storedAgents] = await Promise.all([
-      orca.storage.get(COLLAPSED_KEY),
-      orca.storage.get(TREE_KEY),
-      orca.storage.get(SIDEBAR_KEY),
-      readPluginFontCache(),
-      orca.storage.get(DISPLAY_KEY),
-      orca.storage.get(TEXTS_KEY),
-      orca.storage.get(MANUAL_ORDER_KEY),
-      orca.storage.get(FAVORITES_KEY),
-      orca.storage.get(HIDDEN_KEY),
-      orca.storage.get(GROUPS_STORAGE_KEY),
-      orca.storage.get(INSTALLED_AGENTS_KEY)
+      read(COLLAPSED_KEY),
+      read(TREE_KEY),
+      read(SIDEBAR_KEY),
+      retry(readPluginFontCache),
+      read(DISPLAY_KEY),
+      read(TEXTS_KEY),
+      read(MANUAL_ORDER_KEY),
+      read(FAVORITES_KEY),
+      read(HIDDEN_KEY),
+      read(GROUPS_STORAGE_KEY),
+      read(INSTALLED_AGENTS_KEY)
     ])
     // Before the cached tree is drawn: a later change of font would reflow every row.
     restorePluginFont(pluginFont)
@@ -1993,6 +2023,7 @@ async function start(): Promise<void> {
     sidebarLooks = parseLooks(sidebar)
     applySidebar()
     const cachedAgents = parseStoredAgents(storedAgents)
+    loadedEarly = state.tree !== null
     setState({
       collapsed: parseCollapsed(stored),
       display: parseDisplay(display),
@@ -2001,13 +2032,26 @@ async function start(): Promise<void> {
       hidden: parseHidden(storedHidden),
       groups: parseGroups(storedGroups),
       ...(cachedAgents ? { agents: cachedAgents } : {}),
-      ...cachedTree(tree)
+      // A load that finished during the retries is newer than the cache.
+      ...(state.tree ? {} : cachedTree(tree)),
+      settings: 'ready'
     })
     // `reload` reveals only when the tree changes, and a fresh tree usually equals the cached one.
-    if (state.currentWorkspaceId && !state.selectedKey) reveal(state.currentWorkspaceId)
+    // A reveal during the retries opened folders in the default collapsed set, which the stored one just replaced.
+    if (state.currentWorkspaceId && (loadedEarly || !state.selectedKey)) reveal(state.currentWorkspaceId)
   } catch (error: unknown) {
-    flash(error)
+    setState({ settings: { failed: errorText(error) } })
+    return
   }
+  // A load that finished while the settings were unknown skipped pruning; run it again.
+  if (loadedEarly) reloadSoon()
+}
+
+async function start(): Promise<void> {
+  render()
+  // At once, beside the storage reads: the worker's answer is the slow part when the cache is empty.
+  void syncPluginFont()
+  await loadSettings()
   await Promise.all([loadAgents(), reload(), loadSidebar()])
 }
 
