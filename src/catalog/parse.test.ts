@@ -1,5 +1,15 @@
 import { assert, test } from 'orca/testing'
 import { parseOrcaModels } from './parse'
+import { remoteModels } from './probe'
+
+test('remote model errors reach the launcher; a successful empty list is still unsupported', () => {
+  const offline = JSON.stringify({ ok: false, error: { message: 'Server offline' } })
+  assert.throws(() => remoteModels(offline, '', new Error('CLI failed')), /Server offline/)
+  assert.throws(() => remoteModels(offline, '', null), /Server offline/)
+  assert.throws(() => remoteModels('', '', Object.assign(new Error('killed'), { killed: true })), /timed out/)
+  assert.throws(() => remoteModels('bad reply', '', null))
+  assert.deepEqual(remoteModels('{"ok":true,"result":{"models":[]}}', '', null), [])
+})
 
 test('parseOrcaModels maps models with and without efforts and falls back blank labels to id', () => {
   const sample = JSON.stringify({

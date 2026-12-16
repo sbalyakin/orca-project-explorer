@@ -3,7 +3,8 @@ import { execFile } from 'node:child_process'
 import { childEnv } from './catalog/run'
 import { fetchHosts } from './hosts'
 import type { ProjectRow, WorkspaceRow } from './tree'
-import { findOrcaCli } from './worktree'
+import { PAIRED_CREATE_TIMEOUT_MS } from './types'
+import { findOrcaCli, runOrcaJson, worktreeSelector } from './worktree'
 
 const REFRESH_MS = 30_000
 const RETRY_MS = 60_000
@@ -21,7 +22,10 @@ export function pairedProjects(id: string, repos: { repos?: unknown }, trees: { 
   for (const repo of repos.repos) {
     if (repo.hiddenAt || repo.hidden) continue
     if (typeof repo.id !== 'string' || typeof repo.path !== 'string' || typeof repo.displayName !== 'string') throw new Error('Invalid paired project')
-    projects.push({ id: prefix + repo.id, hostId: `runtime:${id}`, name: repo.displayName, path: repo.path.replaceAll('\\', '/') })
+    projects.push({
+      id: prefix + repo.id, hostId: `runtime:${id}`, name: repo.displayName, path: repo.path.replaceAll('\\', '/'),
+      ...(repo.kind === 'git' ? { pairedGit: true as const } : {})
+    })
   }
   for (const row of trees.worktrees) {
     if (row.isArchived) continue
@@ -37,6 +41,44 @@ export function pairedProjects(id: string, repos: { repos?: unknown }, trees: { 
     })
   }
   return { projects, workspaces }
+}
+
+/** Resolve only known rows. Never guess a server from a path or fall back to the local runtime. */
+export function pairedTarget(snapshot: PairedSnapshot, workspaceId: string) {
+  for (const [host, rows] of snapshot.servers) {
+    const id = host.slice('runtime:'.length)
+    const prefix = `paired:${id}:`
+    if (!workspaceId.startsWith(prefix) || !id || id === 'local') continue
+    const row = rows.workspaces.find((item) => item.id === workspaceId)
+    const project = rows.projects.find((item) => item.id === row?.projectId)
+    if (!row || !project) continue
+    const environment = ['--environment', id]
+    const workspace = [...environment, '--worktree', worktreeSelector(workspaceId.slice(prefix.length))]
+    return { environment, workspace, repo: project.pairedGit ? project.id.slice(prefix.length) : null }
+  }
+  throw new Error('Server workspace unavailable. Refresh the tree and try again.')
+}
+
+export function pairedCreateArgs(target: ReturnType<typeof pairedTarget>, name: string): string[] {
+  if (!target.repo) throw new Error('New workspace requires a Git project.')
+  if (!name.trim() || name.trim().startsWith('-')) throw new Error('Invalid workspace name.')
+  return ['worktree', 'create', ...target.environment, '--repo', `id:${target.repo}`, '--name', name.trim(), '--no-parent', '--json']
+}
+
+export async function createPairedWorkspace(
+  cache: ReturnType<typeof createPairedCache>, workspaceId: string, name: string, signal: AbortSignal,
+  run = runOrcaJson, started = Date.now()
+): Promise<void> {
+  const args = pairedCreateArgs(await cache.target(workspaceId), name)
+  // The panel deadline includes worker startup, server discovery and sending the reply.
+  const timeoutMs = PAIRED_CREATE_TIMEOUT_MS - 5_000 - Math.max(0, Date.now() - started)
+  if (signal.aborted || timeoutMs <= 0) throw new Error('Workspace creation cancelled before it started.')
+  try {
+    await run(args, { timeoutMs, fallback: 'Could not create workspace' })
+  } finally {
+    // The server may have created the checkout before the CLI lost its reply.
+    cache([], true)
+  }
 }
 
 async function fetchServer(id: string): Promise<ServerRows> {
@@ -59,11 +101,11 @@ export function createPairedCache(
   discover = fetchHosts,
   load = fetchServer,
   now: () => number = Date.now
-): PairedCache {
+) {
   let snapshot: PairedSnapshot = { names: {}, servers: new Map(), incomplete: true }
   let next = 0
   let asked = new Set<string>()
-  let running = false
+  let running: Promise<void> | null = null
   let retry = false
   async function refresh(nativeHosts: readonly string[]): Promise<void> {
     const names = await discover().catch(() => null)
@@ -97,15 +139,28 @@ export function createPairedCache(
     }
     await Promise.all(Array.from({ length: Math.min(4, hosts.length) }, drain))
   }
-  return (nativeHosts = []) => {
+  let invalidate = false
+  const read = (nativeHosts: readonly string[] = [], force = false) => {
+    if (force) invalidate = true
     const unseen = nativeHosts.some((host) => !asked.has(host) && !snapshot.names[host])
-    if (!running && (now() >= next || (!retry && unseen))) {
-      running = true
-      void refresh(nativeHosts).finally(() => {
+    if (!running && (invalidate || now() >= next || (!retry && unseen))) {
+      invalidate = false
+      running = refresh(nativeHosts).finally(() => {
         next = now() + (retry ? RETRY_MS : REFRESH_MS)
-        running = false
+        running = null
+        if (invalidate) read(nativeHosts)
       })
     }
     return snapshot
   }
+  // A cached panel can send a command before a restarted worker has its first server snapshot.
+  return Object.assign(read, {
+    async target(workspaceId: string) {
+      read()
+      if (running && snapshot.incomplete && ![...snapshot.servers.values()].some((rows) => rows.workspaces.some((row) => row.id === workspaceId))) {
+        await running
+      }
+      return pairedTarget(snapshot, workspaceId)
+    }
+  })
 }

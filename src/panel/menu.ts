@@ -46,6 +46,8 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
     frame.style.top = `${Math.max(EDGE, Math.min(options.y, window.innerHeight - height - EDGE))}px`
   }
   place()
+  const resize = new ResizeObserver(place)
+  resize.observe(frame)
 
   let flyoutFrame: HTMLElement | null = null
   let flyoutAnchor: HTMLElement | null = null
@@ -126,6 +128,7 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
     document.removeEventListener('keydown', onKeyDown, true)
     window.removeEventListener('blur', close)
     window.removeEventListener('resize', close)
+    resize.disconnect()
     frame.remove()
     options.onClose()
   }
@@ -504,8 +507,8 @@ export type ProjectField = { onPress: (anchor: HTMLElement) => void }
 export type MainMenuOptions = {
   /** Absent for a workspace's own menu, whose target is fixed. */
   project?: ProjectField
-  agents: readonly AgentEntry[]
-  onOpen: () => void
+  agents: readonly AgentEntry[] | Promise<AgentEntry[] | null>
+  onOpen?: () => void
   onTerminal: () => void
   /** Pressing an agent row: launch it as it was last launched. */
   onLaunch: (agent: string) => void
@@ -554,15 +557,15 @@ export function buildMainMenu(options: MainMenuOptions): MainMenu {
   omnibox.appendChild(search)
 
   const iconRow = el('div', 'icon-row')
-  const iconButtons = [iconButton('squareTerminal', 'Terminal', options.onTerminal), iconButton('open', 'Open workspace', options.onOpen)]
+  const iconButtons = [iconButton('squareTerminal', 'Terminal', options.onTerminal)]
+  if (options.onOpen) iconButtons.push(iconButton('open', 'Open workspace', options.onOpen))
   iconRow.append(...iconButtons)
 
   const list = el('div', 'agent-list')
   const empty = el('div', 'menu-empty')
-  empty.textContent = 'No agents match your search.'
-  empty.hidden = true
+  let emptyMessage = 'Loading agents…'
   const segments: HTMLButtonElement[] = []
-  const rows = options.agents.map((agent) => {
+  const buildRow = (agent: AgentEntry) => {
     const row = el('div', 'launch-row')
     row.dataset.agent = agent.id
     const main = el('button', 'launch-main')
@@ -590,8 +593,8 @@ export function buildMainMenu(options: MainMenuOptions): MainMenu {
     })
     row.append(main, segment)
     return { agent, row, main, label: agent.label }
-  })
-  list.append(...rows.map(({ row }) => row))
+  }
+  const rows: ReturnType<typeof buildRow>[] = []
   for (const target of [omnibox, iconRow]) target.addEventListener('pointerenter', () => options.onHover())
 
   const separator = (className: string): HTMLElement => {
@@ -608,11 +611,23 @@ export function buildMainMenu(options: MainMenuOptions): MainMenu {
       (stop) => !(stop instanceof HTMLButtonElement && stop.disabled)
     )
 
-  search.addEventListener('input', () => {
+  const filter = () => {
     const needle = search.value.trim().toLowerCase()
     for (const { row, label } of rows) row.hidden = needle !== '' && !label.toLowerCase().includes(needle)
+    empty.textContent = rows.length ? 'No agents match your search.' : emptyMessage
     empty.hidden = visibleRows().length > 0
-  })
+  }
+  const populate = (agents: readonly AgentEntry[] | null) => {
+    emptyMessage = agents ? 'No agents installed.' : 'Could not load agents.'
+    rows.push(...(agents ?? []).map(buildRow))
+    list.append(...rows.map(({ row }) => row))
+    filter()
+  }
+  if (options.agents instanceof Promise) {
+    filter()
+    void options.agents.then(populate, () => populate(null))
+  } else populate(options.agents)
+  search.addEventListener('input', filter)
 
   menu.addEventListener('keydown', (event) => {
     const active = document.activeElement as HTMLElement | null

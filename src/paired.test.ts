@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { createPairedCache, pairedProjects } from './paired'
+import { createPairedCache, createPairedWorkspace, pairedCreateArgs, pairedProjects, pairedTarget } from './paired'
+import { launchArgs } from './launch'
 import { loadTree } from './worker'
 import { projectsOf } from './panel/rows'
 import { splitByHost } from './panel/hosts'
@@ -45,6 +46,8 @@ test('a paired folder appears beside the local tree before a slow server answers
   assert.equal(isPairedWorkspace(app), false)
   assert.equal(home.label, '~')
   assert.equal(isPairedWorkspace(home), true)
+  assert.equal(home.pairedGit, undefined)
+  assert.throws(() => pairedCreateArgs(pairedTarget(paired(), home.workspaceId), 'topic'))
   fail(new Error('offline'))
   await tick()
   assert.equal((await load()).remoteIncomplete, true)
@@ -84,9 +87,59 @@ test('failed refresh keeps the last tree; recovery and unpairing update it witho
   assert.equal(projectsOf((await load()).nodes).length, 1)
 })
 
+test('server commands preserve Windows selectors, scope launches and create by repo, not workspace', async () => {
+  const raw = `p::${repo.path}`
+  const workspaceId = `paired:win:${raw}`
+  let loads = 0
+  const cache = createPairedCache(() => {}, async () => ({ 'runtime:win': 'Windows' }), async (id) => {
+    loads++
+    return pairedProjects(id, { repos: [{ ...repo, kind: 'git' }] }, { worktrees: [{ ...ws, id: raw }] })
+  })
+  const target = await cache.target(workspaceId)
+  assert.deepEqual(target.workspace, ['--environment', 'win', '--worktree', `id:${raw}`])
+  const launch = { workspaceId, agent: 'pi', model: 'm' }
+  assert.deepEqual(launchArgs(launch, target.workspace), ['agent', 'launch', '--agent', 'pi', ...target.workspace, '--focus', '--json', '--model', 'm'])
+  assert.deepEqual(pairedCreateArgs(target, ' topic '), ['worktree', 'create', '--environment', 'win', '--repo', 'id:p', '--name', 'topic', '--no-parent', '--json'])
+  assert.throws(() => launchArgs(launch))
+  assert.throws(() => pairedTarget(cache(), `paired:other:${raw}`))
+  assert.throws(() => pairedCreateArgs(target, '  '))
+  cache([], true)
+  await tick()
+  assert.equal(loads, 2)
+})
+
+test('failed create during refresh queues another read and accounts for cold startup', async () => {
+  let loads = 0
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => { release = resolve })
+  const cache = createPairedCache(() => {}, async () => ({ 'runtime:win': 'Windows' }), async (id) => {
+    if (++loads === 2) await pending
+    return pairedProjects(id, { repos: [{ ...repo, kind: 'git' }] }, { worktrees: [ws] })
+  })
+  await cache.target('paired:win:w')
+  cache([], true)
+  await tick()
+  let timeout: number | undefined
+  const signal = new AbortController().signal
+  await assert.rejects(() => createPairedWorkspace(cache, 'paired:win:w', 'topic', signal, async (_, options) => {
+    timeout = options.timeoutMs
+    throw new Error('lost connection')
+  }, Date.now() - 10_000), /lost connection/)
+  assert.equal(timeout !== undefined && timeout > 0 && timeout <= 105_000, true)
+  assert.equal(loads, 2)
+  release()
+  await tick()
+  assert.equal(loads, 3)
+  let started = false
+  await assert.rejects(() => createPairedWorkspace(cache, 'paired:win:w', 'topic', signal, async () => {
+    started = true
+  }, Date.now() - 120_000))
+  assert.equal(started, false)
+})
+
 test('paired git worktrees keep their names, branches and server scope; hidden and archived rows stay out', async () => {
   const paired = createPairedCache(() => {}, async () => ({ 'runtime:win': 'Windows' }), async (id) => pairedProjects(id,
-    { repos: [repo, { ...repo, id: 'other', hiddenAt: 10 }] },
+    { repos: [{ ...repo, kind: 'git' }, { ...repo, id: 'other', hiddenAt: 10 }] },
     { worktrees: [ws, { ...ws, id: 'hidden', repoId: 'other' }, { ...ws, id: 'old', isArchived: true },
       { ...ws, id: 'linked', displayName: 'Fix', path: '/other', branch: 'refs/heads/topic', isMainWorktree: false, isUnread: true }] }
   ))
@@ -95,11 +148,12 @@ test('paired git worktrees keep their names, branches and server scope; hidden a
   const tree = await loadTree(local, () => new Map(), paired)
   const projects = projectsOf(tree.nodes).filter((node) => node.host)
   assert.equal(projects.length, 1)
+  assert.equal(projects[0].pairedGit, true)
   assert.deepEqual(projects[0].children.map((node) => node.kind === 'workspace' && [node.label, node.detail, isPairedWorkspace(node)]),
     [['~', undefined, true], ['Fix', 'topic', true]])
   const hidden = buildHiddenSection(tree.nodes, [projects[0].key])!
   assert.equal(hasRowActions(hidden.children[0]), true)
-  assert.deepEqual(hidden.children[0].children.map(hasRowActions), [false, false])
+  assert.deepEqual(hidden.children[0].children.map(hasRowActions), [true, true])
   assert.deepEqual(projects[0].children.map(hasRowActions), [true, true])
   assert.throws(() => pairedProjects('win', { repos: [repo] }, { worktrees: [], truncated: true }))
   assert.throws(() => pairedProjects('win', {}, {}))

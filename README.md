@@ -13,7 +13,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 ### Tree and navigation
 - Groups projects under their directory hierarchy (starting from the top-level folder under `~`, such as `~/projects`; projects outside `~` hang off their parent folder).
 - Nests linked worktrees under their parent project, with the main checkout as the first child.
-- Loads projects from paired Orca servers in the background. When projects span multiple hosts, use **Hosts** in Display options to filter the tree. You can search, group, favorite and hide paired projects here. Open them and run workspace commands from Orca's own sidebar.
+- Loads projects from paired Orca servers in the background. When projects span multiple hosts, use **Hosts** in Display options to filter the tree. You can search, group, favorite and hide paired projects here. Right-click a paired workspace → **New tab** for a terminal or an agent on that server. On a paired Git project, **New workspace** asks for a name and creates a worktree there. Use Orca's own sidebar to switch to it.
 - Supports pinning workspaces and project groups to a **Favorites** section above the main tree.
 - Supports organizing projects into custom **Project groups** in `Group by: None` via `New group from project`, `Move to group` and `Remove from group` or drag-and-drop; groups can be edited (`Edit…`: name and one of Orca's project colours), ungrouped (`Ungroup all projects`), favorited, or hidden as a whole.
 - Supports hiding whole projects (not individual worktrees) in a collapsible **Hidden** section below the project tree, collapsed by default and expandable like **Favorites**. Hide a project via the right-click menu item `Hide` (and show it again via `Unhide`), or drag a project onto **Hidden** to hide it and drag it out to unhide it. Hiding is stored in the plugin only and does not hide the project in Orca itself.
@@ -31,7 +31,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 - Mirrors Orca's new-tab menu: quick search, icon actions (Terminal, Open workspace), and your installed agents from Orca's Settings -> Agents.
 - Click an agent to launch it immediately with the last model and reasoning effort you used.
 - Open an agent's setup panel (via its chevron or `→`) to search models, pick a reasoning level, write a prompt, and launch either a chat (`Enter`) or a terminal (`Cmd+Enter`).
-- Pulls model lists from each agent's CLI (`codex app-server`, `claude -p` stream-json, `pi --mode rpc`, `opencode models`, `cursor-agent --list-models`), caches them for 6 hours, and refreshes them in the background. For other agents, you can type any model id.
+- Reads model lists through `orca agent models`. Local lists are cached for 6 hours and refreshed in the background. Paired workspaces query their server on demand. For other agents, you can type any model id.
 - Launches agents through `orca agent launch` in a single call. Progress and errors appear in a dismissible strip below the tree.
 
 ### Workspace actions and the `+` menu

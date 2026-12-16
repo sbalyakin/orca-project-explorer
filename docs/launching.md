@@ -3,6 +3,7 @@
 ## Agent list (2026-11-19)
 
 - The menu lists the agents returned by `orca agent installed --json` (`src/agents.ts`, `agents.installed` worker request): enabled agents in Settings → Agents, including custom commands, in Orca's order.
+- Paired rows query the server on demand for agents and models (`hosts.md`); only the last choice is stored, per server and agent. The caches below are local.
 - Cached in panel storage (`agents:v1`) and refreshed on startup and on panel focus/look (`reloadOnLook`). Falls back to `DEFAULT_AGENT_IDS` if the CLI is missing or fails.
 
 ## Launch
@@ -19,7 +20,7 @@
 
 - Model lists come from `orca agent models --agent <id> --json` (new in Orca 1.4.300; `src/catalog/probe.ts`, parser in `src/catalog/parse.ts`): `result.models[]` with `id`, `label`, `isDefault`, `efforts[{value,label}]`, and `defaultEffort`.
 - Checked 2026-12-09: Claude, Codex, Pi (`provider/id`), Cursor and Antigravity answer from Orca's cache in about 1 s; `opencode2` and `gemini` answer `does not support --model at launch`, so `orca agent launch --model` is probably refused for them too (not tried).
-- Agents that return `ok: false` or no models (e.g. `opencode2`, `gemini`, disabled or unsupported agents) launch without a list; the flyout accepts a typed model id.
+- Local probes treat `ok: false` like an empty list. For a paired server, `ok: false` can also mean a connection failure, so show the CLI error; only a successful empty list gets the unsupported message. Either way the flyout accepts a typed model id.
 
 ## Cache
 

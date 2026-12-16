@@ -2,7 +2,7 @@
 // Pure: no Orca calls, so the layout rules are testable in Node.
 import type { Attention, GroupNode, ProjectIcon, TreeNode, WorkspaceNode } from './types'
 
-export type ProjectRow = { id: string; name: string; path: string; hidden?: boolean; hostId?: string | null }
+export type ProjectRow = { id: string; name: string; path: string; hidden?: boolean; hostId?: string | null; pairedGit?: true }
 export type ProjectLook = { icon?: ProjectIcon; color?: string }
 export type WorkspaceRow = {
   id: string
@@ -113,6 +113,7 @@ export function buildTree(
     if (look?.icon) node.icon = look.icon
     if (look?.color) node.color = look.color
     if (project.hostId && project.hostId !== 'local') node.host = project.hostId
+    if (project.pairedGit) node.pairedGit = true
     const others = rows.filter((row) => row !== main)
     if (others.length > 0) {
       // The project row only folds; the main checkout moves into the first child and takes the status and the branch.

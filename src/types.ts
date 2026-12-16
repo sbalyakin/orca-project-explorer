@@ -1,5 +1,8 @@
 // Data shared by the worker, which builds the tree, and the panel, which draws it.
 
+export const PAIRED_CREATE_TIMEOUT_MS = 120_000
+export const AGENT_REQUEST_TIMEOUT_MS = 90_000
+
 /** Marks a `workspace.delete` error the panel may answer with Force Delete; other errors are only shown. */
 export const CHANGED_FILES_NOTE = 'It has changed files. Use Force Delete to delete it anyway.'
 
@@ -42,6 +45,7 @@ export type WorkspaceNode = {
   primary?: true
   /** The host a project lives on (`ssh:…`, `runtime:…`); absent for this machine. Set on a main checkout only. */
   host?: string
+  pairedGit?: true
   /** The project's icon and badge colour; set on a main checkout only. */
   icon?: ProjectIcon
   color?: string

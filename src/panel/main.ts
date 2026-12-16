@@ -2,7 +2,7 @@
 // agent in a workspace. Orca wraps this module in a page; there is no build step.
 import type {} from 'orca/frame'
 import '../protocol'
-import { CHANGED_FILES_NOTE, isOpenable, isPairedWorkspace, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TreeNode, type WorkspaceNode } from '../types'
+import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, PAIRED_CREATE_TIMEOUT_MS, isOpenable, isPairedWorkspace, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TreeNode, type WorkspaceNode } from '../types'
 import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, pruneTitles, recordTitle, type DisplayOptions, type WorkspaceTexts } from './display'
 import { agentLabel, defaultAgents, parseStoredAgents } from './agents'
 import { agentIcon, icon, projectIcon, type IconName } from './icons'
@@ -658,12 +658,13 @@ function activate(row: Row): void {
 }
 
 type LastChoice = { model?: string; effort?: string }
-const lastKey = (agent: string): string => `last:${agent}`
+const lastKey = (agent: string, workspaceId?: string): string =>
+  workspaceId?.startsWith('paired:') ? `last:${workspaceId.split(':')[1]}:${agent}` : `last:${agent}`
 
 /** The model and effort an agent was last launched with, to start the launcher on them again. */
-async function loadLast(agent: string): Promise<LastChoice> {
+async function loadLast(agent: string, workspaceId?: string): Promise<LastChoice> {
   try {
-    const stored = await orca.storage.get(lastKey(agent))
+    const stored = await orca.storage.get(lastKey(agent, workspaceId))
     if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return {}
     const { model, effort } = stored as Record<string, unknown>
     return { ...(typeof model === 'string' ? { model } : {}), ...(typeof effort === 'string' ? { effort } : {}) }
@@ -690,7 +691,7 @@ function showMenu(row: Row, x: number, y: number): void {
   showRowMenu(node, x, y)
 }
 
-/** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
+/** New tab opens the workspace menu in its place; New workspace opens Orca's window locally or asks for a name on a server. */
 function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
   const paired = isPairedWorkspace(node)
   const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
@@ -703,7 +704,7 @@ function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
     : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
   let submenuCloseTimer = 0
   const menu = buildRowMenu({
-    onNewTab: paired ? undefined : () => {
+    onNewTab: () => {
       popover.close()
       showWorkspaceMenu(node, x, y)
     },
@@ -820,16 +821,32 @@ function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
           }
         }
       : {}),
-    ...(paired || node.linked
+    ...(node.linked || (paired && !node.pairedGit)
       ? {}
       : {
           onNewWorkspace: () => {
             popover.close()
-            void run(() => orca.plugin.request('worktree.new', { workspaceId: node.workspaceId }))
+            if (paired) showPairedWorkspaceForm(node, x, y)
+            else void run(() => orca.plugin.request('worktree.new', { workspaceId: node.workspaceId }))
           }
         })
   })
   const popover = openRowMenu(node, x, y, menu, () => window.clearTimeout(submenuCloseTimer))
+}
+
+function showPairedWorkspaceForm(node: WorkspaceNode, x: number, y: number): void {
+  const form = buildEditForm({
+    name: '',
+    title: `New workspace in ${node.label}`,
+    submitLabel: 'Create',
+    onSave: (name) => {
+      popover.close()
+      void run(() => orca.plugin.request('paired.create', { workspaceId: node.workspaceId, name }, {
+        timeoutMs: PAIRED_CREATE_TIMEOUT_MS
+      }), 'Creating workspace…')
+    }
+  })
+  const popover = openRowMenu(node, x, y, form)
 }
 
 /** Menu for a user-made project group row: Edit, Ungroup all projects, Favorites, Hide/Unhide. */
@@ -1200,12 +1217,18 @@ function showWorkspaceMenu(node: WorkspaceNode | null, x: number, y: number, wit
   // A later request replaces an earlier one still reading the saved choice.
   let setupRequest = 0
 
+  const pairedWorkspaceId = node && isPairedWorkspace(node) ? node.workspaceId : undefined
+  const entries = (agents: readonly InstalledAgent[]) => agents.map((agent) => ({
+    id: agent.id, label: agent.name, glyph: () => agentIcon(agent.id, agent.name)
+  }))
   const menu = buildMainMenu({
     ...(withProject ? { project: { onPress: (anchor: HTMLElement) => openProjects(anchor) } } : {}),
-    agents: state.agents.map((agent) => ({ id: agent.id, label: agent.name, glyph: () => agentIcon(agent.id, agent.name) })),
-    onOpen: () => onTarget((workspaceId) => void openWorkspace(workspaceId)),
+    agents: pairedWorkspaceId
+      ? orca.plugin.request('paired.agents', { workspaceId: pairedWorkspaceId }).then((agents) => agents && entries(agents))
+      : entries(state.agents),
+    onOpen: pairedWorkspaceId ? undefined : () => onTarget((workspaceId) => void openWorkspace(workspaceId)),
     onTerminal: () => onTarget((workspaceId) => void run(() => orca.plugin.request('terminal.launch', { workspaceId }), 'Opening terminal…')),
-    onLaunch: (agent) => onTarget((workspaceId) => void loadLast(agent).then((last) => launchAgent(workspaceId, agent, { prompt: '', ...last }))),
+    onLaunch: (agent) => onTarget((workspaceId) => void loadLast(agent, workspaceId).then((last) => launchAgent(workspaceId, agent, { prompt: '', ...last }))),
     onSetup: (agent, anchor) => void openSetup(agent, anchor),
     onHover: (agent) => {
       if (agent === undefined || agent !== openAgent) popover.closeFlyout()
@@ -1242,13 +1265,14 @@ function showWorkspaceMenu(node: WorkspaceNode | null, x: number, y: number, wit
     const request = ++setupRequest
     openAgent = agent
     menu.markOpen(agent)
-    const initial = await loadLast(agent)
+    const initial = await loadLast(agent, pairedWorkspaceId)
     if (request !== setupRequest) return
     const launcher = buildLauncher({
       agentLabel: agentName(agent),
       initial,
-      load: (refresh) => orca.plugin.request('models.get', { agent, refresh }),
+      load: (refresh) => orca.plugin.request('models.get', { agent, refresh, ...(pairedWorkspaceId ? { pairedWorkspaceId } : {}) }),
       subscribe: (listener) => {
+        if (pairedWorkspaceId) return () => {}
         const subscription = orca.plugin.on('models.updated', (catalog: ModelCatalog) => {
           if (catalog.agent === agent) listener(catalog)
         })
@@ -1278,8 +1302,11 @@ function agentName(id: string): string {
 
 async function launchAgent(workspaceId: string, agent: string, choice: LauncherChoice): Promise<void> {
   const remembered: LastChoice = { ...(choice.model ? { model: choice.model } : {}), ...(choice.effort ? { effort: choice.effort } : {}) }
-  orca.storage.set(lastKey(agent), remembered).catch(flash)
-  await run(() => orca.plugin.request('agent.launch', { workspaceId, agent, ...choice }), `Launching ${agentName(agent)}…`)
+  orca.storage.set(lastKey(agent, workspaceId), remembered).catch(flash)
+  await run(
+    () => orca.plugin.request('agent.launch', { workspaceId, agent, ...choice }, { timeoutMs: AGENT_REQUEST_TIMEOUT_MS }),
+    `Launching ${agentName(agent)}…`
+  )
 }
 
 // ---------------------------------------------------------------- input

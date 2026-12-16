@@ -1,5 +1,13 @@
 import { assert, test } from 'orca/testing'
-import { launchArgs, worktreeSelector } from './launch'
+import { checkLaunchTime, launchArgs, worktreeSelector } from './launch'
+
+test('launch needs a live panel request with time for the CLI and reply', () => {
+  const request = new AbortController()
+  checkLaunchTime(25_000, request.signal)
+  assert.throws(() => checkLaunchTime(25_001, request.signal), /Agent not started/)
+  request.abort()
+  assert.throws(() => checkLaunchTime(0, request.signal), /Agent not started/)
+})
 
 test('worktree selectors: identity ids as they are, folder ids behind id:', () => {
   assert.equal(worktreeSelector('identity:wt2:local:abc'), 'identity:wt2:local:abc')

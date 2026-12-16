@@ -1,5 +1,5 @@
 // Hidden projects section: pure state helpers, splitting, pruning, header attention and reveal. No DOM.
-import { isOpenable, isPairedWorkspace, type Attention, type GroupNode, type TreeNode, type WorkspaceNode } from '../types'
+import { isOpenable, type Attention, type GroupNode, type TreeNode, type WorkspaceNode } from '../types'
 import { buildFavoritesSection, canonicalKey, excludeFavorites } from './favorites'
 import { groupKey, type UserGroup } from './groups'
 import { hostsIn, splitByHost, type HostView } from './hosts'
@@ -14,10 +14,9 @@ export function isHiddenCopy(key: string): boolean {
   return key.startsWith(HIDDEN_PREFIX)
 }
 
-/** Hidden worktrees can't be favorited or unhidden individually. Paired ones have no workspace commands either. */
+/** Every workspace, even a hidden linked checkout, offers New tab. */
 export function hasRowActions(node: TreeNode): boolean {
-  if (node.kind === 'group') return node.userGroup === true
-  return !(node.linked && isHiddenCopy(node.key) && isPairedWorkspace(node))
+  return node.kind === 'workspace' || node.userGroup === true
 }
 
 /** Strips `hidden:` and `fav:` prefixes to get the underlying project/workspace key. */
