@@ -6,6 +6,7 @@ import { latestActiveAt, strongestBelow } from './rows'
 
 const SECTION_LABELS: Record<Attention, string> = {
   permission: 'Permission',
+  failed: 'Failed',
   unread: 'Unread',
   working: 'Working',
   monitoring: 'Monitoring',

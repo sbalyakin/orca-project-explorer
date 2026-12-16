@@ -7,7 +7,7 @@ export const AGENT_REQUEST_TIMEOUT_MS = 90_000
 export const CHANGED_FILES_NOTE = 'It has changed files. Use Force Delete to delete it anyway.'
 
 /** How much a row needs the person; later entries win when a collapsed folder sums its rows. */
-export const ATTENTION_LEVELS = ['none', 'monitoring', 'working', 'unread', 'permission'] as const
+export const ATTENTION_LEVELS = ['none', 'monitoring', 'working', 'unread', 'failed', 'permission'] as const
 export type Attention = (typeof ATTENTION_LEVELS)[number]
 
 /** A folder on the way to a project. */

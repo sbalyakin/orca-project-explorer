@@ -40,7 +40,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 
 ### Grouping, sorting, and display options
 - **Sort by** (`ArrowUpDown` button): sort by `Name`, `Recent` (last activity), `Status` (attention priority), or `Manual` (drag-and-drop projects with separate saved orders for folder and flat views, plus a reset option).
-- **Group by** (gear menu): `Folder` (directory tree), `None` (flat list), or `Status` (collapsible sections for Permission, Unread, Working, Monitoring, and Idle).
+- **Group by** (gear menu): `Folder` (directory tree), `None` (flat list), or `Status` (collapsible sections for Permission, Failed, Unread, Working, Monitoring, and Idle).
 - **Details**: choose what appears after each workspace name (`None`, git `Branch`, latest agent `Title`, or latest agent `Message` as a single line).
 - **Visual tuning**: configure folder markers (`None`, `Arrows`, `Icons`, `Both`), `Tree guides` (`none`, `subtle`, `visible`), row `Density` (`compact`, `normal`, `spacious`), and `Activity time` visibility.
 

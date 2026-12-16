@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Attention, TreeNode } from '../types'
-import { applyMonitoring, prunePanes, recordPane, workspaceIds, type PaneStates } from './monitoring'
+import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordPane, workspaceIds, type PaneStates } from './monitoring'
 
 function ws(id: string, attention: Attention): TreeNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label: id, linked: false, attention, children: [] }
@@ -73,4 +73,59 @@ test('panes of workspaces that left the tree are dropped, those not yet listed a
   const folder: TreeNode = { kind: 'group', key: 'g', label: 'g', children: [ws('a', 'none'), ws('gone', 'none')] }
   prunePanes(panes, workspaceIds([folder]), new Set(['a']))
   assert.deepEqual([...panes.keys()], ['p2'])
+})
+
+test('a failed or interrupted last turn marks the workspace failed until the next turn', () => {
+  const panes: PaneStates = new Map()
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'p1', state: 'done', mainAgent: { state: 'done', outcome: 'failure' } })
+  recordPane(panes, { workspaceListId: 'b', paneKey: 'p2', state: 'done', mainAgent: { state: 'done', outcome: 'interruption' } })
+  recordPane(panes, { workspaceListId: 'c', paneKey: 'p3', state: 'done', mainAgent: { state: 'done', outcome: 'cancellation' } })
+  const tree = [ws('a', 'unread'), ws('b', 'none'), ws('c', 'unread')]
+  assert.deepEqual(attentionOf(applyMonitoring(tree, panes)), ['failed', 'failed', 'unread'])
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'p1', state: 'working', mainAgent: { state: 'working' } })
+  assert.deepEqual(attentionOf(applyMonitoring([ws('a', 'working')], panes)), ['working'])
+})
+
+test('a permission request outranks a failed turn', () => {
+  const panes: PaneStates = new Map()
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'p1', state: 'done', mainAgent: { state: 'done', outcome: 'failure' } })
+  assert.deepEqual(attentionOf(applyMonitoring([ws('a', 'permission')], panes)), ['permission'])
+})
+
+test('a failed pane Orca no longer lists loses its mark; a live one keeps it', () => {
+  const panes: PaneStates = new Map()
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'gone', state: 'done', mainAgent: { state: 'done', outcome: 'failure' } })
+  recordPane(panes, { workspaceListId: 'b', paneKey: 'live', state: 'done', mainAgent: { state: 'done', outcome: 'failure' } })
+  recordPane(panes, { workspaceListId: 'c', paneKey: 'busy', state: 'working', mainAgent: { state: 'done' } })
+  const asked = failedPaneKeys(panes)
+  assert.deepEqual([...asked], ['gone', 'live'])
+  assert.equal(dropGoneFailedPanes(panes, asked, new Set(['live'])), true)
+  assert.deepEqual([...panes.keys()], ['live', 'busy'])
+  assert.deepEqual(attentionOf(applyMonitoring([ws('a', 'unread'), ws('b', 'unread')], panes)), ['unread', 'failed'])
+  assert.equal(dropGoneFailedPanes(panes, failedPaneKeys(panes), new Set(['live'])), false)
+})
+
+test('a pane that failed after the pane list was requested keeps its mark', () => {
+  const panes: PaneStates = new Map()
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'old', state: 'done', mainAgent: { state: 'done', outcome: 'failure' } })
+  const asked = failedPaneKeys(panes)
+  recordPane(panes, { workspaceListId: 'b', paneKey: 'new', state: 'done', mainAgent: { state: 'done', outcome: 'failure' } })
+  dropGoneFailedPanes(panes, asked, new Set())
+  assert.deepEqual([...panes.keys()], ['new'])
+})
+
+test('a failed pane that started a new turn before the pane list arrived keeps its new state', () => {
+  const panes: PaneStates = new Map()
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'p1', state: 'done', mainAgent: { state: 'done', outcome: 'failure' } })
+  const asked = failedPaneKeys(panes)
+  assert.deepEqual([...asked], ['p1'])
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'p1', state: 'working', mainAgent: { state: 'done' } })
+  assert.equal(dropGoneFailedPanes(panes, asked, new Set()), false)
+  assert.deepEqual(attentionOf(applyMonitoring([ws('a', 'working')], panes)), ['monitoring'])
+})
+
+test('a person-needed state never counts as a failed turn', () => {
+  const panes: PaneStates = new Map()
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'p1', state: 'blocked', mainAgent: { state: 'done', outcome: 'failure' } })
+  assert.equal(panes.has('p1'), false)
 })

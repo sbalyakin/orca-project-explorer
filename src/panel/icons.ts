@@ -31,6 +31,7 @@ const PANEL_ICONS = {
   edit: 'Pencil',
   permission: 'MessageCircleQuestion',
   monitoring: 'Activity',
+  failed: 'CircleX',
   clock: 'Clock',
   monitor: 'Monitor',
   server: 'Server',

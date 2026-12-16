@@ -3,26 +3,63 @@
 // `workingMode` the plugin API does not pass. The `agent.status.changed` event is the only trace of it:
 // the combined `state` stays `working` while a child or background task runs, but `mainAgent.state` is no
 // longer `working` (checked 2026-11-18: `state: working` + `mainAgent: { state: done }` while the agent waited on a timer).
-import type { Attention, TreeNode } from '../types'
+// The same event is the only trace of a failed turn: `mainAgent.outcome` (Orca 1.4.311), which `workspace.list` drops.
+import type { Attention, TreeNode, WorkspaceNode } from '../types'
 
 /** The parts of an `agent.status.changed` payload this module reads. */
 export type AgentStatusEvent = {
   workspaceListId?: string
   paneKey: string
   state: string
-  mainAgent?: { state: string }
+  mainAgent?: { state: string; outcome?: string }
 }
 
-/** Per pane: the workspace it belongs to, and whether it only waits for background work. */
-export type PaneStates = Map<string, { workspaceId: string; monitoring: boolean }>
+/** Per pane: the workspace it belongs to, and whether it only waits for background work or its last turn failed. */
+export type PaneStates = Map<string, { workspaceId: string; monitoring: boolean; failed?: true }>
+
+const NEEDS_PERSON = new Set(['permission', 'blocked', 'waiting'])
+
+/** Orca's "Failed" card badge: the main agent's turn ended in `failure` or `interruption` (`sidebar.cardSlot.failed`, 1.4.311). */
+function lastTurnFailed(event: AgentStatusEvent): boolean {
+  const main = event.mainAgent
+  return main?.state === 'done' && (main.outcome === 'failure' || main.outcome === 'interruption') && !NEEDS_PERSON.has(event.state)
+}
 
 export function recordPane(panes: PaneStates, event: AgentStatusEvent): void {
-  if (event.state !== 'working' || !event.workspaceListId) {
+  if (!event.workspaceListId) {
     panes.delete(event.paneKey)
-    return
+  } else if (lastTurnFailed(event)) {
+    panes.set(event.paneKey, { workspaceId: event.workspaceListId, monitoring: false, failed: true })
+  } else if (event.state === 'working') {
+    const monitoring = event.mainAgent !== undefined && event.mainAgent.state !== 'working'
+    panes.set(event.paneKey, { workspaceId: event.workspaceListId, monitoring })
+  } else {
+    panes.delete(event.paneKey)
   }
-  const monitoring = event.mainAgent !== undefined && event.mainAgent.state !== 'working'
-  panes.set(event.paneKey, { workspaceId: event.workspaceListId, monitoring })
+}
+
+/** The panes marked failed now; empty means the panel has no reason to ask which panes still exist. */
+export function failedPaneKeys(panes: PaneStates): Set<string> {
+  const keys = new Set<string>()
+  for (const [paneKey, pane] of panes) if (pane.failed) keys.add(paneKey)
+  return keys
+}
+
+/**
+ * Forgets failed panes Orca no longer lists. Orca drops a pane's status when the pane closes or its workspace
+ * sleeps and sends the plugin no event, so its "Failed" badge goes while ours would stay.
+ * Only panes in `asked` (failed when the list was requested) can go: one that failed later may be missing from that list.
+ * Returns true when a mark was dropped.
+ */
+export function dropGoneFailedPanes(panes: PaneStates, asked: ReadonlySet<string>, livePaneKeys: ReadonlySet<string>): boolean {
+  let dropped = false
+  for (const [paneKey, pane] of panes) {
+    if (pane.failed && asked.has(paneKey) && !livePaneKeys.has(paneKey)) {
+      panes.delete(paneKey)
+      dropped = true
+    }
+  }
+  return dropped
 }
 
 /** The ids of every workspace in the tree. */
@@ -47,19 +84,25 @@ export function prunePanes(panes: PaneStates, before: ReadonlySet<string>, after
 }
 
 /**
- * Marks a workspace `monitoring` when it is `working` and every pane the panel has heard from only waits.
- * A workspace the panel has heard nothing about stays `working`: the panel may have opened after the event.
+ * Marks a workspace `failed` when a pane's last turn failed, unless it waits for permission (Orca's order).
+ * Otherwise marks it `monitoring` when it is `working` and every working pane the panel has heard from only waits.
+ * A workspace the panel has heard nothing about keeps its status: the panel may have opened after the event.
  */
 export function applyMonitoring(nodes: readonly TreeNode[], panes: PaneStates): TreeNode[] {
   const byWorkspace = new Map<string, boolean>()
-  for (const { workspaceId, monitoring } of panes.values()) {
-    byWorkspace.set(workspaceId, monitoring && byWorkspace.get(workspaceId) !== false)
+  const failed = new Set<string>()
+  for (const { workspaceId, monitoring, failed: turnFailed } of panes.values()) {
+    if (turnFailed) failed.add(workspaceId)
+    else byWorkspace.set(workspaceId, monitoring && byWorkspace.get(workspaceId) !== false)
+  }
+  const statusOf = (node: WorkspaceNode): Attention => {
+    if (node.attention !== 'permission' && failed.has(node.workspaceId)) return 'failed'
+    return node.attention === 'working' && byWorkspace.get(node.workspaceId) ? 'monitoring' : node.attention
   }
   const mark = (node: TreeNode): TreeNode => {
     const children = node.children.map(mark)
     if (node.kind === 'group') return { ...node, children }
-    const attention: Attention = node.attention === 'working' && byWorkspace.get(node.workspaceId) ? 'monitoring' : node.attention
-    return { ...node, attention, children }
+    return { ...node, attention: statusOf(node), children }
   }
   return nodes.map(mark)
 }

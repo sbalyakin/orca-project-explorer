@@ -18,7 +18,7 @@ The toolbar gear (to the right of the filter field, since options apply to both 
 
 2026-11-18, user request; first section, `GroupMode`, stored as `group`, default `Folder`. Not checked on the live panel.
 
-- `None`: flat list by name. `Folder`: the worker's tree. `Status`: sections `Permission`, `Unread`, `Working`, `Monitoring`, `Idle` by the strongest `Attention` in each project, empty ones hidden, projects by name.
+- `None`: flat list by name. `Folder`: the worker's tree. `Status`: sections `Permission`, `Failed`, `Unread`, `Working`, `Monitoring`, `Idle` by the strongest `Attention` in each project, empty ones hidden, projects by name.
 - The panel regroups the worker's tree in `groupTree` (`grouping.ts`); the worker is untouched. Worktrees stay under their project in every mode.
 - A section is a `group` node with `section: true`, drawn `title count chevron` (chevron right folded, down open; no folder mark, no status dot). Its folded state is in `collapsed` under `status:<level>`. 10px of margin separates sections.
 - The filter never matches a section by its title (`filterNodes`), only the projects below it.

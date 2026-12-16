@@ -161,6 +161,8 @@ function attentionWords(attention: Attention): string | null {
       return 'Agent working'
     case 'unread':
       return 'Unread'
+    case 'failed':
+      return 'Last turn failed'
     case 'permission':
       return 'Waiting for permission'
     default: {

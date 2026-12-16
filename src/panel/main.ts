@@ -40,7 +40,7 @@ import { groupDropContainer, hostsIn, isTopContainer, topLevelKeys, type HostVie
 import { HIDDEN_SECTION_KEY, hasRowActions, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, pruneHidden, resolveReveal, splitSections } from './hidden'
 import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, pruneManualOrder, reorderProjects, type ManualOrder } from './manual-order'
 import { allCollapsed, canRename, filterNodes, keepLooks, navigate, projectOf, projectsOf, rowMarksOnly, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
-import { applyMonitoring, prunePanes, recordPane, workspaceIds, type PaneStates } from './monitoring'
+import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordPane, workspaceIds, type PaneStates } from './monitoring'
 import { lookFor, parseLooks } from './sidebar'
 import { CSS } from './style'
 import { shrinkImages } from './thumbs'
@@ -587,6 +587,44 @@ function loadTitles(now = false): void {
   )
 }
 
+// The last applied `tree.load` answer before `applyMonitoring`, so a dropped failed mark can be redrawn without a new load.
+let lastLoaded: { tree: ProjectTree; looksPending: boolean } | undefined
+let panesSeq = 0
+let panesAt = 0
+let panesTimer: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * Only a failed mark can outlive its pane (see `dropGoneFailedPanes`), so the CLI runs only while one is shown,
+ * at most once per `TITLES_MIN_MS` (a request inside the pause runs when it ends). The tree never waits for it.
+ */
+function loadLivePanes(): void {
+  clearTimeout(panesTimer)
+  const wait = panesAt + TITLES_MIN_MS - Date.now()
+  if (wait > 0) {
+    panesTimer = setTimeout(() => loadLivePanes(), wait)
+    return
+  }
+  const asked = failedPaneKeys(panes)
+  if (asked.size === 0) return
+  panesAt = Date.now()
+  const seq = ++panesSeq
+  const load = loadSeq
+  orca.plugin.request('agents.panes').then(
+    (found) => {
+      // A newer read or load has started; this answer may be older than what is on screen.
+      if (seq !== panesSeq || load !== loadSeq || !found || !lastLoaded) return
+      if (!dropGoneFailedPanes(panes, asked, new Set(found))) return
+      const tree = { ...lastLoaded.tree, nodes: applyMonitoring(lastLoaded.tree.nodes, panes) }
+      if (lastLoaded.looksPending) keepLooks(tree.nodes, state.tree?.nodes ?? [])
+      const signature = signatureOf(tree)
+      if (signature !== state.treeSignature) setState({ tree, treeSignature: signature })
+    },
+    () => {
+      // Keep the failed marks.
+    }
+  )
+}
+
 async function reload(): Promise<void> {
   const seq = ++loadSeq
   try {
@@ -618,6 +656,8 @@ async function reload(): Promise<void> {
     if (loadErrorOwner !== null) clearFooter(loadErrorOwner)
     // A worker just started has no icons yet; keep the ones on screen until `tree.changed`.
     if (looksPending) keepLooks(tree.nodes, state.tree?.nodes ?? [])
+    lastLoaded = { tree: loaded, looksPending: looksPending === true }
+    loadLivePanes()
     const signature = signatureOf(tree)
     if (signature === state.treeSignature) return
     setState({ tree, treeSignature: signature, error: null })

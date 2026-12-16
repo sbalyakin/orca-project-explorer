@@ -145,6 +145,8 @@ html.dark .project-badge.project-letters { background: var(--mark-bg-dark); colo
 .slot { display: flex; align-items: center; gap: 2px; flex: none; }
 /* Orca's --agent-question (orange-600, orange-500 in dark; not passed to plugins) on its MessageCircleQuestion glyph. */
 .permission-mark { width: 12px; height: 12px; transform: translateX(2px); color: oklch(64.6% 0.222 41.116); }
+/* Orca's CircleX on its "Failed" card badge (text-destructive). */
+.failed-mark { width: 12px; height: 12px; color: var(--orca-destructive); }
 /* Orca's Activity glyph for a monitoring agent, in --agent-working-text like the spinner (--spin below). */
 .monitoring-mark { width: 12px; height: 12px; color: var(--spin); }
 html.dark .permission-mark { color: oklch(70.5% 0.213 47.604); }

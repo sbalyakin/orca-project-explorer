@@ -30,6 +30,8 @@ declare module 'orca' {
     'font.face': { input: { alias: string; index: number }; output: { total: number; face: FontFace | null } | null }
     /** The title and last reply of each workspace's latest agent, by workspace id; a workspace with neither is left out. */
     'agents.text': { output: Record<string, AgentText> }
+    /** The pane keys of the agents Orca lists now, or null when the CLI is missing or fails. */
+    'agents.panes': { output: string[] | null }
     /** Agents Orca detects on this host (enabled in Settings → Agents), or null when the CLI is missing or fails. */
     'agents.installed': { output: InstalledAgent[] | null }
     /** The left sidebar's colours under the chosen app theme, for both bases. */

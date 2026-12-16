@@ -19,14 +19,7 @@ What `workspace.list`, `project.list`, `orca project list` and agent events give
 - A project's main checkout is the workspace whose `path` equals the project path. Linked worktrees nest under it. A project with worktrees besides the main checkout is drawn as a folding row (`isProjectFolder`, `types.ts`): it keeps the main checkout's `workspaceId` for menus and the project picker, but shows no status or text and opens nothing; its first child is the main checkout again (`primary`, key `ws:<id>:primary`, home icon, label = project name, branch as text). Any code that looks a workspace up by id or opens one must test `isOpenable(node)` (`types.ts`), which skips the folding row; without it the lookup finds the folding row before the primary.
 - Event ids from `workspace.changed` equal the ids in `workspace.list`.
 
-## Timing tree updates
-
-- Rebuilding every visible row vs reusing unchanged rows at the same position (checked 2026-12-14, Orca 1.4.309 browser, real panel with simulated host replies). One workspace changing status and `activeAt` in `Branch`: 1.64 → 0.16 ms at 30 projects, 14.69 → 0.74 ms at 300. One `agent.status.changed` title change in `Title`: 1.43 → 0.10 ms and 14.64 → 0.33 ms. One expanded folder, letter icons, median of 7 batches, including layout but not paint, debounce or host latency.
-  - Check a full render after a selection/menu change too: that fast path edits the element outside `renderRows`. A reused tooltip must not retain the whole old view state, which includes the tree.
-
-- Matching by position missed a common case: folding one project at the top shifted every row below it. Matching snapshots across the section cut a first-folder toggle from ~1.8 to ~0.14 ms at 30 projects and ~17 to ~0.48 ms at 300. Last-folder control at 300: ~0.4 ms both ways. Checked 2026-12-14 in the same browser setup: three open folders with 1, N−2 and 1 projects, alternating fold/unfold, click handler plus layout, median of 7 batches. Compare with a fresh render, including positional IDs and `aria-activedescendant`.
-
-- Synthetic Node 26.14.0 measurements against `7c96a0a` (checked 2026-12-14, medians of 11 batches, same outputs). `applyMonitoring` on 100 projects with 10 active panes: ~35 → 2.4 µs. `assignMarks` on 1,000 icon-less projects with random two-word names: ~17 → 1.5 ms; on 30: ~80 → 31 µs. Repeated initials leave fewer distinct letters to copy in the old version, so numbered names like `project-1` understate that cost. Neither timing includes Orca calls or rendering; `assignMarks` runs on the background refresh.
+Render and tree-building timings: `timing.md`.
 
 ## Agent status
 
@@ -35,5 +28,12 @@ What `workspace.list`, `project.list`, `orca project list` and agent events give
   - The map lives in the panel, so after a panel reload a waiting agent shows the spinner until its next event.
   - `prunePanes` drops a pane only for a workspace seen in the previous tree and gone from this one, so an event that beats `tree.load` is kept.
   - Known and accepted (2026-11-18): a workspace that appears and vanishes between two loads leaves one pane entry until the panel closes; it never shows, since `applyMonitoring` reads only workspaces in the tree.
+- Orca's red `Failed` card badge (`sidebar.cardSlot.failed`, tooltip `Last turn failed`, Lucide `CircleX` in `text-destructive`; read from Orca 1.4.311's `app.asar`, 2026-12-16). Not checked on a live failure or pane close.
+  - Meaning: the main agent's turn ended with `mainAgent.outcome` `failure` or `interruption`; `cancellation` and `superseded` do not count, and a permission/blocked/waiting state outranks it.
+  - Source: `workspace.list` and `orca agent list` drop `outcome`, so the workspace only shows `unread`; only the `agent.status.changed` schema carries `mainAgent.outcome`. `panel/monitoring.ts` keeps the failed pane until its next event.
+  - Prune: Orca drops a pane's status when the pane closes or its workspace sleeps, with no plugin event. So while a failed mark is shown, the panel asks `agents.panes` (`orca agent list --json` `paneKey`s, built from live panes in `getWorktreePs`) after a `reload`, at most once per `TITLES_MIN_MS`, and drops failed panes not listed. The tree is applied first and never waits for the CLI (0.16-0.24 s, up to the 15 s timeout).
+  - Accepted limitation: a panel opened or reloaded after the failure still shows `unread`, since the outcome comes only with the event.
+  - Unverified (a): after a failed turn the user quits the agent CLI but keeps the pane. Orca 1.4.311 drops that pane from `orca agent list`, so the panel clears the mark; whether Orca's card keeps `Failed` is unknown. Accepted, no code for it (2026-12-16).
+  - Unverified (b): a slept workspace's pane may stay in `orca agent list` through its sleep record, so the mark may stay while Orca's card shows none. Accepted, no code for it (2026-12-16).
 - Glyphs and colours copy Orca: working = spinning ring (`AgentWorkingSpinner`; since 1.4.300 a 25% track with a solid top arc in `--agent-working-text`: amber-700 `#b75000`, yellow-400 `#fac800` in dark, read from the bundle 2026-12-09), monitoring = `Activity` (same `--agent-working-text` as the spinner since 1.4.300), permission = `MessageCircleQuestion`; orange-600/500 is `--agent-question`; all these colours are hardcoded in `style.ts` because plugins do not get them.
 - A workspace's board status (`workspaceStatus`: `todo`, `in-progress`, `in-review`, `completed`) exists only in the CLI, not in the plugin API. The user chose to show agent status only (2026-11-18).

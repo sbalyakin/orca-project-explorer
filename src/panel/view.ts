@@ -183,7 +183,8 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   el.setAttribute('aria-level', String(row.depth + 1))
   setRowMarks(el, row, state)
   if (row.expandable) el.setAttribute('aria-expanded', String(row.expanded))
-  if (row.attention === 'unread') el.classList.add('unread')
+  // A failed turn hides the unread dot, not the bold name Orca keeps for an unread result.
+  if (row.attention === 'unread' || (row.attention === 'failed' && row.node.kind === 'workspace' && row.node.unread)) el.classList.add('unread')
   const layout = rowLayout(row.depth, state.flat)
   el.style.paddingLeft = `${layout.pad}px`
   el.style.setProperty('--row-pad', `${layout.pad}px`)
@@ -337,6 +338,11 @@ export function createStatusMark(attention: Attention): Element {
   if (attention === 'permission') {
     const mark = icon('permission')
     mark.classList.add('permission-mark')
+    return mark
+  }
+  if (attention === 'failed') {
+    const mark = icon('failed')
+    mark.classList.add('failed-mark')
     return mark
   }
   if (attention === 'monitoring') {

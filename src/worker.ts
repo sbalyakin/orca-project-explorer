@@ -10,7 +10,7 @@ import { buildTree, type ProjectRow, type WorkspaceRow } from './tree'
 import { createPairedCache, createPairedWorkspace, type PairedCache } from './paired'
 import { createCatalogs } from './catalog/catalogs'
 import { checkLaunchTime, launchAgent } from './launch'
-import { agentKey, fetchCliAgents, latestByPath, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
+import { agentKey, fetchCliAgents, fetchCliPaneKeys, latestByPath, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
 import { deleteWorkspace, runOrcaJson, setWorkspaceUnread } from './worktree'
 import { probeModels } from './catalog/probe'
@@ -95,6 +95,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     readFontFace(requireId(alias, 'alias'), Number.isInteger(index) && index >= 0 ? index : 0)
   )
   orca.panels.handle('agents.text', () => (isDemoMode() ? demoTexts() : loadTitles(orca)))
+  orca.panels.handle('agents.panes', () => (isDemoMode() ? null : fetchCliPaneKeys()))
   orca.panels.handle('agents.installed', () => fetchInstalledAgents())
   orca.panels.handle('theme.get', () => readSidebarLooks())
 

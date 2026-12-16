@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { latestByPath, parseCliAgents, titleOf } from './titles'
+import { latestByPath, parseCliAgents, parseCliPaneKeys, titleOf } from './titles'
 
 test('the newest agent with a title gives it', () => {
   assert.equal(titleOf([{ title: null }, { title: '  Fix tests ' }, { title: 'old' }]), 'Fix tests')
@@ -59,4 +59,11 @@ test('native chats are counted per workspace even without a title or reply', () 
     }
   })
   assert.deepEqual([...latestByPath(parseCliAgents(raw))], [['/a', { title: 'Term', chats: 2 }]])
+})
+
+test('pane keys come from every listed agent; unreadable output gives null, not an empty list', () => {
+  const cli = JSON.stringify({ result: { agents: [{ paneKey: 'p1' }, { paneKey: 'p2', title: 'x' }, { title: 'no pane' }] } })
+  assert.deepEqual(parseCliPaneKeys(cli), ['p1', 'p2'])
+  assert.equal(parseCliPaneKeys('not json'), null)
+  assert.equal(parseCliPaneKeys('{}'), null)
 })
