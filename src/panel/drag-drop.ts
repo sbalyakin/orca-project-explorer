@@ -3,7 +3,7 @@ import type { TreeNode } from '../types'
 import type { GroupMode, SortMode } from './display'
 import { FAVORITES_SECTION_KEY, canonicalKey, isFavoriteCopy } from './favorites'
 import { isUserGroupKey } from './groups'
-import { canonicalHiddenKey, isHiddenCopy } from './hidden'
+import { HIDDEN_SECTION_KEY, canonicalHiddenKey, isHiddenCopy } from './hidden'
 import { isTopContainer } from './hosts'
 import type { Row } from './rows'
 
@@ -114,7 +114,10 @@ export function classifyDraggable(node: TreeNode, depth: number, options: DragOp
     return null
   }
   if (isFavoriteCopy(node.key)) {
-    if (depth !== 0 || !options.favoritesEnabled) return null
+    if (!options.favoritesEnabled) return null
+    // A project inside a favorited group sits at depth 1; it moves within groups, not in the Favorites order.
+    if (depth === 1 && isProjectRow(node)) return { section: 'favorites', isProject: true, canReorder: false, canFavorite: true }
+    if (depth !== 0) return null
     if (node.kind === 'workspace') return { section: 'favorites', isProject: isProjectRow(node), canReorder: true, canFavorite: true }
     if (isGroupRow(node)) return { section: 'favorites', isProject: false, isGroup: true, canReorder: true, canFavorite: true }
     return null
@@ -126,6 +129,13 @@ export function classifyDraggable(node: TreeNode, depth: number, options: DragOp
   if (!isProjectRow(node)) return null
   if (!options.favoritesEnabled && !options.manualReorder && !options.hiddenEnabled && !options.groupsEnabled) return null
   return { section: 'projects', isProject: true, canReorder: options.manualReorder, canFavorite: options.favoritesEnabled }
+}
+
+/** The container a draggable row reorders in: a top-level Favorites row uses the section, a project in a favorited group keeps the group key. */
+export function dragContainer(meta: DraggableMeta, depth: number, parentKey: string | null | undefined): string {
+  if (meta.section === 'favorites' && depth === 0) return FAVORITES_SECTION_KEY
+  if (meta.section === 'hidden') return HIDDEN_SECTION_KEY
+  return parentKey ?? ''
 }
 
 /**
@@ -244,6 +254,7 @@ export function resolveDropAction(source: DragSource, target: DropTargetInfo): D
   // source.section === 'favorites'
   if (target.zone === 'favorites') {
     const row = target.row
+    if (row?.key === source.key) return { kind: 'none' }
     if (source.isProject && row) {
       if (row.isGroup && (row.intoGroup || (row.expanded && row.position === 'after'))) {
         const groupKey = canonicalKey(row.key)
@@ -258,7 +269,8 @@ export function resolveDropAction(source: DragSource, target: DropTargetInfo): D
           projectKey: canonicalKey(source.key),
           groupKey,
           position: row.position,
-          ...(source.canReorder ? { targetKey: canonicalKey(row.key) } : {})
+          // Favorites is ordered by hand, so the target counts even when Sort by is not Manual.
+          targetKey: canonicalKey(row.key)
         }
       }
     }
@@ -268,7 +280,8 @@ export function resolveDropAction(source: DragSource, target: DropTargetInfo): D
     return { kind: 'none' }
   }
 
-  if (canMoveSection) {
+  // A project in a favorited group is not itself in Favorites, so there is nothing to remove.
+  if (canMoveSection && !isUserGroupKey(source.container)) {
     return { kind: 'remove-favorite', key: canonicalKey(source.key) }
   }
   return { kind: 'none' }

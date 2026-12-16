@@ -2,10 +2,10 @@
 import { isOpenable, isProjectFolder, type AgentText, type Attention } from '../types'
 import { longAge, shortAge } from './age'
 import { detailFor, type DetailMode, type FolderMark, type GuideMode } from './display'
-import { classifyDraggable } from './drag-drop'
-import { FAVORITES_SECTION_KEY, canonicalKey } from './favorites'
+import { classifyDraggable, dragContainer } from './drag-drop'
+import { canonicalKey } from './favorites'
 import { groupPaint } from './group-color'
-import { HIDDEN_SECTION_KEY, hasRowActions, isHiddenCopy } from './hidden'
+import { hasRowActions, isHiddenCopy } from './hidden'
 import { hostSectionIcon } from './hosts'
 import { icon, projectIcon } from './icons'
 import { rowLayout } from './layout'
@@ -172,12 +172,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     el.dataset.dragGroup = dragMeta.isGroup ? 'true' : 'false'
     el.dataset.canReorder = dragMeta.canReorder ? 'true' : 'false'
     el.dataset.canFavorite = dragMeta.canFavorite ? 'true' : 'false'
-    el.dataset.container =
-      dragMeta.section === 'favorites'
-        ? FAVORITES_SECTION_KEY
-        : dragMeta.section === 'hidden'
-          ? HIDDEN_SECTION_KEY
-          : (row.parentKey ?? '')
+    el.dataset.container = dragContainer(dragMeta, row.depth, row.parentKey)
   }
   el.setAttribute('role', 'treeitem')
   el.setAttribute('aria-level', String(row.depth + 1))

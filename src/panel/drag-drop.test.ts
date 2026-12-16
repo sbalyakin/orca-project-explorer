@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { GroupNode, WorkspaceNode } from '../types'
 import type { SortMode } from './display'
-import { classifyDraggable, dropBand, dropLineDepth, isProjectRow, projectsDragOptions, resolveDropAction, showsCreateGroupHint, type DragSource } from './drag-drop'
+import { classifyDraggable, dragContainer, dropBand, dropLineDepth, isProjectRow, projectsDragOptions, resolveDropAction, showsCreateGroupHint, type DragSource } from './drag-drop'
 import { FAVORITES_SECTION_KEY } from './favorites'
 import { moveProjectToGroup } from './groups'
 
@@ -94,7 +94,7 @@ test('classifyDraggable distinguishes project and linked worktree rows in Favori
     canReorder: true,
     canFavorite: true
   })
-  assert.equal(classifyDraggable(workspace({ key: 'fav:p1' }), 1, opts), null)
+  assert.equal(classifyDraggable(workspace({ key: 'fav:p1-main', primary: true }), 1, opts), null)
   assert.equal(classifyDraggable(workspace({ key: 'fav:p1' }), 0, { manualReorder: false, favoritesEnabled: false }), null)
 })
 
@@ -741,4 +741,37 @@ test('dropping onto Favorites does nothing when favorites are off, even on a gro
     }),
     { kind: 'none' }
   )
+})
+
+test('a project inside a Favorites group can be dragged to reorder that group', () => {
+  const opts = { manualReorder: false, favoritesEnabled: true }
+  assert.deepEqual(classifyDraggable(workspace({ key: 'fav:p1' }), 1, opts), {
+    section: 'favorites',
+    isProject: true,
+    canReorder: false,
+    canFavorite: true
+  })
+  assert.equal(classifyDraggable(workspace({ key: 'fav:w1', linked: true }), 1, opts), null)
+  const child: DragSource = { key: 'fav:p1', container: 'fav:group:g1', section: 'favorites', isProject: true, canReorder: false, canFavorite: true }
+  const action = resolveDropAction(child, {
+    zone: 'favorites',
+    row: { key: 'fav:p3', container: 'fav:group:g1', canReorder: false, position: 'after', isProject: true }
+  })
+  assert.deepEqual(action, { kind: 'add-to-group', projectKey: 'p1', groupKey: 'group:g1', position: 'after', targetKey: 'p3' })
+  const groups = [{ id: 'g1', name: 'G', projects: ['p1', 'p2', 'p3'] }]
+  assert.deepEqual(moveProjectToGroup(groups, 'p1', 'g1', { position: 'after', targetKey: 'p3' })[0].projects, ['p2', 'p3', 'p1'])
+  // Hovering its own row (the line looks like "first in group") must not move it to the end.
+  assert.deepEqual(
+    resolveDropAction(child, { zone: 'favorites', row: { key: 'fav:p1', container: 'fav:group:g1', canReorder: false, position: 'before', isProject: true } }),
+    { kind: 'none' }
+  )
+  // It is not itself a favorite, so dropping it in Projects does nothing.
+  assert.deepEqual(resolveDropAction(child, { zone: 'outside-favorites' }), { kind: 'none' })
+})
+
+test('dragContainer keeps a project in a Favorites group in its group, top-level Favorites rows in the section', () => {
+  const meta = classifyDraggable(workspace({ key: 'fav:p1' }), 1, { manualReorder: false, favoritesEnabled: true })
+  assert.ok(meta)
+  assert.equal(dragContainer(meta, 1, 'fav:group:g1'), 'fav:group:g1')
+  assert.equal(dragContainer(meta, 0, null), FAVORITES_SECTION_KEY)
 })
