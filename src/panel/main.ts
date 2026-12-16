@@ -1933,6 +1933,14 @@ document.addEventListener('visibilitychange', () => {
     reloadOnLook()
   }
 })
+// A CSS animation starts when its element enters the DOM, so spinners on rows built at different times turn out of
+// phase. Pinning every spinner to the timeline origin makes them all turn together, also after a row is moved.
+document.addEventListener('animationstart', (event) => {
+  if (event.animationName !== 'spin') return
+  for (const animation of (event.target as Element).getAnimations()) {
+    if (animation instanceof CSSAnimation && animation.animationName === 'spin') animation.startTime = 0
+  }
+})
 document.documentElement.addEventListener('pointerenter', reloadOnLook)
 window.addEventListener('focus', reloadOnLook)
 orca.on('theme', () => {
