@@ -12,19 +12,17 @@ function uniqueById(models: AgentModel[]): AgentModel[] {
   return models.filter((model) => !seen.has(model.id) && seen.add(model.id))
 }
 
-/** Parses the JSON printed by `orca agent models --agent <id> --json`. Local probes tolerate invalid replies. */
-export function parseOrcaModels(text: string, strict = false): AgentModel[] {
+/** Parses the JSON printed by `orca agent models --agent <id> --json`. Returns `[]` on invalid or `ok: false` replies. */
+export function parseOrcaModels(text: string): AgentModel[] {
   let reply: unknown
   try {
     reply = JSON.parse(text)
   } catch {
-    reply = null
-  }
-  const result = isObject(reply) && reply.ok === true ? reply.result : null
-  if (!isObject(result) || !Array.isArray(result.models)) {
-    if (strict) throw new Error('Invalid model list from server.')
     return []
   }
+  if (!isObject(reply) || reply.ok !== true) return []
+  const result = reply.result
+  if (!isObject(result) || !Array.isArray(result.models)) return []
   const models: AgentModel[] = []
   for (const row of result.models) {
     if (!isObject(row) || typeof row.id !== 'string' || !row.id) continue

@@ -31,11 +31,11 @@ export function parseInstalledAgents(stdout: string): InstalledAgent[] | null {
 }
 
 /** Agents Orca can launch on this host; null when the CLI is missing or fails. */
-export function fetchInstalledAgents(target: string[] = []): Promise<InstalledAgent[] | null> {
+export function fetchInstalledAgents(): Promise<InstalledAgent[] | null> {
   const cli = findOrcaCli()
   if (!cli) return Promise.resolve(null)
   return new Promise((resolve) => {
-    execFile(cli, ['agent', 'installed', ...target, '--json'], { timeout: TIMEOUT_MS, env: childEnv() }, (error, stdout) => {
+    execFile(cli, ['agent', 'installed', '--json'], { timeout: TIMEOUT_MS, env: childEnv() }, (error, stdout) => {
       resolve(error ? null : parseInstalledAgents(stdout))
     })
   })
