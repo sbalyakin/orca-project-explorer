@@ -169,7 +169,6 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
 @media (prefers-reduced-motion: reduce) { .dot.working { animation: none; border-color: var(--spin); } }
 /* Air between status sections; the first one sits at the top as it did. */
 .row.section:not(:first-child) { margin-top: 10px; }
-.row.section > svg { flex: none; width: 16px; height: 16px; margin-inline-end: 2px; }
 .section-count { flex: none; color: var(--orca-muted-foreground); font-weight: 400; }
 .worktrees-mark { display: grid; place-items: center; flex: none; color: var(--orca-muted-foreground); }
 .worktrees-mark svg { width: 13px; height: 13px; }
@@ -326,9 +325,6 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
 .options-toggle-main { display: inline-flex; align-items: center; gap: 8px; }
 .options-toggle-icon { display: inline-flex; color: var(--orca-muted-foreground); }
 .options-toggle-icon svg { width: 14px; height: 14px; }
-.host-toggle .options-toggle-main { gap: 6px; }
-.host-toggle .options-toggle-icon { color: inherit; }
-.host-toggle .options-toggle-icon svg { width: 16px; height: 16px; }
 .switch {
   position: relative; display: inline-flex; align-items: center; flex: none; width: 24px; height: 14px; padding: 2px; border-radius: 999px;
   background: color-mix(in srgb, var(--orca-muted-foreground) 30%, transparent); transition: background-color .15s;

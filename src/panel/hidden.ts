@@ -2,7 +2,6 @@
 import { isOpenable, type Attention, type GroupNode, type TreeNode, type WorkspaceNode } from '../types'
 import { buildFavoritesSection, canonicalKey, excludeFavorites } from './favorites'
 import { groupKey, type UserGroup } from './groups'
-import { hostsIn, splitByHost, type HostView } from './hosts'
 import { pathTo, projectsOf, strongestBelow } from './rows'
 
 export const HIDDEN_SECTION_KEY = 'section:hidden'
@@ -208,16 +207,13 @@ export function splitSections(
   groupedNodes: readonly TreeNode[],
   favorites: readonly string[],
   hidden: readonly string[],
-  userGroups: readonly UserGroup[] = [],
-  hosts?: HostView
+  userGroups: readonly UserGroup[] = []
 ): { favSection: GroupNode | null; mainNodes: TreeNode[]; hiddenSection: GroupNode | null } {
   const hiddenSet = new Set(hidden)
   const hiddenSection = buildHiddenSection(rawNodes, hidden, userGroups)
   const visibleGrouped = hiddenSection ? excludeHidden(groupedNodes, hiddenSet, userGroups) : [...groupedNodes]
   const favSection = buildFavoritesSection(visibleGrouped, favorites, userGroups)
-  const ungrouped = favSection ? excludeFavorites(visibleGrouped, new Set(favorites), userGroups) : visibleGrouped
-  // Favorites and Hidden stay one list across hosts; only Projects is split.
-  const mainNodes = hosts ? splitByHost(ungrouped, hosts, hostsIn(rawNodes, hosts.names)) : ungrouped
+  const mainNodes = favSection ? excludeFavorites(visibleGrouped, new Set(favorites), userGroups) : visibleGrouped
   return { favSection, mainNodes, hiddenSection }
 }
 
@@ -255,10 +251,9 @@ export function resolveReveal(
   collapsed: ReadonlySet<string>,
   selectedKey: string | null,
   workspaceId: string,
-  userGroups: readonly UserGroup[] = [],
-  hosts?: HostView
+  userGroups: readonly UserGroup[] = []
 ): RevealResult {
-  const { favSection, mainNodes, hiddenSection } = splitSections(rawNodes, groupedNodes, favorites, hidden, userGroups, hosts)
+  const { favSection, mainNodes, hiddenSection } = splitSections(rawNodes, groupedNodes, favorites, hidden, userGroups)
   const isIt = (node: TreeNode): boolean => isOpenable(node) && node.workspaceId === workspaceId
   const favAbove = favSection ? pathTo([favSection], isIt) : null
   const mainAbove = favAbove ? null : pathTo(mainNodes, isIt)

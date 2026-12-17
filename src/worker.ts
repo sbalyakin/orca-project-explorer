@@ -6,41 +6,24 @@ import './protocol'
 import { readSidebarLooks } from './apptheme'
 import { createLooksCache, type LooksCache } from './appearance'
 import { fetchInstalledAgents } from './agents'
-import { buildTree, type ProjectRow, type WorkspaceRow } from './tree'
-import { createPairedCache, createPairedWorkspace, type PairedCache } from './paired'
+import { buildTree } from './tree'
 import { createCatalogs } from './catalog/catalogs'
-import { checkLaunchTime, launchAgent } from './launch'
+import { launchAgent } from './launch'
 import { agentKey, fetchCliAgents, fetchCliPaneKeys, latestByPath, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
-import { deleteWorkspace, runOrcaJson, setWorkspaceUnread } from './worktree'
-import { probeModels } from './catalog/probe'
+import { deleteWorkspace, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
 import { demoConfig, demoTexts, demoTree, isDemoMode } from './demo'
 import type { AgentText, ProjectTree } from './types'
 
-export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, readPaired: PairedCache): Promise<ProjectTree> {
+export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache): Promise<ProjectTree> {
   const [projects, workspaces] = await Promise.all([
     orca.host.call('project.list', {}),
     orca.host.call('workspace.list', { includeStatus: true })
   ])
   const known = looks()
-  const hostIds = new Set(projects.projects.filter((project) => !project.hidden).map((project) => project.hostId ?? 'local'))
-  const paired = readPaired([...hostIds])
-  const allProjects: ProjectRow[] = [...projects.projects]
-  const allWorkspaces: WorkspaceRow[] = [...workspaces.workspaces]
-  for (const [host, rows] of paired.servers) {
-    if (hostIds.has(host) || !rows.projects.length) continue
-    hostIds.add(host)
-    allProjects.push(...rows.projects)
-    allWorkspaces.push(...rows.workspaces)
-  }
-  const tree: ProjectTree = { nodes: buildTree(allProjects, allWorkspaces, homedir() || null, known ?? new Map()) }
-  if (!known) tree.looksPending = true
-  if (paired.incomplete) tree.remoteIncomplete = true
-  if (hostIds.size > 1 || (hostIds.size === 1 && !hostIds.has('local'))) {
-    tree.hosts = Object.fromEntries([...hostIds].map((id) => [id, paired.names[id] ?? id]))
-  }
-  return tree
+  const nodes = buildTree(projects.projects, workspaces.workspaces, homedir() || null, known ?? new Map())
+  return known ? { nodes } : { nodes, looksPending: true as const }
 }
 
 function invalidParams(message: string): Error {
@@ -79,16 +62,9 @@ export async function loadTitles(orca: OrcaWorkerApi, fetchAgents: () => Promise
 
 export default function activate(orca: OrcaWorkerApi): void {
   const looks = createLooksCache(undefined, () => orca.panels.post('tree.changed', {}))
-  const paired = createPairedCache(() => orca.panels.post('tree.changed', {}))
-  const remote = (id: string) => paired.target(requireId(id, 'workspaceId'))
-  orca.panels.handle('paired.agents', async ({ workspaceId }) => fetchInstalledAgents((await remote(workspaceId)).workspace))
-  orca.panels.handle('paired.create', async ({ workspaceId, name }, { signal }) => {
-    await createPairedWorkspace(paired, requireId(workspaceId, 'workspaceId'), requireId(name, 'name'), signal)
-    return { created: true as const }
-  })
   orca.panels.handle('tree.load', () => {
     const cfg = demoConfig()
-    return cfg ? demoTree(Date.now(), cfg) : loadTree(orca, looks, paired)
+    return cfg ? demoTree(Date.now(), cfg) : loadTree(orca, looks)
   })
 
   orca.panels.handle('font.face', ({ alias, index }) =>
@@ -123,23 +99,15 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('terminal.launch', async ({ workspaceId }) => {
     const id = requireId(workspaceId, 'workspaceId')
-    if (id.startsWith('paired:')) {
-      await runOrcaJson(['terminal', 'create', ...(await remote(id)).workspace, '--focus', '--json'], { fallback: 'Could not create terminal' })
-      return { terminalId: null }
-    }
     const { terminalId } = await orca.host.call('terminal.create', { workspaceId: id })
     // The create call opens the terminal in the background; this brings its pane to the front.
     await orca.host.call('terminal.focus', { terminalId }).catch(() => orca.host.call('workspace.open', { workspaceId: id }))
     return { terminalId }
   })
 
-  orca.panels.handle('agent.launch', async (launch, { signal }) => {
-    const started = Date.now()
+  orca.panels.handle('agent.launch', async (launch) => {
     const surface = launch.surface === 'terminal' || launch.surface === 'chat' ? { surface: launch.surface } : {}
-    const workspaceId = requireId(launch.workspaceId, 'workspaceId')
-    const target = workspaceId.startsWith('paired:') ? (await remote(workspaceId)).workspace : undefined
-    checkLaunchTime(Date.now() - started, signal)
-    await launchAgent({ ...launch, ...surface, workspaceId, agent: requireAgent(launch.agent) }, target)
+    await launchAgent({ ...launch, ...surface, workspaceId: requireId(launch.workspaceId, 'workspaceId'), agent: requireAgent(launch.agent) })
     return { launched: true as const }
   })
 
@@ -150,10 +118,5 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   const catalogs = createCatalogs(orca)
-  orca.panels.handle('models.get', async ({ agent, refresh, pairedWorkspaceId }) => {
-    const id = requireAgent(agent)
-    if (pairedWorkspaceId === undefined) return catalogs.get(id, refresh === true)
-    const models = await probeModels(id, (await remote(pairedWorkspaceId)).workspace)
-    return { agent: id, models, fetchedAt: models.length ? Date.now() : 0, supported: models.length > 0 }
-  })
+  orca.panels.handle('models.get', ({ agent, refresh }) => catalogs.get(requireAgent(agent), refresh === true))
 }

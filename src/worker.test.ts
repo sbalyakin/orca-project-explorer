@@ -125,39 +125,3 @@ test('two folder workspaces on one folder keep their own agents, told apart by t
     'r1::/Users/me/hacks::workspace:abc': { title: 'MMM chat', message: 'Hi', messageAt: 2 }
   })
 })
-
-test('a project on another host carries its host, and the tree names the hosts', async () => {
-  const remote = { id: 'p2', name: 'api', kind: 'git', hostId: 'ssh:s1', path: '/home/me/api' }
-  const remoteWs = { ...workspace, id: 'w2', project: 'api', projectId: 'p2', path: remote.path, hostId: 'ssh:s1' }
-  const api = {
-    host: {
-      call: async (method: string) =>
-        method === 'project.list' ? { projects: [project, remote] } : { workspaces: [workspace, remoteWs] }
-    }
-  }
-  const orca = api as unknown as OrcaWorkerApi
-  const tree = await main.loadTree(orca, () => new Map(), (ids = []) => ({
-    names: Object.fromEntries(ids.map((id) => [id, `name of ${id}`])), servers: new Map(), incomplete: false
-  }))
-  assert.deepEqual(tree.hosts, { local: 'name of local', 'ssh:s1': 'name of ssh:s1' })
-  const hosts = tree.nodes.flatMap(function walk(node): (string | undefined)[] {
-    return node.kind === 'workspace' ? [node.host] : node.children.flatMap(walk)
-  })
-  assert.deepEqual(hosts.sort(), ['ssh:s1', undefined])
-})
-
-test('hidden projects do not introduce hosts when discovering paired servers', async () => {
-  const api = {
-    host: {
-      call: async (method: string) =>
-        method === 'project.list'
-          ? { projects: [project, { ...project, id: 'p2', hostId: undefined }, { ...project, id: 'p3', hostId: 'ssh:s1', hidden: true }] }
-          : { workspaces: [workspace] }
-    }
-  }
-  const tree = await main.loadTree(api as unknown as OrcaWorkerApi, () => new Map(), (ids) => {
-    assert.deepEqual(ids, ['local'])
-    return { names: {}, servers: new Map(), incomplete: false }
-  })
-  assert.equal(tree.hosts, undefined)
-})

@@ -149,7 +149,7 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
 
 /** `onNewWorkspace` is absent for a linked worktree, whose menu has New tab only. */
 export type RowMenuOptions = {
-  onNewTab?: () => void
+  onNewTab: () => void
   onNewWorkspace?: () => void
   /** Present for an openable workspace: adds `Mark Read` (when unread) or `Mark Unread` below a separator. */
   markRead?: { unread: boolean; onToggle: () => void }
@@ -188,8 +188,7 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
     boolean?,
     boolean?
   ]
-  const top: Entry[] = []
-  if (options.onNewTab) top.push(['add', labels.tab, options.onNewTab])
+  const top: Entry[] = [['add', labels.tab, () => options.onNewTab()]]
   if (onNewWorkspace) top.push(['branch', labels.workspace, () => onNewWorkspace()])
   const bottom: Entry[] = []
   if (onNewGroup) bottom.push(['folderPlus', 'New group from project', () => onNewGroup()])
@@ -227,11 +226,11 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   const bottomItems = bottom.map(makeItem)
   const items = [...topItems, ...bottomItems]
   items[0].dataset.autofocus = ''
-  if (topItems.length && bottomItems.length) {
+  if (bottomItems.length > 0) {
     const separator = el('div', 'menu-separator')
     separator.setAttribute('role', 'separator')
     menu.append(...topItems, separator, ...bottomItems)
-  } else menu.append(...items)
+  } else menu.append(...topItems)
   menu.addEventListener('keydown', (event) => {
     const at = items.findIndex((item) => item === document.activeElement)
     const go = (target: HTMLElement | undefined): void => {
@@ -507,8 +506,8 @@ export type ProjectField = { onPress: (anchor: HTMLElement) => void }
 export type MainMenuOptions = {
   /** Absent for a workspace's own menu, whose target is fixed. */
   project?: ProjectField
-  agents: readonly AgentEntry[] | Promise<AgentEntry[] | null>
-  onOpen?: () => void
+  agents: readonly AgentEntry[]
+  onOpen: () => void
   onTerminal: () => void
   /** Pressing an agent row: launch it as it was last launched. */
   onLaunch: (agent: string) => void
@@ -557,15 +556,15 @@ export function buildMainMenu(options: MainMenuOptions): MainMenu {
   omnibox.appendChild(search)
 
   const iconRow = el('div', 'icon-row')
-  const iconButtons = [iconButton('squareTerminal', 'Terminal', options.onTerminal)]
-  if (options.onOpen) iconButtons.push(iconButton('open', 'Open workspace', options.onOpen))
+  const iconButtons = [iconButton('squareTerminal', 'Terminal', options.onTerminal), iconButton('open', 'Open workspace', options.onOpen)]
   iconRow.append(...iconButtons)
 
   const list = el('div', 'agent-list')
   const empty = el('div', 'menu-empty')
-  let emptyMessage = 'Loading agents…'
+  empty.textContent = 'No agents match your search.'
+  empty.hidden = true
   const segments: HTMLButtonElement[] = []
-  const buildRow = (agent: AgentEntry) => {
+  const rows = options.agents.map((agent) => {
     const row = el('div', 'launch-row')
     row.dataset.agent = agent.id
     const main = el('button', 'launch-main')
@@ -593,8 +592,8 @@ export function buildMainMenu(options: MainMenuOptions): MainMenu {
     })
     row.append(main, segment)
     return { agent, row, main, label: agent.label }
-  }
-  const rows: ReturnType<typeof buildRow>[] = []
+  })
+  list.append(...rows.map(({ row }) => row))
   for (const target of [omnibox, iconRow]) target.addEventListener('pointerenter', () => options.onHover())
 
   const separator = (className: string): HTMLElement => {
@@ -611,23 +610,11 @@ export function buildMainMenu(options: MainMenuOptions): MainMenu {
       (stop) => !(stop instanceof HTMLButtonElement && stop.disabled)
     )
 
-  const filter = () => {
+  search.addEventListener('input', () => {
     const needle = search.value.trim().toLowerCase()
     for (const { row, label } of rows) row.hidden = needle !== '' && !label.toLowerCase().includes(needle)
-    empty.textContent = rows.length ? 'No agents match your search.' : emptyMessage
     empty.hidden = visibleRows().length > 0
-  }
-  const populate = (agents: readonly AgentEntry[] | null) => {
-    emptyMessage = agents ? 'No agents installed.' : 'Could not load agents.'
-    rows.push(...(agents ?? []).map(buildRow))
-    list.append(...rows.map(({ row }) => row))
-    filter()
-  }
-  if (options.agents instanceof Promise) {
-    filter()
-    void options.agents.then(populate, () => populate(null))
-  } else populate(options.agents)
-  search.addEventListener('input', filter)
+  })
 
   menu.addEventListener('keydown', (event) => {
     const active = document.activeElement as HTMLElement | null

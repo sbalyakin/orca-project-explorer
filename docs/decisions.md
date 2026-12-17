@@ -14,6 +14,10 @@
 - Hook or settings hack to choose model and effort: unnecessary, `orca agent launch` takes them.
 - Remote favicons (Google): no network inside a plugin.
 - Fast toggle: no CLI flag.
+- Projects on other hosts (paired Orca servers, SSH), dropped 2026-12-17 at the user's request after two days in the tree (`2399791`, `dfc1183`): the plugin read servers through `orca repo list` / `orca worktree list --environment <id>` and split `Projects` into host sections with a `Hosts` filter. Dropped because nothing could open a server workspace from the panel:
+  - `workspace.open` knows only this runtime's ids; `orca worktree activate --help` says `Folder workspaces cannot be activated from the CLI yet; open them from the Orca sidebar.`
+  - `--focus` does not reach the desktop: `orca terminal create --environment <id> --worktree id:… --focus` answered `surface: visible`, but Orca on the Mac stayed on its workspace (checked 2026-12-17, Orca 1.4.311). An agent or terminal started from the menu ran out of sight.
+  - Orca's own sidebar already lists server workspaces with the host name. Revisit only if `workspace.list` starts returning server rows or the CLI gains a way to open them here; the code is in git history.
 - Calling Orca's `project.setHidden` for hiding projects (2026-12-04): rejected in favour of plugin-local `hidden:v1` storage (`src/panel/hidden.ts`) so the manifest needs no extra permission and Orca's own sidebar is untouched.
 - User-made project groups (2026-12-09):
   - Folder icon for groups: initially rejected in favour of Lucide `LayoutGrid`, reversed at the user's request on 2026-12-10 (groups use Lucide `Folder`).

@@ -35,7 +35,7 @@ PANEL_LUCIDE = [
     "ChevronRight", "Folder", "FolderOpen", "Book", "GitBranch", "Terminal", "ExternalLink", "ListFilter",
     "ChevronsDownUp", "ChevronsUpDown", "Ellipsis", "ArrowLeft", "Check", "MessageSquare",
     "Search", "SquareTerminal", "CornerDownLeft", "X",
-    "SlidersHorizontal", "Plus", "Pencil", "MessageCircleQuestion", "Activity", "House", "ChevronDown", "Clock", "Monitor", "Bell", "BellOff", "Trash2",
+    "SlidersHorizontal", "Plus", "Pencil", "MessageCircleQuestion", "Activity", "House", "ChevronDown", "Clock", "Bell", "BellOff", "Trash2",
     "ArrowUpDown", "ArrowUp", "ArrowDown", "ListX", "Star", "Eye", "EyeOff",
     "FolderPlus", "FolderInput", "FolderOutput", "FolderX", "CircleX",
 ]

@@ -63,7 +63,3 @@ Segments `None`, `Branch` (default), `Title`, `Message`. Text for a workspace ro
 ### `Activity time`
 
 `show` (default) / `hide` (`TimeMode`, 2026-11-19, user request): drawn as a switch row (`role="switch"`, like Orca's Filters) rather than segments. Toggles the age at the right of a workspace row (`now`, `5m`, `1d`; see `tree.md`). `hide` draws no `.age`, so the `…` slot is back in the row's flow. Not checked on the live panel.
-
-### `Hosts`
-
-`hiddenHosts` (2026-12-15, user request): one switch per host (`Monitor` local, `Server` remote) under `Group by` when projects span 2+ hosts (`hosts.md`). Stored as the ids turned off, so a new host shows. A turned-off host leaves `Projects` only; `Favorites` and `Hidden` keep its projects. With a host of this tree off and nothing left in `Projects`, it says `No projects on the shown hosts`; an id left by a host that is gone does not count (`someHostTurnedOff`). Not checked on the live panel.

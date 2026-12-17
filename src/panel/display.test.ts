@@ -130,9 +130,3 @@ test('parseTexts keeps messageAt and chats, including chat-only entries, and dro
     ]
   )
 })
-
-test('hidden hosts are read as unique ids, anything else gives none', () => {
-  assert.deepEqual(parseDisplay({}).hiddenHosts, [])
-  assert.deepEqual(parseDisplay({ hiddenHosts: 'local' }).hiddenHosts, [])
-  assert.deepEqual(parseDisplay({ hiddenHosts: ['ssh:a', '', 3, 'ssh:a', 'local'] }).hiddenHosts, ['ssh:a', 'local'])
-})

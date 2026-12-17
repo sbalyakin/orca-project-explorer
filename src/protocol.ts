@@ -14,7 +14,7 @@ declare module 'orca' {
     /** Deletes a linked worktree or non-root folder workspace via `orca worktree rm`; `force` adds `--force`. */
     'workspace.delete': { input: { workspaceId: string; force?: boolean }; output: { ok: true } }
     /** Opens a terminal in a workspace and brings it to the front. */
-    'terminal.launch': { input: { workspaceId: string }; output: { terminalId: string | null } }
+    'terminal.launch': { input: { workspaceId: string }; output: { terminalId: string } }
     /** Starts an agent in a workspace, with a model, effort and prompt, as a chat or a terminal. */
     'agent.launch': { input: AgentLaunch; output: { launched: true } }
     /**
@@ -22,10 +22,8 @@ declare module 'orca' {
      * first so the window starts on its project.
      */
     'worktree.new': { input: { workspaceId?: string }; output: { opened: true } }
-    'paired.create': { input: { workspaceId: string; name: string }; output: { created: true } }
-    'paired.agents': { input: { workspaceId: string }; output: InstalledAgent[] | null }
     /** An agent's models: the cached list at once, or a fresh one with `refresh`. */
-    'models.get': { input: { agent: string; refresh?: boolean; pairedWorkspaceId?: string }; output: ModelCatalog }
+    'models.get': { input: { agent: string; refresh?: boolean }; output: ModelCatalog }
     /** One face of a plugin's font named `Family (plugin.key)`, and how many there are; null when it cannot be found, `face: null` for a file that cannot be sent. */
     'font.face': { input: { alias: string; index: number }; output: { total: number; face: FontFace | null } | null }
     /** The title and last reply of each workspace's latest agent, by workspace id; a workspace with neither is left out. */
@@ -40,7 +38,7 @@ declare module 'orca' {
   interface PluginPanelEvents {
     /** A background refresh finished for one agent. */
     'models.updated': ModelCatalog
-    /** Project appearance or paired server data changed; read the new snapshot with `tree.load`. */
+    /** Project icons or colours changed; the next `tree.load` has them. */
     'tree.changed': Record<string, never>
   }
 }

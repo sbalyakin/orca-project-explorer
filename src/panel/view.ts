@@ -6,7 +6,6 @@ import { classifyDraggable, dragContainer } from './drag-drop'
 import { canonicalKey } from './favorites'
 import { groupPaint } from './group-color'
 import { hasRowActions, isHiddenCopy } from './hidden'
-import { hostSectionIcon } from './hosts'
 import { icon, projectIcon } from './icons'
 import { rowLayout } from './layout'
 import { latestActiveAt, matchRowKeys, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
@@ -221,22 +220,16 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   }
   if (node.kind === 'group' && node.section) {
     el.classList.add('section')
-    const hostMark = hostSectionIcon(node.key)
-    if (hostMark) el.appendChild(icon(hostMark))
-    el.appendChild(label)
-    const total = sectionCount(node)
-    if (total !== null) {
-      const count = document.createElement('span')
-      count.className = 'section-count'
-      count.textContent = String(total)
-      el.appendChild(count)
-    }
+    // A status section reads `title count chevron`; it has no folder mark and no status of its own.
+    const count = document.createElement('span')
+    count.className = 'section-count'
+    count.textContent = String(sectionCount(node))
     const chevron = document.createElement('span')
     chevron.className = 'worktrees-mark'
     chevron.appendChild(icon(row.expanded ? 'chevronDown' : 'chevron'))
     const rest = document.createElement('span')
     rest.className = 'spacer'
-    el.append(chevron, rest)
+    el.append(label, count, chevron, rest)
     return el
   }
   // The status (a workspace's own, or what a folded row sums up) sits in the indent left of the row's first mark,

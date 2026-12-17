@@ -4,7 +4,7 @@ What `workspace.list`, `project.list`, `orca project list` and agent events give
 
 ## Host data
 
-- `project.list` plus `workspace.list({ includeStatus: true })` cover the current runtime. Paired servers require separate CLI reads (`hosts.md`, checked 2026-12-16).
+- `project.list` plus `workspace.list({ includeStatus: true })` give the tree. They cover only this Mac's runtime: with a reachable paired server neither listed its projects, and `orca worktree list --json` named it in `result.hostScope.omittedHostIds` (checked 2026-12-16, Orca 1.4.311).
 - `project.list` drops the icon and colour. They come from `orca project list --json` (`repoIcon`, `badgeColor`), matched by `sourceRepoIds` (the host `projectId` is a repo uuid; the CLI row id is `repo:<uuid>` or `git:...`). Code: `src/appearance.ts` (checked 2026-11-17).
   - The command takes about 1 s (more with favicon fetches), so `createLooksCache` never waits: every `tree.load` answers from memory and refreshes behind.
   - A worker just started answers `looksPending: true` with no looks; the panel keeps the icons it shows (`keepLooks`) and does not cache that tree.

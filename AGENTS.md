@@ -12,7 +12,6 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/host-data.md` | Changing what `tree.load` returns, ids, project icons, agent status |
 | `docs/timing.md` | Changing how rows are rebuilt or reused, or the cost of `applyMonitoring`/`assignMarks`; before measuring render speed |
 | `docs/tree.md` | Changing rows, the tree's node kinds, status marks, indent or guides |
-| `docs/hosts.md` | Projects on other hosts (SSH, Orca servers): host sections, the host filter, host names |
 | `docs/display-options.md` | Changing the Display options window or one of its settings: group by, text after the name, folder marks, tree guides, density |
 | `docs/sorting.md` | Changing the `Sort by` button, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |
