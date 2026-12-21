@@ -55,3 +55,17 @@ Update `docs/` in the same session that teaches you something lasting. Do not po
 - **In place:** change the fact where it lives; do not append a contradicting line. A cancelled decision keeps one line saying what was dropped and why, so nobody proposes it again. Close an open question by deleting it or turning it into a fact.
 - **Conflicts:** newer data beats older; the live system beats any doc; a correction from the user applies at once.
 - Machine-wide notes (Orca version on this Mac, shared paths, session findings) live in `~/Space/Development/various/docs/orca.md`; code facts live here.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are local markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default roles, written as a `Status:` line in the issue file. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
