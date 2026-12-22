@@ -47,7 +47,10 @@ const PANEL_ICONS = {
   folderPlus: 'FolderPlus',
   folderInput: 'FolderInput',
   folderOutput: 'FolderOutput',
-  folderX: 'FolderX'
+  folderX: 'FolderX',
+  browser: 'Globe',
+  file: 'FileText',
+  appWindow: 'AppWindow'
 } as const
 
 export type IconName = keyof typeof PANEL_ICONS

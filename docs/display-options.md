@@ -63,3 +63,7 @@ Segments `None`, `Branch` (default), `Title`, `Message`. Text for a workspace ro
 ### `Activity time`
 
 `show` (default) / `hide` (`TimeMode`, 2026-11-19, user request): drawn as a switch row (`role="switch"`, like Orca's Filters) rather than segments. Toggles the age at the right of a workspace row (`now`, `5m`, `1d`; see `tree.md`). `hide` draws no `.age`, so the `…` slot is back in the row's flow. Not checked on the live panel.
+
+### `Tabs`
+
+`hide` (default) / `show` (`TabsMode`, 2026-12-22, user request): a switch row like `Activity time`. `show` lists each workspace's open tabs under its row (`tree.md`, `Tab rows`; data and polling in `tabs.md`). `hide` sends no `tabs.load` at all. The ages on tab rows follow `Activity time`. Not checked on the live panel.

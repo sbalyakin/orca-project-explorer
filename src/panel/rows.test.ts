@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
-import type { Attention, TreeNode, WorkspaceNode } from '../types'
-import { allCollapsed, canRename, containerKeys, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
+import { isOpenable, type Attention, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTab } from '../types'
+import type { TabsView } from './tab-rows'
+import { allCollapsed, canRename, containerKeys, isCurrentRow, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
 
 function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): WorkspaceNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label, linked: false, attention, children }
@@ -209,6 +210,137 @@ test('filter matches a favorited worktree by its projectLabel', () => {
   const favWorktree: WorkspaceNode = { ...(ws('w', 'fix-login') as WorkspaceNode), linked: true, projectLabel: 'alpha' }
   const rows = visibleRows([favWorktree], new Set(), 'alpha')
   assert.deepEqual(rows.map((row) => row.node.key), ['ws:w'])
+})
+
+const chatTab = (sessionId: string, rest: Partial<WorkspaceTab> = {}): WorkspaceTab => ({ kind: 'chat', id: `agent-session:${sessionId}`, worktree: 'r::/x', title: `Chat ${sessionId}`, sessionId, ...rest })
+const terminalTab = (id: string, rest: Partial<WorkspaceTab> = {}): WorkspaceTab => ({ kind: 'terminal', id, worktree: 'r::/x', title: `Terminal ${id}`, leafId: 'l', paneKey: `${id}:l`, terminal: `term_${id}`, ...rest })
+const tabsView = (byWorkspace: TabsView['byWorkspace'], rest: Partial<TabsView> = {}): TabsView => ({ byWorkspace, agents: [], panes: new Map(), ...rest })
+const labels = (rows: ReturnType<typeof visibleRows>): string[] => rows.map((row) => `${'  '.repeat(row.depth)}${row.node.label}`)
+
+test('tabs follow their own workspace row in the given order, one level deeper, also under a project with worktrees', () => {
+  const primary: WorkspaceNode = { ...ws('p', 'proj'), key: 'ws:p:primary', linked: true, primary: true }
+  const worktree: WorkspaceNode = { ...ws('w', 'feature'), linked: true }
+  const nodes = [ws('p', 'proj', 'none', [primary, worktree]), ws('q', 'plain'), ws('z', 'no tabs')]
+  const tabs = tabsView({ p: [terminalTab('t1'), chatTab('a')], w: [chatTab('b')], q: [chatTab('c')], gone: [chatTab('d')] })
+  const rows = visibleRows(nodes, new Set(), '', tabs)
+  assert.deepEqual(labels(rows), ['proj', '  proj', '    Terminal t1', '    Chat a', '  feature', '    Chat b', 'plain', '  Chat c', 'no tabs'])
+  assert.equal(new Set(keys(rows)).size, rows.length)
+  // Without tabs (the switch is off) the rows are the tree's own.
+  assert.deepEqual(labels(visibleRows(nodes, new Set(), '')), ['proj', '  proj', '  feature', 'plain', 'no tabs'])
+})
+
+test('a workspace folds its tabs, each copy of it on its own, and still opens on a click', () => {
+  const nodes = [ws('q', 'plain'), { ...ws('q', 'copy'), key: 'fav:ws:q' }, ws('z', 'no tabs')]
+  const tabs = tabsView({ q: [chatTab('c')] })
+  const open = visibleRows(nodes, new Set(), '', tabs)
+  assert.deepEqual(open.map((row) => [row.expandable, row.expanded]), [[true, true], [false, false], [true, true], [false, false], [false, false]])
+  // The same tab under both copies: two rows, two keys.
+  assert.equal(new Set(keys(open)).size, open.length)
+  const rows = visibleRows(nodes, new Set(['ws:q']), '', tabs)
+  assert.deepEqual(labels(rows), ['plain', 'copy', '  Chat c', 'no tabs'])
+  assert.deepEqual([rows[0].expandable, rows[0].expanded], [true, false])
+  // What a click on the row checks: a project that only folds is not openable.
+  const { node } = rows[0]
+  assert.equal(node.kind === 'workspace' && isOpenable(node), true)
+})
+
+test('Collapse all folds tabs with the folders, and Expand all opens them again', () => {
+  const nodes = [group('g', [ws('q', 'plain'), ws('z', 'no tabs')])]
+  const tabs = tabsView({ q: [chatTab('c')] })
+  assert.equal(allCollapsed(nodes, new Set(['g']), tabs), false)
+  const folded = toggleAllCollapsed(nodes, new Set(['fav:ws:q']), tabs)
+  assert.deepEqual([...folded].sort(), ['fav:ws:q', 'g', 'ws:q'])
+  assert.equal(allCollapsed(nodes, folded, tabs), true)
+  assert.deepEqual([...toggleAllCollapsed(nodes, folded, tabs)], ['fav:ws:q'])
+  // A list with no folders still has tabs to fold.
+  assert.deepEqual([...toggleAllCollapsed([ws('q', 'plain')], new Set(), tabs)], ['ws:q'])
+})
+
+/** The tab rows of one workspace `q`. */
+const tabRows = (list: WorkspaceTab[], rest?: Partial<TabsView>) =>
+  visibleRows([ws('q', 'plain')], new Set(), '', tabsView({ q: list }, rest)).slice(1).map((row) => {
+    assert.ok(row.node.kind === 'tab')
+    return { ...row.node, attention: row.attention }
+  })
+
+test('a chat row has its own state and time, a terminal those of its agent; both take the last reply from the agent list', () => {
+  const list = [
+    chatTab('busy', { state: 'working', activeAt: 5 }), chatTab('asks', { state: 'waiting', activeAt: 6 }), chatTab('done', { state: 'done', activeAt: 7 }), chatTab('new'),
+    terminalTab('t1'), terminalTab('t2'), terminalTab('shell')
+  ]
+  const agents: TabAgent[] = [
+    { paneKey: 'chat-pane', sessionId: 'done', state: 'working', updatedAt: 99, message: 'All green' },
+    { paneKey: 't1:l', state: 'working', updatedAt: 8, message: 'Building' },
+    { paneKey: 't2:l', state: 'waiting', updatedAt: 9 }
+  ]
+  assert.deepEqual(tabRows(list, { agents }).map(({ attention, activeAt, message }) => [attention, activeAt, message]), [
+    ['working', 5, undefined], ['permission', 6, undefined], ['none', 7, 'All green'], ['none', undefined, undefined],
+    ['working', 8, 'Building'], ['permission', 9, undefined], ['none', undefined, undefined]
+  ])
+})
+
+test('a tab is failed or monitoring as the agent events of its pane say, by the rules of a workspace row', () => {
+  const list = [chatTab('a', { state: 'done' }), chatTab('b', { state: 'working' }), terminalTab('t1'), terminalTab('t2'), terminalTab('t3')]
+  const agents: TabAgent[] = [
+    { paneKey: 'pane-a', sessionId: 'a', state: 'done' }, { paneKey: 'pane-b', sessionId: 'b', state: 'working' },
+    { paneKey: 't1:l', state: 'waiting' }, { paneKey: 't2:l', state: 'working' }, { paneKey: 't3:l', state: 'done' }
+  ]
+  const failed = { workspaceId: 'q', monitoring: false, failed: true as const }
+  const waits = { workspaceId: 'q', monitoring: true }
+  const panes = new Map([['pane-a', failed], ['pane-b', waits], ['t1:l', failed], ['t2:l', waits], ['t3:l', waits]])
+  assert.deepEqual(tabRows(list, { agents, panes }).map(({ attention }) => attention), ['failed', 'monitoring', 'permission', 'monitoring', 'none'])
+})
+
+test('a tab row offers only what its kind allows, and asks before a close that could stop work', () => {
+  const other = (kind: WorkspaceTab['kind'], rest?: Partial<WorkspaceTab>): WorkspaceTab => ({ kind, id: kind, worktree: 'r::/x', title: kind, ...rest })
+  const offers = (tab: WorkspaceTab) => {
+    const [{ canRename, close }] = tabRows([tab])
+    return [canRename, close]
+  }
+  assert.deepEqual(offers(chatTab('new')), [true, 'now'])
+  assert.deepEqual(offers(chatTab('idle', { state: 'done' })), [true, 'now'])
+  assert.deepEqual(offers(chatTab('busy', { state: 'working' })), [true, 'confirm'])
+  assert.deepEqual(offers(chatTab('asks', { state: 'waiting' })), [true, 'confirm'])
+  assert.deepEqual(offers(terminalTab('t')), [true, 'confirm'])
+  assert.deepEqual(offers(terminalTab('starting', { terminal: undefined })), [false, 'never'])
+  assert.deepEqual(offers(other('browser')), [false, 'now'])
+  assert.deepEqual(offers(other('file')), [false, 'never'])
+  assert.deepEqual(offers(other('other')), [false, 'never'])
+  // A pinned tab stays: no close, so a pinned browser tab has no menu.
+  assert.deepEqual(offers(chatTab('pinned', { pinned: true })), [true, 'never'])
+  assert.deepEqual(offers(other('browser', { pinned: true })), [false, 'never'])
+})
+
+test('only the active tab of the open workspace is marked', () => {
+  const [active, inactive] = tabRows([chatTab('a', { active: true }), chatTab('b')])
+  const closed = { selectedKey: null, currentWorkspaceId: 'other', menuKey: null }
+  const open = { ...closed, currentWorkspaceId: 'q' }
+  assert.equal(rowMarksChanged(active, closed, open), true)
+  assert.equal(rowMarksChanged(inactive, closed, open), false)
+  assert.equal(isCurrentRow(active, 'q'), true)
+  assert.equal(isCurrentRow(active, 'other'), false)
+  const [, row] = visibleRows([ws('q', 'plain')], new Set(), '', tabsView({ q: [chatTab('a', { active: true })] }))
+  assert.notEqual(rowRenderKey(row, { ...view, currentWorkspaceId: 'q' }, false), rowRenderKey(row, view, false))
+})
+
+test('the filter never matches a tab title, and shows the tabs of what it does match', () => {
+  const nodes = [ws('q', 'plain'), ws('z', 'other')]
+  const tabs = tabsView({ q: [chatTab('a', { title: 'Release' })], z: [chatTab('b', { title: 'plain talk' })] })
+  assert.deepEqual(labels(visibleRows(nodes, new Set(), 'release', tabs)), [])
+  assert.deepEqual(labels(visibleRows(nodes, new Set(['ws:q']), 'plain', tabs)), ['plain', '  Release'])
+})
+
+test('arrow keys walk tab rows, and left and right fold and unfold them', () => {
+  const nodes = [ws('q', 'plain'), ws('z', 'other')]
+  const tabs = tabsView({ q: [chatTab('a'), chatTab('b')] })
+  const rows = visibleRows(nodes, new Set(), '', tabs)
+  const [workspace, a, b, other] = keys(rows)
+  assert.equal(navigate(rows, workspace, 'down').selectedKey, a)
+  assert.equal(navigate(rows, workspace, 'right').selectedKey, a)
+  assert.equal(navigate(rows, b, 'down').selectedKey, other)
+  assert.deepEqual(navigate(rows, b, 'left'), { selectedKey: workspace })
+  assert.deepEqual(navigate(rows, workspace, 'left').toggle, { key: workspace, expanded: false })
+  assert.deepEqual(navigate(visibleRows(nodes, new Set([workspace]), '', tabs), workspace, 'right').toggle, { key: workspace, expanded: true })
 })
 
 test('latestActiveAt returns the freshest activeAt across a group, its projects and worktrees, or undefined', () => {

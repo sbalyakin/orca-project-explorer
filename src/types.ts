@@ -143,5 +143,40 @@ export type FontFace = { weight: string; mime: string; data: string }
 /** What a workspace's latest agent says of itself: its title, and its last reply. */
 export type AgentText = { title?: string; message?: string; messageAt?: number; chats?: number }
 
+/** What an agent in a tab does; `waiting` means it needs the person. */
+export type AgentState = 'working' | 'waiting' | 'done'
+
+/** One agent of `orca agent list`, for its tab's row: a terminal joins it by `paneKey`, a chat by `sessionId`. */
+export type TabAgent = { paneKey: string; sessionId?: string; state: AgentState; updatedAt?: number; message?: string }
+
+/** `other` is a tab type this plugin does not know. */
+export type TabKind = 'chat' | 'terminal' | 'browser' | 'file' | 'other'
+
+/** One tab of a workspace, as Orca's tab bar shows it (a split terminal is one tab). */
+export type WorkspaceTab = {
+  kind: TabKind
+  /** The tab id Orca's calls take; a terminal's parent tab id. */
+  id: string
+  /** Orca's own name for the tab's workspace; it differs from `WorkspaceNode.workspaceId`. */
+  worktree: string
+  title: string
+  /** The tab Orca shows when this workspace is open. */
+  active?: true
+  pinned?: true
+  /** A chat's agent and session. */
+  agent?: string
+  sessionId?: string
+  /** A chat's own state and last activity; a terminal's come from its `TabAgent`. */
+  state?: AgentState
+  activeAt?: number
+  /** A terminal's shown pane: its id, its agent key, and its CLI handle (absent until Orca has started it). */
+  leafId?: string
+  paneKey?: string
+  terminal?: string
+}
+
+/** Open tabs by workspace id; a workspace without tabs is left out. */
+export type WorkspaceTabs = Record<string, WorkspaceTab[]>
+
 /** An agent CLI Orca knows on this host, from `orca agent installed --json`. */
 export type InstalledAgent = { id: string; name: string }

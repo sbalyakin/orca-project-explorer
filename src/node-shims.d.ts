@@ -48,7 +48,14 @@ declare module 'node:child_process' {
     callback: (error: (Error & { code?: number | string }) | null, stdout: string, stderr: string) => void
   ): ChildProcess
 }
-declare const process: { env: Record<string, string | undefined> }
+declare module 'node:module' {
+  export function createRequire(path: string): (id: string) => unknown
+}
+declare const process: {
+  env: Record<string, string | undefined>
+  /** Electron's folder of the app's own files; absent in plain Node. */
+  resourcesPath?: string
+}
 declare function fetch(
   url: string,
   init?: { signal?: unknown }

@@ -2,14 +2,14 @@
 // agent in a workspace. Orca wraps this module in a page; there is no build step.
 import type {} from 'orca/frame'
 import '../protocol'
-import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TreeNode, type WorkspaceNode } from '../types'
+import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTabs } from '../types'
 import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, pruneTitles, recordTitle, settingsWritable, type DisplayOptions, type SettingsLoad, type WorkspaceTexts } from './display'
 import { agentLabel, defaultAgents, parseStoredAgents } from './agents'
 import { agentIcon, icon, projectIcon, type IconName } from './icons'
 import { readPluginFontCache, restorePluginFont, syncPluginFont } from './fontload'
 import { retry } from './retry'
 import { buildLauncher, type LauncherChoice } from './launcher'
-import { buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRowMenu, closePopover, openPopover, type Popover } from './menu'
+import { buildCloseConfirm, buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRowMenu, buildTabMenu, closePopover, openPopover, type Popover } from './menu'
 import { buildOptionsMenu, buildSortMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { groupTree } from './grouping'
@@ -43,8 +43,10 @@ import { allCollapsed, canRename, filterNodes, keepLooks, navigate, projectOf, p
 import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordPane, workspaceIds, type PaneStates } from './monitoring'
 import { lookFor, parseLooks } from './sidebar'
 import { CSS } from './style'
+import { NO_TABS, tabReader, type RowNode, type TabNode, type TabsView } from './tab-rows'
 import { shrinkImages } from './thumbs'
 import { installTooltips, setTip } from './tooltip'
+import { signatureOf, treeReader } from './tree-reader'
 import { createStatusMark, refreshAges, refreshRowMarks, renderMessage, renderRows } from './view'
 
 const COLLAPSED_KEY = 'collapsed'
@@ -63,6 +65,8 @@ const LOOK_RELOAD_MIN_MS = 5000
 
 type State = RowMarks & {
   tree: ProjectTree | null
+  /** The last tab list read; empty while the `Tabs` switch is off or the list cannot be read. */
+  tabs: WorkspaceTabs
   treeSignature: string
   error: string | null
   /** Saved settings: until they are read the panel shows no rows, so nothing can save defaults over them. */
@@ -79,6 +83,7 @@ type State = RowMarks & {
 
 let state: State = {
   tree: null,
+  tabs: {},
   treeSignature: '',
   error: null,
   settings: 'loading',
@@ -138,7 +143,7 @@ function toolButton(name: IconName, label: string, onPress: () => void): HTMLBut
 
 /** One button for both directions; its label and icon name what a press will do (see `syncFoldButton`). */
 const foldButton = toolButton('collapseAll', 'Collapse all', () => {
-  setCollapsed(toggleAllCollapsed(projectsNodes(), state.collapsed))
+  setCollapsed(toggleAllCollapsed(projectsNodes(), state.collapsed, tabsView()))
 })
 
 /** The tree as drawn: the worker's folders, one list, or status sections, per the Group by and Sort by options. */
@@ -159,8 +164,17 @@ function projectsNodes(): TreeNode[] {
   return splitSections(raw, grouped, activeFavorites, state.hidden, state.groups).mainNodes
 }
 
+/** Whether the tree lists tabs; the saved choice counts only once it was read. */
+function tabsShown(): boolean {
+  return settingsWritable(state.settings) && activeDisplay().tabs === 'show'
+}
+
+function tabsView(): TabsView {
+  return tabsShown() ? { byWorkspace: state.tabs, agents: tabAgents, panes } : NO_TABS
+}
+
 function syncFoldButton(nodes: readonly TreeNode[]): void {
-  const expand = allCollapsed(nodes, state.collapsed)
+  const expand = allCollapsed(nodes, state.collapsed, tabsView())
   const label = expand ? 'Expand all' : 'Collapse all'
   setTip(foldButton, label)
   foldButton.setAttribute('aria-label', label)
@@ -370,7 +384,8 @@ function render(scrollToSelected = false): void {
   const favoritesDraggable = !filtering && !state.tree?.demoFavorites
   const hiddenDraggable = !filtering
   const { favSection, mainNodes, hiddenSection } = splitSections(state.tree.nodes, grouped, activeFavorites, state.hidden, state.groups)
-  const favNodes = favSection ? (filtering ? filterNodes(favSection.children, needle) : favSection.children) : []
+  const tabs = tabsView()
+  const favNodes = favSection ?(filtering ? filterNodes(favSection.children, needle) : favSection.children) : []
   let favRows: Row[] = []
   if (favNodes.length > 0) {
     favSectionEl.hidden = false
@@ -379,7 +394,7 @@ function render(scrollToSelected = false): void {
     favChevron.replaceChildren(icon(favExpanded ? 'chevronDown' : 'chevron'))
     favListEl.hidden = !favExpanded
     if (favExpanded) {
-      favRows = visibleRows(favNodes, filtering ? new Set() : state.collapsed, '')
+      favRows = visibleRows(favNodes, filtering ? new Set() : state.collapsed, '', tabs)
       renderRows(
         favListEl,
         favRows,
@@ -418,7 +433,7 @@ function render(scrollToSelected = false): void {
     else hiddenStatusEl.replaceChildren()
     hiddenListEl.hidden = !hiddenExpanded
     if (hiddenExpanded) {
-      hiddenRows = visibleRows(hiddenNodes, filtering ? new Set() : state.collapsed, '')
+      hiddenRows = visibleRows(hiddenNodes, filtering ? new Set() : state.collapsed, '', tabs)
       renderRows(
         hiddenListEl,
         hiddenRows,
@@ -447,7 +462,7 @@ function render(scrollToSelected = false): void {
   }
 
   syncFoldButton(mainNodes)
-  const treeRows = visibleRows(mainNodes, state.collapsed, state.filter)
+  const treeRows = visibleRows(mainNodes, state.collapsed, state.filter, tabs)
   rows = [...favRows, ...treeRows, ...hiddenRows]
   if (treeRows.length === 0) {
     renderMessage(
@@ -523,6 +538,7 @@ function toggle(key: string, expanded: boolean): void {
 
 /** Selects Orca's focused workspace and opens the folders above it, as an editor reveals a file. */
 function reveal(workspaceId: string | null): void {
+  pendingReveal = null
   if (!state.tree || !workspaceId) return setState({ currentWorkspaceId: workspaceId })
   const result = resolveReveal(
     state.tree.nodes,
@@ -538,12 +554,16 @@ function reveal(workspaceId: string | null): void {
   pendingReveal = result.pendingReveal
   // Revealing can only remove collapsed ancestors. Keep the existing rows if none opened.
   const expanded = result.collapsed.size !== state.collapsed.size
-  setState({ currentWorkspaceId: workspaceId, selectedKey: result.selectedKey, ...(expanded ? { collapsed: result.collapsed } : {}) }, result.found)
+  // Opening a tab focuses its workspace too; the selection stays on the tab that was pressed.
+  const selected = rowFor(state.selectedKey)?.node
+  const selectedKey = selected?.kind === 'tab' && selected.workspaceId === workspaceId ? selected.key : result.selectedKey
+  setState({ currentWorkspaceId: workspaceId, selectedKey,...(expanded ? { collapsed: result.collapsed } : {}) }, result.found)
 }
 
 /** What the agent events say per pane; Orca's workspace list cannot tell "works" from "waits for background work". */
 const panes: PaneStates = new Map()
 let knownWorkspaceIds = new Set<string>()
+/** Counts full reloads; a timed read asks no `agents.panes`, so it must not void the answer to one. */
 let loadSeq = 0
 
 const TITLES_MIN_MS = 3000
@@ -552,9 +572,12 @@ let titlesAt = 0
 let titlesTimer: ReturnType<typeof setTimeout> | undefined
 // What `TEXTS_KEY` holds now. A busy agent's text rarely changes between reads, so the same bytes are not written again.
 let textsSignature = ''
+/** Every agent of the last `agents.text` answer: the state, time and last reply of the tab rows. */
+let tabAgents: readonly TabAgent[] = []
+let tabAgentsSignature = '[]'
 
 /**
- * Tooltips read the live titles map in every mode. Only title and message rows need a redraw.
+ * Tooltips read the live titles map in every mode. Only title and message rows, and tab rows, need a redraw.
  * The read starts a CLI, so a busy agent's stream of events gets at most one read per `TITLES_MIN_MS` (the last
  * request is not lost: it runs when the pause ends). `now` skips the pause, for a change of mode.
  */
@@ -568,16 +591,23 @@ function loadTitles(now = false): void {
   titlesAt = Date.now()
   const seq = ++titleSeq
   orca.plugin.request('agents.text').then(
-    (found) => {
+    ({ texts, agents }) => {
       // A newer read has started; this answer may be older than what is on screen.
       if (seq !== titleSeq) return
-      const signature = JSON.stringify(found)
-      if (signature === textsSignature) return
-      titles.clear()
-      for (const [id, text] of Object.entries(found)) titles.set(id, text)
-      if (needsAgentText(activeDisplay().detail)) render()
+      const agentsSignature = JSON.stringify(agents)
+      const agentsChanged = agentsSignature !== tabAgentsSignature
+      tabAgents = agents
+      tabAgentsSignature = agentsSignature
+      const signature = JSON.stringify(texts)
+      const textsChanged = signature !== textsSignature
+      if (textsChanged) {
+        titles.clear()
+        for (const [id, text] of Object.entries(texts)) titles.set(id, text)
+      }
+      if ((textsChanged && needsAgentText(activeDisplay().detail)) || (agentsChanged && tabsShown())) render()
+      if (!textsChanged) return
       textsSignature = signature
-      orca.storage.set(TEXTS_KEY, found).catch(() => {
+      orca.storage.set(TEXTS_KEY, texts).catch(() => {
         // Nothing (or the old value) is stored: write again at the next read.
         textsSignature = ''
         orca.storage.delete(TEXTS_KEY).catch(() => {})
@@ -620,6 +650,8 @@ function loadLivePanes(): void {
       if (lastLoaded.looksPending) keepLooks(tree.nodes, state.tree?.nodes ?? [])
       const signature = signatureOf(tree)
       if (signature !== state.treeSignature) setState({ tree, treeSignature: signature })
+      // The workspace may keep its mark for another pane while this pane's tab loses its own.
+      else if (tabsShown()) render()
     },
     () => {
       // Keep the failed marks.
@@ -627,11 +659,32 @@ function loadLivePanes(): void {
   )
 }
 
-async function reload(): Promise<void> {
-  const seq = ++loadSeq
-  try {
-    const { looksPending, ...loaded } = await orca.plugin.request('tree.load')
-    if (seq !== loadSeq) return
+/** No plugin event covers every opened, closed or renamed tab, so the list is read on a clock: about 4 of the 120 requests Orca allows per 10 s. */
+const TABS_POLL_MS = 3000
+const { request: loadTabs, poll: pollTabs } = tabReader({
+  canRead: () => tabsShown() && document.visibilityState === 'visible',
+  shown: tabsShown,
+  read: () => orca.plugin.request('tabs.load'),
+  current: () => state.tabs,
+  draw: (tabs) => setState({ tabs }),
+  tell: (error) => flash(`Could not read tabs: ${errorText(error)}`),
+  clear: clearFooter
+})
+
+/**
+ * Orca sends no event when an open workspace is marked read, so the marks are read on a clock too. This is what a
+ * reload does without its CLI-backed reads: 2 of the 120 requests Orca allows per 10 s, beside the 4 of the tabs.
+ */
+const STATUS_POLL_MS = 5000
+const { request: loadTree, poll: pollTree } = treeReader({
+  // Before the first tree there are no marks to keep fresh. The demo's times follow the clock, so each answer would look new.
+  canPoll: () => document.visibilityState === 'visible' && state.tree !== null && !state.tree.demoFavorites,
+  read: async (timed) => {
+    const answer = await (timed ? orca.plugin.request('tree.status') : orca.plugin.request('tree.load'))
+    await shrinkImages(answer.nodes)
+    return answer
+  },
+  prepare: ({ looksPending, ...loaded }, timed) => {
     const ids = workspaceIds(loaded.nodes)
     prunePanes(panes, knownWorkspaceIds, ids)
     knownWorkspaceIds = ids
@@ -649,27 +702,38 @@ async function reload(): Promise<void> {
       const prunedHidden = pruneHidden(state.hidden, loaded.nodes, validGroupKeys)
       if (prunedHidden) saveHidden(prunedHidden)
     }
-    loadTitles()
     const tree = { ...loaded, nodes: applyMonitoring(loaded.nodes, panes) }
-    await shrinkImages(tree.nodes)
-    // A newer load has started; this answer may be older than what is on screen.
-    if (seq !== loadSeq) return
     if (loadErrorOwner !== null) clearFooter(loadErrorOwner)
     // A worker just started has no icons yet; keep the ones on screen until `tree.changed`.
     if (looksPending) keepLooks(tree.nodes, state.tree?.nodes ?? [])
     lastLoaded = { tree: loaded, looksPending: looksPending === true }
-    loadLivePanes()
-    const signature = signatureOf(tree)
-    if (signature === state.treeSignature) return
+    // Both may start a CLI, which the timer must not.
+    if (!timed) {
+      loadTitles()
+      loadLivePanes()
+    }
+    return tree
+  },
+  current: () => state.treeSignature,
+  draw: (tree, signature, timed) => {
     setState({ tree, treeSignature: signature, error: null })
     // The cache is optional: a tree past the 256 KiB storage limit is not kept, nor is an older one.
-    if (!looksPending) orca.storage.set(TREE_KEY, tree).catch(() => orca.storage.delete(TREE_KEY).catch(() => {}))
-    if (pendingReveal) reveal(pendingReveal)
-    else if (state.currentWorkspaceId && !state.selectedKey) reveal(state.currentWorkspaceId)
-  } catch (error: unknown) {
+    if (!lastLoaded?.looksPending) orca.storage.set(TREE_KEY, tree).catch(() => orca.storage.delete(TREE_KEY).catch(() => {}))
+    // A timed read never moves the selection.
+    if (!timed && !pendingReveal && state.currentWorkspaceId && !state.selectedKey) reveal(state.currentWorkspaceId)
+  },
+  fail: (error) => {
     if (state.tree) loadErrorOwner = flash(error)
     else setState({ error: errorText(error) })
   }
+})
+
+async function reload(): Promise<void> {
+  void loadTabs()
+  loadSeq++
+  await loadTree()
+  // Also when the tree did not change: a timed read may have brought the new workspace first, and it reveals nothing.
+  if (pendingReveal) reveal(pendingReveal)
 }
 
 let reloadTimer: ReturnType<typeof setTimeout> | undefined
@@ -690,11 +754,20 @@ async function openWorkspace(workspaceId: string): Promise<void> {
   await run(() => orca.plugin.request('workspace.open', { workspaceId }))
 }
 
-/** Pressing a row: open its workspace, or open/close a folder. */
-function activate(row: Row): void {
-  setState({ selectedKey: row.node.key })
-  if (!isOpenable(row.node)) toggle(row.node.key, !row.expanded)
-  else void openWorkspace(row.node.workspaceId)
+/** Shows the tab's workspace, then the tab; when the tab cannot be shown, the workspace stays open and the reason goes under the tree. */
+async function openTab({ workspaceId, tab }: TabNode): Promise<void> {
+  pendingReveal = null
+  setState({ currentWorkspaceId: workspaceId })
+  await run(() => orca.plugin.request('tab.open', { workspaceId, tab }))
+  void loadTabs()
+}
+
+/** Pressing a row: open its workspace or tab, or open/close a folder. */
+function activate({ node, expanded }: Row): void {
+  setState({ selectedKey: node.key })
+  if (node.kind === 'tab') void openTab(node)
+  else if (!isOpenable(node)) toggle(node.key, !expanded)
+  else void openWorkspace(node.workspaceId)
 }
 
 type LastChoice = { model?: string; effort?: string }
@@ -718,10 +791,14 @@ const SUBMENU_GRACE_MS = 250
 /** Counts menus opened, so closing an older one (when a new one replaces it) does not unmark the new row. */
 let menuCount = 0
 
-/** The menu for a row, opened at a screen point: a project gets New tab / New workspace, a worktree New tab only, a user group its group menu. */
+/** The menu for a row, opened at a screen point: a project gets New tab / New workspace, a worktree New tab only, a user group its group menu, a tab Rename and Close. */
 function showMenu(row: Row, x: number, y: number): void {
   const { node } = row
   if (!hasRowActions(node)) return
+  if (node.kind === 'tab') {
+    showTabMenu(node, x, y)
+    return
+  }
   if (node.kind === 'group' && node.userGroup) {
     showGroupMenu(node, x, y)
     return
@@ -869,6 +946,62 @@ function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
         })
   })
   const popover = openRowMenu(node, x, y, menu, () => window.clearTimeout(submenuCloseTimer))
+}
+
+function showTabMenu(node: TabNode, x: number, y: number): void {
+  const menu = buildTabMenu({
+    ...(node.canRename
+      ? {
+          onRename: () => {
+            popover.close()
+            showRenameTab(node, x, y)
+          }
+        }
+      : {}),
+    ...(node.close !== 'never'
+      ? {
+          onClose: () => {
+            popover.close()
+            // The agent may have started a turn while the menu was open.
+            // shortcut: a turn begun since the last poll (3 s) is missed, read the tabs again first if that ever cuts one off
+            const now = rowFor(node.key)?.node
+            closeTabRow(now?.kind === 'tab' ? now : node, x, y)
+          }
+        }
+      : {})
+  })
+  const popover = openRowMenu(node, x, y, menu)
+}
+
+function showRenameTab(node: TabNode, x: number, y: number): void {
+  const form = buildEditForm({
+    name: node.label,
+    title: 'Rename tab',
+    onSave: (name) => {
+      popover.close()
+      if (name === node.label) return
+      void run(() => orca.plugin.request('tab.rename', { tab: node.tab, name }), 'Renaming…').then(loadTabs)
+    }
+  })
+  const popover = openRowMenu(node, x, y, form)
+}
+
+/** Closes a tab, first asking when that stops a process or a turn. */
+function closeTabRow(node: TabNode, x: number, y: number): void {
+  const close = (): void => void run(() => orca.plugin.request('tab.close', { tab: node.tab }), 'Closing…').then(loadTabs)
+  if (node.close === 'never') return
+  if (node.close === 'now') return close()
+  const dialog = buildCloseConfirm({
+    name: node.label,
+    note: node.tab.kind === 'terminal' ? 'Stops everything running in this terminal, in all its panes.' : 'Its agent is working or waiting for you; closing stops the turn.',
+    onCancel: () => popover.close(),
+    onConfirm: () => {
+      popover.close()
+      close()
+    }
+  })
+  // The cross on a row must not move the selection; the menu has already moved it.
+  const popover = openRowMenu(node, x, y, dialog, undefined, false)
 }
 
 /** Menu for a user-made project group row: Edit, Ungroup all projects, Favorites, Hide/Unhide. */
@@ -1176,6 +1309,12 @@ function showOptions(anchor: HTMLElement): void {
     onDensity: (density) => setDisplay({ density }),
     time: state.display.time,
     onTime: (time) => setDisplay({ time }),
+    tabs: state.display.tabs,
+    onTabs: (tabs) => {
+      setDisplay({ tabs })
+      if (tabs === 'show') void loadTabs()
+      else setState({ tabs: {} })
+    },
     onFolders: (folders) => setDisplay({ folders }),
     onDetail: (detail) => {
       setDisplay({ detail })
@@ -1189,19 +1328,19 @@ function showOptions(anchor: HTMLElement): void {
 function defaultProject(): WorkspaceNode | null {
   const nodes = state.tree?.nodes ?? []
   const selected = rowFor(state.selectedKey)?.node
-  return projectOf(nodes, state.currentWorkspaceId) ?? (selected?.kind === 'workspace' ? projectOf(nodes, selected.workspaceId) : null)
+  return projectOf(nodes, state.currentWorkspaceId) ?? (selected && selected.kind !== 'group' ? projectOf(nodes, selected.workspaceId) : null)
 }
 
 /**
  * Opens a menu for a row: marks the row as the menu's target and clears the mark on close, unless a newer menu has
  * taken over (so New tab, which closes one menu and opens the next, keeps the row marked). A menu with no row
- * (the `+` one) marks nothing. Returns the popover.
+ * (the `+` one) marks nothing. The row is also selected, unless `select` is false. Returns the popover.
  */
-function openRowMenu(node: TreeNode | null, x: number, y: number, content: HTMLElement, onClose: () => void = () => {}): Popover {
+function openRowMenu(node: RowNode | null, x: number, y: number, content: HTMLElement, onClose: () => void = () => {}, select = true): Popover {
   const menuSeq = ++menuCount
   // A menu opened while the left button is held (right click, ContextMenu key) must not turn into a drag.
   pressed = null
-  if (node) setState({ selectedKey: node.key, menuKey: node.key })
+  if (node) setState({ ...(select ? { selectedKey: node.key } : {}), menuKey: node.key })
   const popover = openPopover(
     {
       x,
@@ -1344,7 +1483,13 @@ scrollEl.addEventListener('click', (event) => {
     if (box) showMenu(row, box.left, box.bottom + 2)
     return
   }
-  if (target?.closest('.twistie') && row.expandable) {
+  const cross = target?.closest('.tab-close')
+  if (cross && row.node.kind === 'tab') {
+    const box = cross.getBoundingClientRect()
+    closeTabRow(row.node, box.left, box.bottom + 2)
+    return
+  }
+  if (target?.closest('.twistie, .tabs-fold') && row.expandable) {
     setState({ selectedKey: row.node.key })
     toggle(row.node.key, !row.expanded)
     return
@@ -1851,8 +1996,11 @@ orca.on('workspace.changed', ({ context }) => {
 orca.on('workspace.created', reloadSoon)
 orca.on('workspace.removed', reloadSoon)
 orca.on('agent.status.changed', (event) => {
+  const paneBefore = JSON.stringify(panes.get(event.paneKey))
   recordPane(panes, event)
-  if (recordTitle(titles, event) && activeDisplay().detail === 'title') render()
+  // A workspace row gets its mark from the reload below; a tab row reads its pane's directly.
+  const paneChanged = tabsShown() && JSON.stringify(panes.get(event.paneKey)) !== paneBefore
+  if ((recordTitle(titles, event) && activeDisplay().detail === 'title') || paneChanged) render()
   reloadSoon()
 })
 orca.plugin.on('tree.changed', reloadSoon)
@@ -1872,9 +2020,12 @@ function reloadOnLook(): void {
 // Ages are drawn at render time, so a panel left open needs a tick, as Orca's sidebar has.
 const AGE_TICK_MS = 30_000
 setInterval(() => refreshAges(scrollEl), AGE_TICK_MS)
+setInterval(pollTabs, TABS_POLL_MS)
+setInterval(pollTree, STATUS_POLL_MS)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     refreshAges(scrollEl)
+    void loadTabs()
     reloadOnLook()
   }
 })
@@ -1942,10 +2093,6 @@ async function loadAgents(): Promise<void> {
 function cachedTree(stored: unknown): Partial<State> {
   const nodes = (stored as Partial<ProjectTree> | null)?.nodes
   return Array.isArray(nodes) ? { tree: { nodes }, treeSignature: signatureOf({ nodes }) } : {}
-}
-
-function signatureOf(tree: ProjectTree): string {
-  return JSON.stringify(tree.nodes)
 }
 
 /** Reads the saved settings; Orca may refuse reads for a while after a burst of reloads, so each one is retried. */

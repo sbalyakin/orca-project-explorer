@@ -1,10 +1,12 @@
 // The panel <-> worker contract, declared once: both sides read it.
-import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks } from './types'
+import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, TabAgent, WorkspaceTab, WorkspaceTabs } from './types'
 
 declare module 'orca' {
   interface PluginRequests {
     /** Projects and workspaces as a folder tree. */
     'tree.load': { output: ProjectTree }
+    /** The same tree for the panel's timer: icons and colours come from memory, so it starts no CLI. */
+    'tree.status': { output: ProjectTree }
     /** Shows a workspace, as clicking it in Orca's own sidebar does. */
     'workspace.open': { input: { workspaceId: string }; output: { opened: true } }
     /** Renames a workspace in Orca's sidebar; the answer is the name Orca kept. */
@@ -26,8 +28,19 @@ declare module 'orca' {
     'models.get': { input: { agent: string; refresh?: boolean }; output: ModelCatalog }
     /** One face of a plugin's font named `Family (plugin.key)`, and how many there are; null when it cannot be found, `face: null` for a file that cannot be sent. */
     'font.face': { input: { alias: string; index: number }; output: { total: number; face: FontFace | null } | null }
-    /** The title and last reply of each workspace's latest agent, by workspace id; a workspace with neither is left out. */
-    'agents.text': { output: Record<string, AgentText> }
+    /**
+     * `texts`: the title and last reply of each workspace's latest agent, by workspace id; a workspace with neither is left out.
+     * `agents`: every agent of the same CLI answer, for the tab rows; empty without the CLI.
+     */
+    'agents.text': { output: { texts: Record<string, AgentText>; agents: TabAgent[] } }
+    /** The open tabs of every workspace, in Orca's order. Starts no CLI. */
+    'tabs.load': { output: WorkspaceTabs }
+    /** Shows a workspace, then one of its tabs. */
+    'tab.open': { input: { workspaceId: string; tab: WorkspaceTab }; output: { opened: true } }
+    /** Renames a chat or a terminal. */
+    'tab.rename': { input: { tab: WorkspaceTab; name: string }; output: { ok: true } }
+    /** Closes a chat, a terminal (all its panes) or a browser tab. */
+    'tab.close': { input: { tab: WorkspaceTab }; output: { ok: true } }
     /** The pane keys of the agents Orca lists now, or null when the CLI is missing or fails. */
     'agents.panes': { output: string[] | null }
     /** Agents Orca detects on this host (enabled in Settings → Agents), or null when the CLI is missing or fails. */

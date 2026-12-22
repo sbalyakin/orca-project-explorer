@@ -100,12 +100,12 @@ const lookSignature = (looks: Map<string, ProjectLook>): string => JSON.stringif
  * Looks change almost never, but loading them costs a CLI call (about a second, more with favicons).
  * Every call answers from memory at once, `null` until the first load is done, and refreshes in the
  * background; `onChange` fires when a refresh brings different looks. A failed refresh (empty result)
- * keeps the earlier looks.
+ * keeps the earlier looks. `refresh: false` only answers from memory.
  */
 export function createLooksCache(
   load: LooksLoader = fetchLooks,
   onChange: () => void = () => {}
-): () => Map<string, ProjectLook> | null {
+): (refresh?: boolean) => Map<string, ProjectLook> | null {
   let looks: Map<string, ProjectLook> | null = null
   let signature = ''
   let running: Promise<void> | null = null
@@ -117,8 +117,8 @@ export function createLooksCache(
     signature = next
     if (changed) onChange()
   }
-  return () => {
-    running ??= load()
+  return (refresh = true) => {
+    if (refresh) running ??= load()
       .catch(() => new Map<string, ProjectLook>())
       .then(settle)
       .finally(() => {

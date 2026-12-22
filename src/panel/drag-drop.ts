@@ -5,6 +5,7 @@ import { FAVORITES_SECTION_KEY, canonicalKey, isFavoriteCopy } from './favorites
 import { isUserGroupKey } from './groups'
 import { HIDDEN_SECTION_KEY, canonicalHiddenKey, isHiddenCopy } from './hidden'
 import type { Row } from './rows'
+import type { RowNode } from './tab-rows'
 
 export type DragSection = 'favorites' | 'projects' | 'hidden'
 export type DropZone = 'favorites' | 'outside-favorites' | 'hidden'
@@ -72,7 +73,7 @@ export type DropAction =
   | { kind: 'none' }
 
 /** True for a project's main row: a workspace that is neither a linked worktree nor a primary child. */
-export function isProjectRow(node: TreeNode): boolean {
+export function isProjectRow(node: RowNode): boolean {
   return node.kind === 'workspace' && !node.linked && !node.primary
 }
 

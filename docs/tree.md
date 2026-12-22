@@ -6,9 +6,23 @@ How rows are drawn and what must be checked when the tree or a row changes. The 
 
 - A new setting in the gear window: see `display-options.md`.
 - A new kind of tree node, or a node drawn differently (the status sections were the last): walk every reader of the tree: `filterNodes`, `allCollapsed`, `containerKeys`, `pathTo`, `visibleRows`, `rowDescription` in `rows.ts`, `shownNodes` in `main.ts`. A section's title must not match the filter; folded state is a key in `collapsed`. Any code that looks up or opens a workspace by id tests `isOpenable(node)` (`types.ts`).
+- `Row.node` may also be a tab (`TabNode`, `tab-rows.ts`), which is in the rows but not in the tree. "Not a workspace" does not mean "a folder" there.
 - Row arithmetic (indent, guides, status mark) lives in `src/panel/layout.ts` with a node test. Change a number there, never in `view.ts`.
 - Do not hard-code a row height: it is `--row-height` (see `display-options.md`, `Density`).
 - Checking by eye: `orca plugin shot local.project-explorer --width 520` draws the live panel with the user's saved settings, and you must not change them for a test. So `Both`, `Arrows`, `Icons`, guides and density cannot be seen that way; cover the arithmetic with `layout.test.ts` and say in the report that the look was not checked.
+
+## Tab rows
+
+2026-12-22, user request; shown by the `Tabs` switch, off by default. Data and refresh: `tabs.md`. Not checked on the live panel.
+
+- Tabs are not `children` of a workspace node: a workspace with children is a project that only folds (`isProjectFolder`), so it would stop opening on a click. They are a separate map by workspace id, and `visibleRows` puts them right after their workspace's row.
+- The chevron after the workspace name folds them (`.tabs-fold`), and only it: the row still opens the workspace. No arrow cell at the left (the user's earlier request below). The folded state is the workspace row's own key in `collapsed`, so each section's copy folds by itself.
+- A tab row has no favourite button and no drag. A drop on it does what a drop on a worktree row does.
+- The open workspace's active tab gets a fill without the card border of `current`, so it does not read as a second open workspace.
+- Menu: `Rename` and `Close` for a chat and a terminal, `Close` for a browser tab. None for a file (a close could drop unsaved edits) or an unknown kind. No `Close` on a pinned tab, and neither item on a terminal without a handle.
+- On hover a tab row shows a close cross where other rows show `…`; the menu opens by right click (or `Shift+F10`). The user chose the cross over `…` after seeing the live panel (2026-12-22). A tab without `Close` in its menu has no cross.
+- Closing, by the cross or the menu, asks first for every terminal, and for a chat that works or waits.
+- The filter does not look at tab titles (user decision): it stays a filter of projects and branches.
 
 ## Rows and states
 

@@ -110,11 +110,15 @@ html.dark .row.current {
   background: var(--panel-active, color-mix(in srgb, var(--orca-foreground) 10%, transparent));
   box-shadow: inset 0 0 0 1px var(--panel-active-border, color-mix(in srgb, var(--orca-foreground) 18%, var(--orca-border))), 0 1px 2px color-mix(in srgb, var(--orca-foreground) 3%, transparent);
 }
+/* The open workspace's active tab: a fill without the card border, so it does not read as a second open workspace. */
+.row.current-tab, html.dark .row.current-tab { background: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 /* Orca's project header label (SectionHeader.tsx): text-[13px] font-semibold leading-4, in the sidebar foreground. */
 .row.group { font-size: 13px; font-weight: 600; line-height: 16px; }
 /* Orca's workspace card title (WorktreeTitleInlineRename): text-[13px] leading-5, normal weight, semibold while unread. */
 .row.workspace .label { font-size: 13px; line-height: 20px; font-weight: 400; }
 .row.workspace.unread .label { font-weight: 600; }
+.row.tab .label { font-size: 12px; line-height: 20px; }
+.row.tab .glyph svg, .row.tab .glyph .agent-icon, .tip-tab .agent-icon { width: 14px; height: 14px; }
 .guide { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
 .guide.visible { background: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
 .guide.subtle { background: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
@@ -172,10 +176,13 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
 .section-count { flex: none; color: var(--orca-muted-foreground); font-weight: 400; }
 .worktrees-mark { display: grid; place-items: center; flex: none; color: var(--orca-muted-foreground); }
 .worktrees-mark svg { width: 13px; height: 13px; }
+/* The only part of a workspace row that folds its tabs, so it takes the row's height as its click area. */
+.tabs-fold { align-self: center; width: 18px; height: 20px; border-radius: 4px; }
+.tabs-fold:hover { color: var(--orca-foreground); background: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 .status { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; pointer-events: none; }
-.fav, .more { width: 20px; height: 20px; visibility: hidden; }
-.row:hover .fav, .row.menu-target .fav, .row:hover .more, .row.menu-target .more { visibility: visible; }
-.fav svg, .more svg { width: 14px; height: 14px; }
+.fav, .more, .tab-close { width: 20px; height: 20px; visibility: hidden; }
+.row:hover :is(.fav, .more, .tab-close), .row.menu-target :is(.fav, .more, .tab-close) { visibility: visible; }
+.fav svg, .more svg, .tab-close svg { width: 14px; height: 14px; }
 .fav.active svg { fill: currentColor; }
 /* Orca's tooltip (ui/tooltip.tsx): bg-foreground, text-background, rounded-md, text-xs, px-3 py-1.5, a 10px arrow. */
 .tooltip {
@@ -203,6 +210,8 @@ html.dark .tooltip.rich .tooltip-arrow { border-color: rgb(255 255 255 / .09); }
 .tip-card { display: flex; flex-direction: column; gap: 4px; }
 .tip-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .tip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; line-height: 18px; }
+.tip-tab .tip-head { align-items: flex-start; }
+.tip-tab .tip-name { white-space: normal; overflow-wrap: anywhere; }
 .tip-meta { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--orca-muted-foreground); font-size: 11px; line-height: 15px; }
 .tip-branch { display: inline-flex; align-items: center; gap: 3px; min-width: 0; flex: 0 1 auto; }
 .tip-branch svg { flex: none; width: 11px; height: 11px; }
