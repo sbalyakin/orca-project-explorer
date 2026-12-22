@@ -13,11 +13,18 @@ How rows are drawn and what must be checked when the tree or a row changes. The 
 
 ## Tab rows
 
-2026-12-22, user request; shown by the `Tabs` switch, off by default. Data and refresh: `tabs.md`. Not checked on the live panel.
+2026-12-22, user request; shown by the `Tabs` switch, off by default. Data and refresh: `tabs.md`.
 
 - Tabs are not `children` of a workspace node: a workspace with children is a project that only folds (`isProjectFolder`), so it would stop opening on a click. They are a separate map by workspace id, and `visibleRows` puts them right after their workspace's row.
 - The chevron after the workspace name folds them (`.tabs-fold`), and only it: the row still opens the workspace. No arrow cell at the left (the user's earlier request below). The folded state is the workspace row's own key in `collapsed`, so each section's copy folds by itself.
 - A tab row has no favourite button and no drag. A drop on it does what a drop on a worktree row does.
+- Look (2026-12-22, user request): a workspace's tabs are one shaded block under its name, with a smaller font and lower rows. Drawn as plain tree rows they were confused with worktrees.
+  - They are still separate rows, so keys, arrows, reuse and drops work as before; each row draws its slice of the backing (`.tab-panel`), and CSS sibling selectors round the block's ends. So the row itself must keep no background: hover and the active tab fill a pill inside the slice.
+  - The block starts level with its workspace's icon (user request 2026-12-22), so a tab is laid out at its workspace's depth, though `Row.depth` and `aria-level` stay one deeper.
+  - A tab's status mark replaces its age at the right (`.tab-status`, user request 2026-12-22), also when `Activity time` is off; an idle tab shows the age. Other rows keep the mark at the left.
+  - On hover the cross takes the place of the mark or age, in one cell (`.tab-end`), so nothing moves (user decision 2026-12-22). A cross to the left of the mark looked wrong; a column of its own would shorten every title; a mark over the 12 px icon would be unreadable. A tab without a cross keeps its mark or age on hover.
+  - The row height follows `Density` (`--row-height` minus 6 px).
+  - Checked 2026-12-22 with `orca plugin shot`, light theme, guides off: the block, its ends, the status marks, the active tab's pill. Not checked: dark theme, guides, hover, a drop on a tab.
 - The open workspace's active tab gets a fill without the card border of `current`, so it does not read as a second open workspace.
 - Menu: `Rename` and `Close` for a chat and a terminal, `Close` for a browser tab. None for a file (a close could drop unsaved edits) or an unknown kind. No `Close` on a pinned tab, and neither item on a terminal without a handle.
 - On hover a tab row shows a close cross where other rows show `…`; the menu opens by right click (or `Shift+F10`). The user chose the cross over `…` after seeing the live panel (2026-12-22). A tab without `Close` in its menu has no cross.

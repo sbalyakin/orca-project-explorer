@@ -110,16 +110,33 @@ html.dark .row.current {
   background: var(--panel-active, color-mix(in srgb, var(--orca-foreground) 10%, transparent));
   box-shadow: inset 0 0 0 1px var(--panel-active-border, color-mix(in srgb, var(--orca-foreground) 18%, var(--orca-border))), 0 1px 2px color-mix(in srgb, var(--orca-foreground) 3%, transparent);
 }
-/* The open workspace's active tab: a fill without the card border, so it does not read as a second open workspace. */
-.row.current-tab, html.dark .row.current-tab { background: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 /* Orca's project header label (SectionHeader.tsx): text-[13px] font-semibold leading-4, in the sidebar foreground. */
 .row.group { font-size: 13px; font-weight: 600; line-height: 16px; }
 /* Orca's workspace card title (WorktreeTitleInlineRename): text-[13px] leading-5, normal weight, semibold while unread. */
 .row.workspace .label { font-size: 13px; line-height: 20px; font-weight: 400; }
 .row.workspace.unread .label { font-weight: 600; }
-.row.tab .label { font-size: 12px; line-height: 20px; }
-.row.tab .glyph svg, .row.tab .glyph .agent-icon, .tip-tab .agent-icon { width: 14px; height: 14px; }
+.tip-tab .agent-icon { width: 14px; height: 14px; }
 .guide { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
+/* A workspace's tabs read as one block under its name, not as tree rows: each row draws its slice of a shared backing
+   (.tab-panel), and hover and the active tab fill a pill inside it. The backing sits above the row's own background. */
+.row.tab { height: calc(var(--row-height) - 6px); isolation: isolate; }
+.row.tab, html.dark .row.tab { background: none; }
+.row.tab .label { font-size: 11px; line-height: 16px; color: color-mix(in srgb, var(--orca-foreground) 75%, transparent); }
+.row.tab.current-tab .label { color: var(--orca-foreground); }
+.row.tab .glyph { margin-left: 5px; }
+.row.tab .glyph svg, .row.tab .glyph .agent-icon { width: 12px; height: 12px; }
+.row.tab .tab-close { height: 16px; }
+.tab-panel { position: absolute; z-index: -1; top: 0; bottom: 0; left: var(--row-pad); right: 4px; background: color-mix(in srgb, var(--orca-foreground) 5%, transparent); }
+.tab-panel::after { content: ''; position: absolute; inset: 1px 2px; border-radius: 5px; }
+.row.tab:hover .tab-panel::after, .row.tab.menu-target .tab-panel::after { background: color-mix(in srgb, var(--orca-foreground) 5%, transparent); }
+.row.tab.current-tab .tab-panel::after { background: color-mix(in srgb, var(--orca-foreground) 10%, transparent); }
+/* The block's ends: rounded, with air around it that the tree guides still cross. */
+.row:not(.tab) + .row.tab { margin-top: 2px; }
+.row:not(.tab) + .row.tab .tab-panel { top: -1px; border-top-left-radius: 7px; border-top-right-radius: 7px; }
+.row:not(.tab) + .row.tab .guide { top: -2px; }
+.row.tab:not(:has(+ .row.tab)) { margin-bottom: 6px; }
+.row.tab:not(:has(+ .row.tab)) .tab-panel { bottom: -1px; border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }
+.row.tab:not(:has(+ .row.tab)) .guide { bottom: -6px; }
 .guide.visible { background: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
 .guide.subtle { background: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 .twistie, .glyph { display: grid; place-items: center; flex: none; width: 16px; height: 16px; }
@@ -145,8 +162,15 @@ html.dark .project-badge.project-letters { background: var(--mark-bg-dark); colo
 /* Orca's card time (WorktreeCardSlot): text-3xs (10px, checked against the user's screenshot 2026-11-19), min-w-[22px], right-aligned; colour as the text after the name (.detail); it ends 16px inside the card. */
 .age { flex: none; min-width: 22px; margin: 0 12px 0 4px; text-align: right; font-size: 10px; line-height: 14px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--orca-muted-foreground) 65%, transparent); } /* same colour as .detail */
 /* With an age the hover actions sit to its left instead of covering it, hidden until hovered so text reaches the right. */
-.row:has(.age) .slot { display: none; }
-.row:has(.age):hover .slot, .row:has(.age).menu-target .slot { display: flex; }
+.row:has(> .age) .slot { display: none; }
+.row:has(> .age):hover .slot, .row:has(> .age).menu-target .slot { display: flex; }
+/* The right end of a tab row, in the column of .age: its status mark or age, and on hover the cross in the same place. */
+.tab-end { display: grid; place-items: center end; flex: none; min-width: 22px; margin: 0 12px 0 4px; }
+.tab-end > * { grid-area: 1 / 1; margin: 0; }
+.tab-end > .slot { margin-right: -3px; } /* the cross's own padding, so the glyph ends where the age does */
+.tab-status { display: grid; }
+.tab-status .permission-mark { transform: none; }
+.row:hover .tab-end:has(.tab-close) > :not(.slot), .row.menu-target .tab-end:has(.tab-close) > :not(.slot) { visibility: hidden; }
 .slot { display: flex; align-items: center; gap: 2px; flex: none; }
 /* Orca's --agent-question (orange-600, orange-500 in dark; not passed to plugins) on its MessageCircleQuestion glyph. */
 .permission-mark { width: 12px; height: 12px; transform: translateX(2px); color: oklch(64.6% 0.222 41.116); }

@@ -210,7 +210,8 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   if (row.expandable) el.setAttribute('aria-expanded', String(row.expanded))
   // A failed turn hides the unread dot, not the bold name Orca keeps for an unread result.
   if (row.attention === 'unread' || (row.attention === 'failed' && row.node.kind === 'workspace' && row.node.unread)) el.classList.add('unread')
-  const layout = rowLayout(row.depth, state.flat)
+  // The block of tabs starts level with its workspace's own icon.
+  const layout = rowLayout(node.kind === 'tab' ? row.depth - 1 : row.depth, state.flat)
   el.style.paddingLeft = `${layout.pad}px`
   el.style.setProperty('--row-pad', `${layout.pad}px`)
   if (state.guides !== 'none') {
@@ -221,6 +222,11 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
       guide.style.left = `${left}px`
       el.appendChild(guide)
     }
+  }
+  if (node.kind === 'tab') {
+    const panel = document.createElement('span')
+    panel.className = 'tab-panel'
+    el.appendChild(panel)
   }
   const description = rowDescription(row)
   // A reused row must not keep a previous tree alive via the view state.
@@ -265,8 +271,8 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     return el
   }
   // The status (a workspace's own, or what a folded row sums up) sits in the indent left of the row's first mark,
-  // out of the layout, so no row's text moves for it.
-  if (row.attention !== 'none') {
+  // out of the layout, so no row's text moves for it. A tab's takes the place of its age instead, below.
+  if (row.attention !== 'none' && node.kind !== 'tab') {
     const status = document.createElement('span')
     status.className = 'status'
     status.style.left = `${layout.status.left}px`
@@ -305,14 +311,25 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     el.appendChild(spacer)
   }
 
-  if (node.kind === 'tab' ? node.close !== 'never' : hasRowActions(node)) el.appendChild(actionSlot(node, isFav))
+  // A tab's cross, status mark and age share one cell at the right, so hover swaps them and moves nothing.
+  const end = node.kind === 'tab' ? document.createElement('span') : el
+  if (node.kind === 'tab' ? node.close !== 'never' : hasRowActions(node)) end.appendChild(actionSlot(node, isFav))
   const activeAt = node.kind === 'tab' ? node.activeAt : isUserGroup ? latestActiveAt(node) : isOpenable(node) ? node.activeAt : undefined
-  if (state.showTime && activeAt) {
+  if (node.kind === 'tab' && row.attention !== 'none') {
+    const status = document.createElement('span')
+    status.className = 'tab-status'
+    status.appendChild(createStatusMark(row.attention))
+    end.appendChild(status)
+  } else if (state.showTime && activeAt) {
     const age = document.createElement('span')
     age.className = 'age'
     age.dataset.at = String(activeAt)
     age.textContent = shortAge(activeAt, Date.now())
-    el.appendChild(age)
+    end.appendChild(age)
+  }
+  if (end !== el && end.hasChildNodes()) {
+    end.className = 'tab-end'
+    el.appendChild(end)
   }
   return el
 }
