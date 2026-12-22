@@ -116,11 +116,11 @@ test('parseDisplay reads the time setting and defaults to show', () => {
   assert.equal(parseDisplay(null).time, 'show')
 })
 
-test('parseDisplay reads the tabs setting; settings saved before it read as off', () => {
-  assert.equal(parseDisplay({ tabs: 'show' }).tabs, 'show')
-  assert.equal(parseDisplay({ tabs: 'x' }).tabs, 'hide')
-  assert.equal(parseDisplay({ detail: 'title', time: 'show' }).tabs, 'hide')
-  assert.equal(parseDisplay(null).tabs, 'hide')
+test('parseDisplay reads the tabs setting; settings saved before it read as on', () => {
+  assert.equal(parseDisplay({ tabs: 'hide' }).tabs, 'hide')
+  assert.equal(parseDisplay({ tabs: 'x' }).tabs, 'show')
+  assert.equal(parseDisplay({ detail: 'title', time: 'show' }).tabs, 'show')
+  assert.equal(parseDisplay(null).tabs, 'show')
 })
 
 test('parseTexts keeps messageAt and chats, including chat-only entries, and drops zero or invalid values', () => {

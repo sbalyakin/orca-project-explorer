@@ -116,32 +116,46 @@ export function filterNodes(nodes: readonly TreeNode[], needle: string): TreeNod
   return kept
 }
 
-/** The keys of every row that folds: a node with children, or a workspace with tabs. */
+const OPEN_TABS = 'tabs-open:'
+
+/** A row's entry in the `collapsed` set. Folders start open and are listed once folded; tabs start folded, so a workspace is listed once opened. */
+export function foldKey(node: RowNode): string {
+  return node.kind !== 'tab' && isOpenable(node) ? OPEN_TABS + node.key : node.key
+}
+
+function isFolded(key: string, collapsed: ReadonlySet<string>): boolean {
+  return collapsed.has(key) !== key.startsWith(OPEN_TABS)
+}
+
+/** Folds or opens the rows with these fold keys, keeping the rest of the set. */
+export function setFolded(collapsed: ReadonlySet<string>, keys: readonly string[], folded: boolean): Set<string> {
+  const next = new Set(collapsed)
+  for (const key of keys) {
+    if (folded !== key.startsWith(OPEN_TABS)) next.add(key)
+    else next.delete(key)
+  }
+  return next
+}
+
+/** The fold keys of every row that folds: a node with children, or a workspace with tabs. */
 export function containerKeys(nodes: readonly TreeNode[], tabs: TabsView = NO_TABS): string[] {
-  return nodes.flatMap((node) => [...(node.children.length > 0 || shownTabs(node, tabs).length > 0 ? [node.key] : []), ...containerKeys(node.children, tabs)])
+  return nodes.flatMap((node) => [...(node.children.length > 0 || shownTabs(node, tabs).length > 0 ? [foldKey(node)] : []), ...containerKeys(node.children, tabs)])
 }
 
 /** True when there is something to fold and every folder is folded: the toolbar then offers "expand". */
 export function allCollapsed(nodes: readonly TreeNode[], collapsed: ReadonlySet<string>, tabs: TabsView = NO_TABS): boolean {
   const keys = containerKeys(nodes, tabs)
-  return keys.length > 0 && keys.every((key) => collapsed.has(key))
+  return keys.length > 0 && keys.every((key) => isFolded(key, collapsed))
 }
 
 /** Expands or collapses only `nodes`, keeping collapsed keys from other sections (such as Favorites) intact. */
 export function toggleAllCollapsed(nodes: readonly TreeNode[], collapsed: ReadonlySet<string>, tabs: TabsView = NO_TABS): Set<string> {
-  const keys = containerKeys(nodes, tabs)
-  const next = new Set(collapsed)
-  if (allCollapsed(nodes, collapsed, tabs)) {
-    for (const key of keys) next.delete(key)
-  } else {
-    for (const key of keys) next.add(key)
-  }
-  return next
+  return setFolded(collapsed, containerKeys(nodes, tabs), !allCollapsed(nodes, collapsed, tabs))
 }
 
 /**
  * While a filter is set every folder opens, so no match hides behind a collapsed one. A workspace's tabs come right
- * after its own row; the filter never looks at their titles.
+ * after its own row; the filter never looks at their titles, so they stay as the user left them.
  */
 export function visibleRows(nodes: readonly TreeNode[], collapsed: ReadonlySet<string>, filter: string, tabs: TabsView = NO_TABS): Row[] {
   const needle = filter.trim().toLowerCase()
@@ -151,7 +165,7 @@ export function visibleRows(nodes: readonly TreeNode[], collapsed: ReadonlySet<s
     for (const node of level) {
       const ownTabs = shownTabs(node, tabs)
       const expandable = node.children.length > 0 || ownTabs.length > 0
-      const expanded = expandable && (needle !== '' || !collapsed.has(node.key))
+      const expanded = expandable && ((needle !== '' && !isOpenable(node)) || !isFolded(foldKey(node), collapsed))
       const own: Attention = node.kind === 'workspace' ? node.attention : 'none'
       const attention = expandable && !expanded ? strongestBelow(node) : own
       rows.push({ node, depth, parentKey, expandable, expanded, attention })
@@ -215,6 +229,7 @@ export function pathTo(nodes: readonly TreeNode[], predicate: (node: TreeNode) =
 }
 
 export type NavKey = 'up' | 'down' | 'left' | 'right' | 'home' | 'end'
+/** `toggle.key` is a fold key (`foldKey`). */
 export type NavResult = { selectedKey: string | null; toggle?: { key: string; expanded: boolean } }
 
 export function navigate(rows: readonly Row[], selectedKey: string | null, key: NavKey): NavResult {
@@ -233,11 +248,11 @@ export function navigate(rows: readonly Row[], selectedKey: string | null, key: 
       return select(rows.length - 1)
     case 'left':
       if (!row) return select(0)
-      if (row.expanded) return { selectedKey, toggle: { key: row.node.key, expanded: false } }
+      if (row.expanded) return { selectedKey, toggle: { key: foldKey(row.node), expanded: false } }
       return { selectedKey: row.parentKey ?? selectedKey }
     case 'right':
       if (!row) return select(0)
-      if (row.expandable && !row.expanded) return { selectedKey, toggle: { key: row.node.key, expanded: true } }
+      if (row.expandable && !row.expanded) return { selectedKey, toggle: { key: foldKey(row.node), expanded: true } }
       return row.expanded ? select(index + 1) : { selectedKey }
     default: {
       const unreachable: never = key

@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { isOpenable, type Attention, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTab } from '../types'
 import type { TabsView } from './tab-rows'
-import { allCollapsed, canRename, containerKeys, isCurrentRow, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, isUnreadRow, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
+import { allCollapsed, canRename, containerKeys, foldKey, isCurrentRow, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, isUnreadRow, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
 
 function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): WorkspaceNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label, linked: false, attention, children }
@@ -215,6 +215,8 @@ test('filter matches a favorited worktree by its projectLabel', () => {
 const chatTab = (sessionId: string, rest: Partial<WorkspaceTab> = {}): WorkspaceTab => ({ kind: 'chat', id: `agent-session:${sessionId}`, worktree: 'r::/x', title: `Chat ${sessionId}`, sessionId, ...rest })
 const terminalTab = (id: string, rest: Partial<WorkspaceTab> = {}): WorkspaceTab => ({ kind: 'terminal', id, worktree: 'r::/x', title: `Terminal ${id}`, leafId: 'l', paneKey: `${id}:l`, terminal: `term_${id}`, ...rest })
 const tabsView = (byWorkspace: TabsView['byWorkspace'], rest: Partial<TabsView> = {}): TabsView => ({ byWorkspace, agents: [], panes: new Map(), ...rest })
+/** The `collapsed` set once the user opened the tabs of these rows. */
+const opened = (...rowKeys: string[]): Set<string> => new Set(rowKeys.map((key) => `tabs-open:${key}`))
 const labels = (rows: ReturnType<typeof visibleRows>): string[] => rows.map((row) => `${'  '.repeat(row.depth)}${row.node.label}`)
 
 test('tabs follow their own workspace row in the given order, one level deeper, also under a project with worktrees', () => {
@@ -222,21 +224,23 @@ test('tabs follow their own workspace row in the given order, one level deeper, 
   const worktree: WorkspaceNode = { ...ws('w', 'feature'), linked: true }
   const nodes = [ws('p', 'proj', 'none', [primary, worktree]), ws('q', 'plain'), ws('z', 'no tabs')]
   const tabs = tabsView({ p: [terminalTab('t1'), chatTab('a')], w: [chatTab('b')], q: [chatTab('c')], gone: [chatTab('d')] })
-  const rows = visibleRows(nodes, new Set(), '', tabs)
+  const rows = visibleRows(nodes, opened('ws:p:primary', 'ws:w', 'ws:q'), '', tabs)
   assert.deepEqual(labels(rows), ['proj', '  proj', '    Terminal t1', '    Chat a', '  feature', '    Chat b', 'plain', '  Chat c', 'no tabs'])
   assert.equal(new Set(keys(rows)).size, rows.length)
   // Without tabs (the switch is off) the rows are the tree's own.
   assert.deepEqual(labels(visibleRows(nodes, new Set(), '')), ['proj', '  proj', '  feature', 'plain', 'no tabs'])
 })
 
-test('a workspace folds its tabs, each copy of it on its own, and still opens on a click', () => {
+test('a workspace starts with its tabs folded, folds each copy of it on its own, and still opens on a click', () => {
   const nodes = [ws('q', 'plain'), { ...ws('q', 'copy'), key: 'fav:ws:q' }, ws('z', 'no tabs')]
   const tabs = tabsView({ q: [chatTab('c')] })
-  const open = visibleRows(nodes, new Set(), '', tabs)
+  // A bare workspace key was saved when tabs started open; it means nothing now.
+  assert.deepEqual(labels(visibleRows(nodes, new Set(['ws:q']), '', tabs)), ['plain', 'copy', 'no tabs'])
+  const open = visibleRows(nodes, opened('ws:q', 'fav:ws:q'), '', tabs)
   assert.deepEqual(open.map((row) => [row.expandable, row.expanded]), [[true, true], [false, false], [true, true], [false, false], [false, false]])
   // The same tab under both copies: two rows, two keys.
   assert.equal(new Set(keys(open)).size, open.length)
-  const rows = visibleRows(nodes, new Set(['ws:q']), '', tabs)
+  const rows = visibleRows(nodes, opened('fav:ws:q'), '', tabs)
   assert.deepEqual(labels(rows), ['plain', 'copy', '  Chat c', 'no tabs'])
   assert.deepEqual([rows[0].expandable, rows[0].expanded], [true, false])
   // What a click on the row checks: a project that only folds is not openable.
@@ -247,18 +251,19 @@ test('a workspace folds its tabs, each copy of it on its own, and still opens on
 test('Collapse all folds tabs with the folders, and Expand all opens them again', () => {
   const nodes = [group('g', [ws('q', 'plain'), ws('z', 'no tabs')])]
   const tabs = tabsView({ q: [chatTab('c')] })
-  assert.equal(allCollapsed(nodes, new Set(['g']), tabs), false)
-  const folded = toggleAllCollapsed(nodes, new Set(['fav:ws:q']), tabs)
-  assert.deepEqual([...folded].sort(), ['fav:ws:q', 'g', 'ws:q'])
+  const copy = 'tabs-open:fav:ws:q'
+  assert.equal(allCollapsed(nodes, new Set(['g', 'tabs-open:ws:q']), tabs), false)
+  const folded = toggleAllCollapsed(nodes, new Set([copy, 'tabs-open:ws:q']), tabs)
+  assert.deepEqual([...folded].sort(), ['g', copy])
   assert.equal(allCollapsed(nodes, folded, tabs), true)
-  assert.deepEqual([...toggleAllCollapsed(nodes, folded, tabs)], ['fav:ws:q'])
+  assert.deepEqual([...toggleAllCollapsed(nodes, folded, tabs)].sort(), [copy, 'tabs-open:ws:q'])
   // A list with no folders still has tabs to fold.
-  assert.deepEqual([...toggleAllCollapsed([ws('q', 'plain')], new Set(), tabs)], ['ws:q'])
+  assert.deepEqual([...toggleAllCollapsed([ws('q', 'plain')], opened('ws:q'), tabs)], [])
 })
 
 /** The tab rows of one workspace `q`. */
 const tabRows = (list: WorkspaceTab[], rest?: Partial<TabsView>) =>
-  visibleRows([ws('q', 'plain')], new Set(), '', tabsView({ q: list }, rest)).slice(1).map((row) => {
+  visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: list }, rest)).slice(1).map((row) => {
     assert.ok(row.node.kind === 'tab')
     return { ...row.node, attention: row.attention }
   })
@@ -305,12 +310,12 @@ test('a tab is failed or monitoring as the agent events of its pane say, by the 
 
 test('a terminal says what runs in it, unless an agent there has a mark or an age of its own', () => {
   const list = [terminalTab('t1', { running: ['Python'] }), terminalTab('t2', { running: [] }), terminalTab('t3', { running: ['claude'] }), terminalTab('t4')]
-  const rows = visibleRows([ws('q', 'plain')], new Set(), '', tabsView({ q: list }, { agents: [{ paneKey: 't3:l', state: 'done' }] })).slice(1)
+  const rows = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: list }, { agents: [{ paneKey: 't3:l', state: 'done' }] })).slice(1)
   assert.deepEqual(rows.map(rowDescription), ['Terminal t1 · Running: Python', 'Terminal t2 · Running in background', 'Terminal t3', 'Terminal t4'])
 })
 
 test('a forked chat is named as one, since its title is that of its source', () => {
-  const rows = visibleRows([ws('q', 'plain')], new Set(), '', tabsView({ q: [chatTab('a'), chatTab('b', { forked: true })] })).slice(1)
+  const rows = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: [chatTab('a'), chatTab('b', { forked: true })] })).slice(1)
   assert.deepEqual(rows.map(rowDescription), ['Chat a', 'Chat b · Forked chat'])
 })
 
@@ -342,28 +347,29 @@ test('only the active tab of the open workspace is marked', () => {
   assert.equal(rowMarksChanged(inactive, closed, open), false)
   assert.equal(isCurrentRow(active, 'q'), true)
   assert.equal(isCurrentRow(active, 'other'), false)
-  const [, row] = visibleRows([ws('q', 'plain')], new Set(), '', tabsView({ q: [chatTab('a', { active: true })] }))
+  const [, row] = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: [chatTab('a', { active: true })] }))
   assert.notEqual(rowRenderKey(row, { ...view, currentWorkspaceId: 'q' }, false), rowRenderKey(row, view, false))
 })
 
-test('the filter never matches a tab title, and shows the tabs of what it does match', () => {
+test('the filter never matches a tab title, and leaves tabs folded or open as they were', () => {
   const nodes = [ws('q', 'plain'), ws('z', 'other')]
   const tabs = tabsView({ q: [chatTab('a', { title: 'Release' })], z: [chatTab('b', { title: 'plain talk' })] })
   assert.deepEqual(labels(visibleRows(nodes, new Set(), 'release', tabs)), [])
-  assert.deepEqual(labels(visibleRows(nodes, new Set(['ws:q']), 'plain', tabs)), ['plain', '  Release'])
+  assert.deepEqual(labels(visibleRows(nodes, new Set(), 'plain', tabs)), ['plain'])
+  assert.deepEqual(labels(visibleRows(nodes, opened('ws:q'), 'plain', tabs)), ['plain', '  Release'])
 })
 
 test('arrow keys walk tab rows, and left and right fold and unfold them', () => {
   const nodes = [ws('q', 'plain'), ws('z', 'other')]
   const tabs = tabsView({ q: [chatTab('a'), chatTab('b')] })
-  const rows = visibleRows(nodes, new Set(), '', tabs)
+  const rows = visibleRows(nodes, opened('ws:q'), '', tabs)
   const [workspace, a, b, other] = keys(rows)
   assert.equal(navigate(rows, workspace, 'down').selectedKey, a)
   assert.equal(navigate(rows, workspace, 'right').selectedKey, a)
   assert.equal(navigate(rows, b, 'down').selectedKey, other)
   assert.deepEqual(navigate(rows, b, 'left'), { selectedKey: workspace })
-  assert.deepEqual(navigate(rows, workspace, 'left').toggle, { key: workspace, expanded: false })
-  assert.deepEqual(navigate(visibleRows(nodes, new Set([workspace]), '', tabs), workspace, 'right').toggle, { key: workspace, expanded: true })
+  assert.deepEqual(navigate(rows, workspace, 'left').toggle, { key: foldKey(nodes[0]), expanded: false })
+  assert.deepEqual(navigate(visibleRows(nodes, new Set(), '', tabs), workspace, 'right').toggle, { key: foldKey(nodes[0]), expanded: true })
 })
 
 test('latestActiveAt returns the freshest activeAt across a group, its projects and worktrees, or undefined', () => {

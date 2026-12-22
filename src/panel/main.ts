@@ -39,7 +39,7 @@ import {
 } from './groups'
 import { HIDDEN_SECTION_KEY, hasRowActions, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, pruneHidden, resolveReveal, splitSections } from './hidden'
 import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, pruneManualOrder, reorderProjects, type ManualOrder } from './manual-order'
-import { allCollapsed, canRename, filterNodes, keepLooks, navigate, projectOf, projectsOf, rowMarksOnly, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
+import { allCollapsed, canRename, filterNodes, foldKey, keepLooks, navigate, projectOf, projectsOf, rowMarksOnly, setFolded, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
 import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordChats, recordPane, workspaceIds, type PaneStates } from './monitoring'
 import { lookFor, parseLooks } from './sidebar'
 import { CSS } from './style'
@@ -394,7 +394,7 @@ function render(scrollToSelected = false): void {
     favChevron.replaceChildren(icon(favExpanded ? 'chevronDown' : 'chevron'))
     favListEl.hidden = !favExpanded
     if (favExpanded) {
-      favRows = visibleRows(favNodes, filtering ? new Set() : state.collapsed, '', tabs)
+      favRows = visibleRows(favNodes, state.collapsed, needle, tabs)
       renderRows(
         favListEl,
         favRows,
@@ -433,7 +433,7 @@ function render(scrollToSelected = false): void {
     else hiddenStatusEl.replaceChildren()
     hiddenListEl.hidden = !hiddenExpanded
     if (hiddenExpanded) {
-      hiddenRows = visibleRows(hiddenNodes, filtering ? new Set() : state.collapsed, '', tabs)
+      hiddenRows = visibleRows(hiddenNodes, state.collapsed, needle, tabs)
       renderRows(
         hiddenListEl,
         hiddenRows,
@@ -529,11 +529,9 @@ function setCollapsed(collapsed: ReadonlySet<string>): void {
   orca.storage.set(COLLAPSED_KEY, [...collapsed]).catch(flash)
 }
 
+/** `key` is a row's `foldKey`, or a section's own key. */
 function toggle(key: string, expanded: boolean): void {
-  const next = new Set(state.collapsed)
-  if (expanded) next.delete(key)
-  else next.add(key)
-  setCollapsed(next)
+  setCollapsed(setFolded(state.collapsed, [key], !expanded))
 }
 
 /** Selects Orca's focused workspace and opens the folders above it, as an editor reveals a file. */
@@ -1511,7 +1509,7 @@ scrollEl.addEventListener('click', (event) => {
   }
   if (target?.closest('.twistie, .tabs-fold') && row.expandable) {
     setState({ selectedKey: row.node.key })
-    toggle(row.node.key, !row.expanded)
+    toggle(foldKey(row.node), !row.expanded)
     return
   }
   activate(row)

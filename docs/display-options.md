@@ -66,4 +66,4 @@ Segments `None`, `Branch` (default), `Title`, `Message`. Text for a workspace ro
 
 ### `Tabs`
 
-`hide` (default) / `show` (`TabsMode`, 2026-12-22, user request): a switch row like `Activity time`. `show` lists each workspace's open tabs under its row (`tree.md`, `Tab rows`; data and polling in `tabs.md`). `hide` sends no `tabs.load` at all. The ages on tab rows follow `Activity time`. Not checked on the live panel.
+`show` (default since 2026-12-22, user request; `hide` before) / `hide` (`TabsMode`): a switch row like `Activity time`. `show` lists each workspace's open tabs under its row (`tree.md`, `Tab rows`; data and polling in `tabs.md`). `hide` sends no `tabs.load` at all. The whole display object is saved at once, so anyone who changed any option while the default was `hide` keeps `hide`. The ages on tab rows follow `Activity time`. Not checked on the live panel.

@@ -61,7 +61,7 @@ export const TIME_LABELS: Record<TimeMode, { short: string; full: string }> = {
 export const TABS_MODES = ['hide', 'show'] as const
 export type TabsMode = (typeof TABS_MODES)[number]
 
-export const DEFAULT_TABS: TabsMode = 'hide'
+export const DEFAULT_TABS: TabsMode = 'show'
 
 export const GROUP_MODES =['none', 'folder', 'status'] as const
 export type GroupMode = (typeof GROUP_MODES)[number]

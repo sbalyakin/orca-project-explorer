@@ -13,10 +13,10 @@ How rows are drawn and what must be checked when the tree or a row changes. The 
 
 ## Tab rows
 
-2026-12-22, user request; shown by the `Tabs` switch, off by default. Data and refresh: `tabs.md`.
+2026-12-22, user request; shown by the `Tabs` switch, on by default. Data and refresh: `tabs.md`.
 
 - Tabs are not `children` of a workspace node: a workspace with children is a project that only folds (`isProjectFolder`), so it would stop opening on a click. They are a separate map by workspace id, and `visibleRows` puts them right after their workspace's row.
-- The chevron after the workspace name folds them (`.tabs-fold`), and only it: the row still opens the workspace. No arrow cell at the left (the user's earlier request below). The folded state is the workspace row's own key in `collapsed`, so each section's copy folds by itself.
+- The chevron after the workspace name folds them (`.tabs-fold`), and only it: the row still opens the workspace. No arrow cell at the left (the user's earlier request below). Tabs start folded (user request 2026-12-22), so `collapsed` lists the workspaces whose tabs are open, as `tabs-open:<row key>` (`foldKey`); each section's copy folds by itself. A bare workspace key there is left from when tabs started open, and is ignored.
 - A tab row has no favourite button and no drag. A drop on it does what a drop on a worktree row does.
 - Look (2026-12-22, user request): a workspace's tabs are one shaded block under its name, with a smaller font and lower rows. Drawn as plain tree rows they were confused with worktrees.
   - They are still separate rows, so keys, arrows, reuse and drops work as before; each row draws its slice of the backing (`.tab-panel`), and CSS sibling selectors round the block's ends. So the row itself must keep no background: hover and the active tab fill a pill inside the slice.
@@ -36,7 +36,7 @@ How rows are drawn and what must be checked when the tree or a row changes. The 
 - Closing, by the cross or the menu, asks first for a chat that works or waits, and for a terminal unless Orca proves nothing runs in any of its panes (user decision 2026-12-22; it asked for every terminal before).
   - The check (`tab.activity`) runs at the click, not in the poll, and the question names the program. A failed check asks too.
   - Closing a busy terminal is not forbidden on purpose: a hung program could then not be closed from the tree.
-- The filter does not look at tab titles (user decision): it stays a filter of projects and branches.
+- The filter does not look at tab titles (user decision): it stays a filter of projects and branches. So a filter opens folders but not tabs.
 
 ## Rows and states
 
