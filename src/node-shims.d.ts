@@ -53,7 +53,7 @@ declare module 'node:module' {
 }
 declare const process: {
   env: Record<string, string | undefined>
-  /** Electron's folder of the app's own files; absent in plain Node. */
+  /** Electron's folder of the app's own files; absent in plain Node and in Orca's Bun runtime. */
   resourcesPath?: string
 }
 declare function fetch(

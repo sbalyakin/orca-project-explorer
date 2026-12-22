@@ -5,7 +5,8 @@ Where the tab rows get their data and when it is read. The calls that open, rena
 ## The link to Orca
 
 - `session.tabs.*` is internal and undocumented: an Orca update can break it. Then the tree stays, without tabs, and one message says why.
-- The worker loads the client the CLI uses, `<process.resourcesPath>/app.asar.unpacked/out/cli/runtime/client.js` (`src/orca-link.ts`). `new RuntimeClient(undefined, timeoutMs, null, null)`: the two explicit `null`s keep it on the local runtime, `undefined` lets environment and pairing variables redirect it.
+- The worker loads the client the CLI uses, `<resources>/app.asar.unpacked/out/cli/runtime/client.js` (`src/orca-link.ts`). `new RuntimeClient(undefined, timeoutMs, null, null)`: the two explicit `null`s keep it on the local runtime, `undefined` lets environment and pairing variables redirect it.
+  - `<resources>` is `ORCA_APP_RESOURCES_PATH`, else `process.resourcesPath`. Orca can run the plugin host in `Resources/runtime/bun-aot/orca-runtime` (Bun) instead of Electron, and there only the variable is set (seen live 2026-12-22, 1.4.317 local build `beabd15f621`). Without it the panel said `Could not read tabs: The argument 'filename' must be a file URL object…`.
 - `call(method, params)` answers `{id, ok, result, _meta}`; a refused call rejects. About 5 ms, no process started.
 
 ## `session.tabs.listAll`

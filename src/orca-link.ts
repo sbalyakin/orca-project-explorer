@@ -24,7 +24,10 @@ const TIMEOUT_MS = 10_000
 
 /** The client the installed app ships for its own CLI: undocumented, so an Orca update can move or change it. */
 function installedClient(): RuntimeClientClass {
-  const path = join(process.resourcesPath ?? '', 'app.asar.unpacked/out/cli/runtime/client.js')
+  // Orca runs plugins in its Bun runtime, which has no `resourcesPath`, or in Electron, which does.
+  const resources = process.env.ORCA_APP_RESOURCES_PATH ?? process.resourcesPath
+  if (!resources) throw new Error('Orca did not say where its files are')
+  const path = join(resources, 'app.asar.unpacked/out/cli/runtime/client.js')
   return (createRequire(path)(path) as { RuntimeClient: RuntimeClientClass }).RuntimeClient
 }
 
