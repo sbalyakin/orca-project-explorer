@@ -125,6 +125,9 @@ html.dark .row.current {
 .row.tab.current-tab .label { color: var(--orca-foreground); }
 .row.tab .glyph { margin-left: 5px; }
 .row.tab .glyph svg, .row.tab .glyph .agent-icon { width: 12px; height: 12px; }
+.favicon { object-fit: contain; border-radius: 2px; }
+/* Tailwind's blue-500 in both themes, as Orca's globe. */
+.browser-globe { color: oklch(62.3% 0.214 259.815); }
 /* Orca's GitFork on a forked chat's tab. */
 .fork-mark { flex: none; width: 12px; height: 12px; color: var(--orca-muted-foreground); }
 .row.tab .tab-close { height: 16px; }

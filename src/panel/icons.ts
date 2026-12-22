@@ -100,6 +100,21 @@ export function terminalIcon(): Element {
   return staticSvg(TERMINAL_TILE)
 }
 
+/** A browser tab's site icon; Orca's blue globe without one, or when its image is broken. */
+export function browserIcon(favicon: string | undefined): Element {
+  const globe = icon('browser')
+  globe.classList.add('browser-globe')
+  if (!favicon) return globe
+  const image = document.createElement('img')
+  // `agent-icon` gives it the size of the other tab icons, in the row and in the tooltip.
+  image.className = 'agent-icon favicon'
+  image.alt = ''
+  image.draggable = false
+  image.addEventListener('error', () => image.replaceWith(globe), { once: true })
+  image.src = favicon
+  return image
+}
+
 /** The mark for an agent, drawn as Orca draws it: its own glyph, its bundled favicon, or a letter. */
 export function agentIcon(agent: string, label: string): Element {
   const svg = AGENT_SVGS[agent]

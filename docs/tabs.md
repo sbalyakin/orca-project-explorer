@@ -19,6 +19,11 @@ Where the tab rows get their data and when it is read. The calls that open, rena
 - A split terminal is one entry per pane (`parentTabId`, `leafId`); `parentLayout.activeLeafId` names the pane that stands for the row.
 - `activeTabId` of a terminal is `<parentTabId>::<leafId>`, but its pane key in events and `orca agent list` is `<parentTabId>:<leafId>`, one colon.
 - `terminal` (the CLI handle) is missing until Orca has started the terminal.
+- `faviconUrl` of a `browser` entry is the source of the row's favicon. The worker passes on only `data:image/…`; for anything else, or if an Orca update drops the field, the row shows the globe.
+  - Seen live (2026-12-22, Orca 1.4.317): a PNG data URI on a Google tab, the only browser tab open.
+  - Only read in Orca's code, not seen live: an `https:` favicon is first the address itself, until Orca has fetched it and put a small PNG data URI in its place; the next tab read picks that up. The value has at most 2048 characters, else it is `null`. A page without an icon gives `null` or Chromium's `data:,`.
+  - `localhost` and other loopback pages normally keep the globe: Orca withholds their favicon addresses in this call (only read in the code), though its own tab bar shows the icon.
+  - No loading spinner: with a read every 3 s it would show late or turn after the page has loaded. No backing plate, as in Orca, so a dark favicon can be hard to see on a dark theme.
 
 ## State, time and last reply
 
@@ -48,4 +53,4 @@ Where the tab rows get their data and when it is read. The calls that open, rena
 - A failed read is told once, until a read succeeds. `rate_limited` is Orca throttling the panel, not a broken list: the rows stay and nothing is said.
 - In demo mode `tabs.load` answers `{}`, so a screenshot cannot leak real titles.
 - These read rules are `tabReader` in `tab-rows.ts`, with node tests; `main.ts` only wires it to the panel.
-- Not checked on the live panel: the poll, the look of the rows, their menus.
+- Not checked on the live panel: the poll, the look of the rows and their favicons, their menus.

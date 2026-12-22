@@ -13,7 +13,7 @@ Facts about Orca's plugin system that the code does not show. The installed Orca
 - The menu is a `div` inside the HTML panel. `contextmenu` from the iframe reaches the panel code (2026-11-17, checked on the live panel). A menu cannot leave the panel frame.
 - A component panel (`ui: components`) does not fit: its `Tree` has no right-click.
 - A plugin cannot open a browser tab (no method).
-- No network from a plugin: requests outside the plugin's own files fail, so remote favicons cannot be used. Files ship with the plugin (limits: 2000 files, 50 MiB).
+- No network from a plugin: requests outside the plugin's own files fail, so the panel cannot load remote favicons over the network. Images Orca hands over ready, as data URIs, work (`tabs.md`, `faviconUrl`). Files ship with the plugin (limits: 2000 files, 50 MiB).
 - The model catalog Orca shows is internal (`agentSession.modelCatalog`). The plugin asks the agents' own CLIs instead (see `launching.md`).
 
 ## Panel and worker

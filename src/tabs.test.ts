@@ -118,6 +118,28 @@ test('a chat forked from another says so', async () => {
   assert.deepEqual((await appTabs([chat('a', { forked: true }), chat('b')])).map(({ forked }) => forked), [true, undefined])
 })
 
+const FAVICON = `data:image/png;base64,${'iVBORw0KGgo+/'.repeat(150)}==`
+
+test('a browser tab carries the favicon image Orca has ready, unchanged', async () => {
+  assert.deepEqual((await appTabs([browser('b1', { faviconUrl: FAVICON })])).map(({ id, favicon }) => [id, favicon]), [['b1', FAVICON]])
+})
+
+test('a favicon that is not an image the panel can draw is left out, and every tab stays listed', async () => {
+  const values = { address: 'https://example.com/favicon.ico', none: 'data:,', null: null, number: 7, object: { url: FAVICON } }
+  const tabs = [...Object.entries(values).map(([id, faviconUrl]) => browser(id, { faviconUrl })), browser('missing'), browser('ready', { faviconUrl: FAVICON })]
+  assert.deepEqual((await appTabs(tabs)).map((tab) => [tab.id, 'favicon' in tab]), [
+    ['address', false], ['none', false], ['null', false], ['number', false], ['object', false], ['missing', false], ['ready', true]
+  ])
+})
+
+test('only a browser tab carries a favicon', async () => {
+  const faviconUrl = FAVICON
+  const tabs = [chat('a', { faviconUrl }), pane('t1', 'l1', 'l1', { faviconUrl }), { type: 'file', id: 'f1', title: 'a.ts', faviconUrl }, { type: 'markdown', id: 'm1', title: 'b.md', faviconUrl }, browser('b1', { faviconUrl })]
+  assert.deepEqual((await appTabs(tabs)).map((tab) => [tab.id, 'favicon' in tab]), [
+    ['agent-session:a', false], ['t1', false], ['f1', false], ['m1', false], ['b1', true]
+  ])
+})
+
 test('the active tab comes from the snapshot, a split terminal by its parent; pinned tabs say so', async () => {
   const tabs = [chat('a', { isPinned: true, isActive: true }), pane('t1', 'l1', 'l1'), pane('t1', 'l2', 'l1')]
   const marks = async (activeTabId: string) => (await appTabs(tabs, { activeTabId })).map(({ id, active, pinned }) => [id, active, pinned])

@@ -12,7 +12,7 @@
 ## Rejected
 
 - Hook or settings hack to choose model and effort: unnecessary, `orca agent launch` takes them.
-- Remote favicons (Google): no network inside a plugin.
+- Loading remote favicons (Google) over the network from the panel: it has no network. Orca's ready images (data URIs) work, and browser tab rows use them (`tabs.md`, `faviconUrl`).
 - Fast toggle: no CLI flag.
 - Projects on other hosts (paired Orca servers, SSH), dropped 2026-12-17 at the user's request after two days in the tree (`2399791`, `dfc1183`): the plugin read servers through `orca repo list` / `orca worktree list --environment <id>` and split `Projects` into host sections with a `Hosts` filter. Dropped because nothing could open a server workspace from the panel:
   - `workspace.open` knows only this runtime's ids; `orca worktree activate --help` says `Folder workspaces cannot be activated from the CLI yet; open them from the Orca sidebar.`

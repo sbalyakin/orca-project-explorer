@@ -182,6 +182,8 @@ export type WorkspaceTab = {
   terminal?: string
   /** Set when Orca saw something running in a pane: the programs it could name, maybe none. */
   running?: string[]
+  /** A browser tab's site icon, as a `data:image/` URI. */
+  favicon?: string
 }
 
 /** What runs in a terminal tab's panes. `idle` only when Orca proved every pane empty; `running` only when it saw work in one, so a failed check is neither. */

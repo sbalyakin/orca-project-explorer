@@ -82,9 +82,14 @@ function isUnread(entry: Raw, snapshot: Raw, seen: Raw | null): boolean {
   return paneKey !== '' && typeof main.stateStartedAt === 'number' && main.stateStartedAt > Number(seen[paneKey] ?? 0)
 }
 
+/** Only an image Orca has ready: the panel cannot load a web address, and `data:,` stands for a page without an icon. */
+function faviconField({ faviconUrl }: Raw): Pick<WorkspaceTab, 'favicon'> {
+  return typeof faviconUrl === 'string' && faviconUrl.startsWith('data:image/') ? { favicon: faviconUrl } : {}
+}
+
 function plainTab(entry: Raw, id: string, worktree: string): WorkspaceTab {
   const kind = KINDS[text(entry.type)] ?? 'other'
-  return { kind, id, worktree, title: text(entry.title), ...(kind === 'chat' ? chatFields(entry) : {}) }
+  return { kind, id, worktree, title: text(entry.title), ...(kind === 'chat' ? chatFields(entry) : {}), ...(kind === 'browser' ? faviconField(entry) : {}) }
 }
 
 async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null): Promise<WorkspaceTab[]> {
