@@ -74,8 +74,9 @@ body {
   border-radius: 8px; cursor: pointer; white-space: nowrap;
 }
 /* Two states that must not look alike: hover (as Orca's sidebar rows) and the open workspace. */
-.row:hover, .row.menu-target { background: color-mix(in srgb, var(--panel-accent) 55%, transparent); }
-html.dark .row:hover, html.dark .row.menu-target { background: color-mix(in srgb, var(--orca-foreground) 3.5%, transparent); }
+/* --row-tint is the row's highlight, for .tabs-fold to repeat over an opaque panel colour. */
+.row:hover, .row.menu-target { --row-tint: color-mix(in srgb, var(--panel-accent) 55%, transparent); background: var(--row-tint); }
+html.dark .row:hover, html.dark .row.menu-target { --row-tint: color-mix(in srgb, var(--orca-foreground) 3.5%, transparent); background: var(--row-tint); }
 .row.dragging { opacity: 0.4; }
 .drag-chip {
   position: fixed; top: 0; left: 0; z-index: 1000; will-change: transform; display: inline-flex; align-items: center; gap: 6px;
@@ -103,11 +104,13 @@ body.row-dragging, body.row-dragging * { cursor: grabbing !important; }
    over the --worktree-sidebar-active wash. Without those tokens Orca derives them from the text colour, as below. Twice, since
    the dark hover rule above is more specific and would otherwise win over the wash. */
 .row.current {
-  background: var(--panel-active, color-mix(in srgb, var(--orca-foreground) 8%, transparent));
+  --row-tint: var(--panel-active, color-mix(in srgb, var(--orca-foreground) 8%, transparent));
+  background: var(--row-tint);
   box-shadow: inset 0 0 0 1px var(--panel-active-border, color-mix(in srgb, var(--orca-border) 40%, transparent)), 0 1px 2px color-mix(in srgb, var(--orca-foreground) 4%, transparent);
 }
 html.dark .row.current {
-  background: var(--panel-active, color-mix(in srgb, var(--orca-foreground) 10%, transparent));
+  --row-tint: var(--panel-active, color-mix(in srgb, var(--orca-foreground) 10%, transparent));
+  background: var(--row-tint);
   box-shadow: inset 0 0 0 1px var(--panel-active-border, color-mix(in srgb, var(--orca-foreground) 18%, var(--orca-border))), 0 1px 2px color-mix(in srgb, var(--orca-foreground) 3%, transparent);
 }
 /* Orca's project header label (SectionHeader.tsx): text-[13px] font-semibold leading-4, in the sidebar foreground. */
@@ -208,9 +211,28 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
 .section-count { flex: none; color: var(--orca-muted-foreground); font-weight: 400; }
 .worktrees-mark { display: grid; place-items: center; flex: none; color: var(--orca-muted-foreground); }
 .worktrees-mark svg { width: 13px; height: 13px; }
-/* The only part of a workspace row that folds its tabs, so it takes the row's height as its click area. */
-.tabs-fold { align-self: center; width: 18px; height: 20px; border-radius: 4px; }
-.tabs-fold:hover { color: var(--orca-foreground); background: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
+/* The only part of a workspace row that folds its tabs, so it takes the row's height as its click area. Shown on hover, out of
+   the layout: it lies over the text 6px after the name's end, or over the end of a name that leaves no room. */
+.row-text { position: relative; anchor-scope: --row-name; }
+.row-text > .label { anchor-name: --row-name; }
+/* Only opacity fades: visibility switches at once, so a button that is not shown takes no clicks. */
+.tabs-fold {
+  position: absolute; z-index: 1; left: min(anchor(--row-name right) + 6px, 100% - 18px); top: calc(50% - 10px);
+  width: 18px; height: 20px; border-radius: 4px; background: linear-gradient(var(--row-tint), var(--row-tint)) var(--panel-bg); visibility: hidden; opacity: 0; transition: opacity .12s;
+}
+.row:hover .tabs-fold, .row.menu-target .tabs-fold { visibility: visible; opacity: 1; }
+.row.rebuilt .tabs-fold { transition: none; }
+.tabs-fold:hover { color: var(--orca-foreground); 
+  background: linear-gradient(color-mix(in srgb, var(--orca-foreground) 8%, transparent) 0 0), linear-gradient(var(--row-tint), var(--row-tint)) var(--panel-bg); }
+/* On a hovered row cut text fades out instead of ending in an ellipsis, as on Orca's card. .detail fills the row, so its last
+   24px are the row's end; the name fades only where it reaches the end (100cqw), or the button lying there. */
+.row-text { container-type: inline-size; }
+.row:is(:hover, .menu-target) :is(.row-text > .label, .detail) { text-overflow: clip; }
+.row:is(:hover, .menu-target) .detail { mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+/* And it fades in from under the button, which ends 20px into the text (the text starts 4px after the name). */
+.row:is(:hover, .menu-target) .tabs-fold + .detail { mask-image: linear-gradient(to right, transparent 20px, #000 44px, #000 calc(100% - 24px), transparent); }
+.row:is(:hover, .menu-target) .row-text > .label { mask-image: linear-gradient(to right, #000 calc(100cqw - 24px), transparent 100cqw); }
+.row:is(:hover, .menu-target) .row-text > .label:has(~ .tabs-fold) { mask-image: linear-gradient(to right, #000 calc(100cqw - 34px), transparent calc(100cqw - 18px)); }
 .status { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; pointer-events: none; }
 .fav, .more, .tab-close { width: 20px; height: 20px; visibility: hidden; }
 .row:hover :is(.fav, .more, .tab-close), .row.menu-target :is(.fav, .more, .tab-close) { visibility: visible; }

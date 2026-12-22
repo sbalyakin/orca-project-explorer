@@ -423,6 +423,7 @@ export function renderRows(container: HTMLElement, rows: readonly Row[], state: 
   const isFavorite = (row: Row) => state.favorites.has(canonicalKey(row.node.key))
   const keys = rows.map((row) => rowRenderKey(row, state, isFavorite(row)))
   const { reuse, remove } = matchRowKeys(previous.map((el) => renderedKeys.get(el)), keys)
+  const hoveredKey = container.querySelector<HTMLElement>('.row:hover')?.dataset.key
   // Remove folded children first so the rows below them stay in place in the DOM.
   for (const index of remove) previous[index].remove()
   let cursor = container.firstElementChild
@@ -430,6 +431,11 @@ export function renderRows(container: HTMLElement, rows: readonly Row[], state: 
     const oldIndex = reuse[index]
     const el = oldIndex === -1 ? renderRow(row, state, isFavorite(row)) : previous[oldIndex]
     if (oldIndex === -1) renderedKeys.set(el, keys[index])
+    if (oldIndex === -1 && row.node.key === hoveredKey) {
+      // Rebuilt under the pointer: its fold button was already shown, so it must not fade in again.
+      el.classList.add('rebuilt')
+      el.addEventListener('pointerleave', () => el.classList.remove('rebuilt'), { once: true })
+    }
     if (oldIndex !== index) el.id = `${idPrefix}-${index}`
     if (el === cursor) cursor = cursor.nextElementSibling
     else container.insertBefore(el, cursor)
