@@ -43,7 +43,7 @@ import { allCollapsed, canRename, filterNodes, keepLooks, navigate, projectOf, p
 import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordChats, recordPane, workspaceIds, type PaneStates } from './monitoring'
 import { lookFor, parseLooks } from './sidebar'
 import { CSS } from './style'
-import { NO_TABS, tabReader, type RowNode, type TabNode, type TabsView } from './tab-rows'
+import { NO_TABS, tabReader, terminalCloseNote, type RowNode, type TabNode, type TabsView } from './tab-rows'
 import { shrinkImages } from './thumbs'
 import { installTooltips, setTip } from './tooltip'
 import { signatureOf, treeReader } from './tree-reader'
@@ -1002,9 +1002,18 @@ function closeTabRow(node: TabNode, x: number, y: number): void {
   const close = (): void => void run(() => orca.plugin.request('tab.close', { tab: node.tab }), 'Closing…').then(loadTabs)
   if (node.close === 'never') return
   if (node.close === 'now') return close()
+  if (node.close === 'confirm') return confirmClose(node, x, y, 'Its agent is working or waiting for you; closing stops the turn.', close)
+  // A failed check asks, as one that found something running does.
+  void orca.plugin.request('tab.activity', { tab: node.tab }).catch(() => ({ idle: false, running: false, programs: [] })).then(({ idle, programs }) => {
+    if (idle) close()
+    else confirmClose(node, x, y, terminalCloseNote(programs), close)
+  })
+}
+
+function confirmClose(node: TabNode, x: number, y: number, note: string, close: () => void): void {
   const dialog = buildCloseConfirm({
     name: node.label,
-    note: node.tab.kind === 'terminal' ? 'Stops everything running in this terminal, in all its panes.' : 'Its agent is working or waiting for you; closing stops the turn.',
+    note,
     onCancel: () => popover.close(),
     onConfirm: () => {
       popover.close()

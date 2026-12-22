@@ -10,7 +10,7 @@ import { buildTree } from './tree'
 import { createCatalogs } from './catalog/catalogs'
 import { launchAgent } from './launch'
 import { orcaLink, type OrcaLink } from './orca-link'
-import { closeTab, loadTabs, parseTabAgents, renameTab, showTab } from './tabs'
+import { closeTab, loadTabs, parseTabAgents, renameTab, showTab, tabActivity } from './tabs'
 import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
 import { deleteWorkspace, setWorkspaceUnread } from './worktree'
@@ -116,6 +116,8 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => De
     await renameTab(link, tab, requireName(name))
     return { ok: true as const }
   })
+
+  orca.panels.handle('tab.activity', ({ tab }) => tabActivity(link, tab))
 
   /** Closes under way. A row keeps its cross until the next tab read, so a double click asks twice; the second would fail on a tab already gone. */
   const closing = new Map<string, Promise<void>>()

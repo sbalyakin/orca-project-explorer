@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { WorkspaceTabs } from '../types'
-import { tabReader } from './tab-rows'
+import { tabReader, terminalCloseNote } from './tab-rows'
 
 const tabs = (title: string): WorkspaceTabs => ({ w1: [{ kind: 'terminal', id: 't1', worktree: 'r1::/w1', title }] })
 
@@ -108,4 +108,9 @@ test('a poll reads when nothing is running, and queues nothing behind a slow rea
   assert.equal(reads.length, 1)
   reader.poll()
   assert.equal(reads.length, 2)
+})
+
+test('the question before closing a terminal names what runs, when Orca can', () => {
+  assert.match(terminalCloseNote(['Python', 'sleep']), /^Running: Python, sleep\. /)
+  assert.match(terminalCloseNote([]), /^Stops everything running/)
 })

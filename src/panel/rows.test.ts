@@ -303,6 +303,12 @@ test('a tab is failed or monitoring as the agent events of its pane say, by the 
   assert.deepEqual(tabRows(list, { agents, panes }).map(({ attention }) => attention), ['failed', 'monitoring', 'permission', 'monitoring', 'none'])
 })
 
+test('a terminal says what runs in it, unless an agent there has a mark or an age of its own', () => {
+  const list = [terminalTab('t1', { running: ['Python'] }), terminalTab('t2', { running: [] }), terminalTab('t3', { running: ['claude'] }), terminalTab('t4')]
+  const rows = visibleRows([ws('q', 'plain')], new Set(), '', tabsView({ q: list }, { agents: [{ paneKey: 't3:l', state: 'done' }] })).slice(1)
+  assert.deepEqual(rows.map(rowDescription), ['Terminal t1 · Running: Python', 'Terminal t2 · Running in background', 'Terminal t3', 'Terminal t4'])
+})
+
 test('a tab row offers only what its kind allows, and asks before a close that could stop work', () => {
   const other = (kind: WorkspaceTab['kind'], rest?: Partial<WorkspaceTab>): WorkspaceTab => ({ kind, id: kind, worktree: 'r::/x', title: kind, ...rest })
   const offers = (tab: WorkspaceTab) => {
@@ -313,7 +319,7 @@ test('a tab row offers only what its kind allows, and asks before a close that c
   assert.deepEqual(offers(chatTab('idle', { state: 'done' })), [true, 'now'])
   assert.deepEqual(offers(chatTab('busy', { state: 'working' })), [true, 'confirm'])
   assert.deepEqual(offers(chatTab('asks', { state: 'waiting' })), [true, 'confirm'])
-  assert.deepEqual(offers(terminalTab('t')), [true, 'confirm'])
+  assert.deepEqual(offers(terminalTab('t')), [true, 'check'])
   assert.deepEqual(offers(terminalTab('starting', { terminal: undefined })), [false, 'never'])
   assert.deepEqual(offers(other('browser')), [false, 'now'])
   assert.deepEqual(offers(other('file')), [false, 'never'])

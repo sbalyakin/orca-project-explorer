@@ -2,7 +2,7 @@
 // Pure: no DOM, so the rules are testable in Node.
 import { ATTENTION_LEVELS, isOpenable, type Attention, type TreeNode, type WorkspaceNode } from '../types'
 import { detailFor } from './display'
-import { NO_TABS, shownTabs, type RowNode, type TabsView } from './tab-rows'
+import { NO_TABS, runningText, shownTabs, type RowNode, type TabsView } from './tab-rows'
 import type { ViewState } from './view'
 
 export type Row = {
@@ -198,6 +198,7 @@ export function rowDescription(row: Row): string {
   if (node.kind === 'workspace' && node.folder) parts.push(node.folder)
   const status = attentionWords(row.attention)
   if (status) parts.push(node.kind === 'group' ? `${status} inside` : status)
+  if (node.kind === 'tab' && node.running) parts.push(runningText(node.running))
   if (row.attention !== 'unread' && isUnreadRow(row)) parts.push('Unread')
   return parts.join(' · ')
 }

@@ -7,10 +7,10 @@ import { classifyDraggable, dragContainer } from './drag-drop'
 import { canonicalKey } from './favorites'
 import { groupPaint } from './group-color'
 import { hasRowActions, isHiddenCopy } from './hidden'
-import { agentIcon, icon, projectIcon, type IconName } from './icons'
+import { agentIcon, icon, projectIcon, terminalIcon, type IconName } from './icons'
 import { rowLayout } from './layout'
 import { isCurrentRow, latestActiveAt, matchRowKeys, isUnreadRow, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
-import type { RowNode, TabNode } from './tab-rows'
+import { runningText, type RowNode, type TabNode } from './tab-rows'
 import { setRichTip, setTip } from './tooltip'
 
 export type ViewState = RowMarks & {
@@ -43,12 +43,13 @@ function glyphName(node: TreeNode, expanded: boolean): 'folder' | 'folderOpen' |
   return node.linked ? 'branch' : 'repo'
 }
 
-const TAB_ICONS: Record<TabKind, IconName> = { chat: 'chat', terminal: 'squareTerminal', browser: 'browser', file: 'file', other: 'appWindow' }
+const TAB_ICONS: Record<Exclude<TabKind, 'terminal'>, IconName> = { chat: 'chat', browser: 'browser', file: 'file', other: 'appWindow' }
 
 /** The mark before a row's name. */
 function glyphFor(node: RowNode, expanded: boolean): Element {
   if (node.kind === 'tab') {
     const { kind, agent } = node.tab
+    if (kind === 'terminal') return terminalIcon()
     return kind === 'chat' && agent ? agentIcon(agent, agentLabel(agent)) : icon(TAB_ICONS[kind])
   }
   return node.kind === 'workspace' && (!node.linked || node.projectLabel !== undefined) ? projectIcon(node.icon, node.color) : icon(glyphName(node, expanded))
@@ -68,6 +69,12 @@ function buildTabTooltip(node: TabNode): HTMLElement {
   name.textContent = node.label
   head.append(glyph, name)
   card.appendChild(head)
+  if (node.running) {
+    const running = document.createElement('div')
+    running.className = 'tip-message'
+    running.textContent = runningText(node.running)
+    card.appendChild(running)
+  }
   if (node.message) appendReply(card, undefined, node.message, node.activeAt)
   return card
 }
@@ -314,10 +321,10 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   const end = node.kind === 'tab' ? document.createElement('span') : el
   if (node.kind === 'tab' ? node.close !== 'never' : hasRowActions(node)) end.appendChild(actionSlot(node, isFav))
   const activeAt = node.kind === 'tab' ? node.activeAt : isUserGroup ? latestActiveAt(node) : isOpenable(node) ? node.activeAt : undefined
-  if (node.kind === 'tab' && row.attention !== 'none') {
+  if (node.kind === 'tab' && (row.attention !== 'none' || node.running)) {
     const status = document.createElement('span')
     status.className = 'tab-status'
-    status.appendChild(createStatusMark(row.attention))
+    status.appendChild(row.attention !== 'none' ? createStatusMark(row.attention) : runningMark())
     end.appendChild(status)
   } else if (state.showTime && activeAt) {
     const age = document.createElement('span')
@@ -395,6 +402,13 @@ export function createStatusMark(attention: Attention): Element {
   const dot = document.createElement('span')
   dot.className = `dot ${attention}`
   return dot
+}
+
+/** Something runs in a terminal without an agent. */
+function runningMark(): Element {
+  const mark = icon('running')
+  mark.classList.add('running-mark')
+  return mark
 }
 
 export function renderRows(container: HTMLElement, rows: readonly Row[], state: ViewState, idPrefix = 'row'): void {

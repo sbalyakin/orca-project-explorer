@@ -2,7 +2,7 @@
 // docs/tabs.md and docs/host-api.md (`Tabs`) have the shapes and answers they were checked with.
 import type { OrcaLink } from './orca-link'
 import { agentKey, agentRows, normalizePath, oneLine, workspaceSuffix } from './titles'
-import type { AgentState, TabAgent, TabKind, WorkspaceTab, WorkspaceTabs } from './types'
+import type { AgentState, TabAgent, TabKind, TerminalActivity, WorkspaceTab, WorkspaceTabs } from './types'
 
 type Raw = Record<string, unknown>
 
@@ -87,7 +87,7 @@ function plainTab(entry: Raw, id: string, worktree: string): WorkspaceTab {
   return { kind, id, worktree, title: text(entry.title), ...(kind === 'chat' ? chatFields(entry) : {}) }
 }
 
-function snapshotTabs(snapshot: Raw, worktree: string, seen: Raw | null): WorkspaceTab[] {
+async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null): Promise<WorkspaceTab[]> {
   const entries = new Map<string, Raw[]>()
   for (const entry of rows(snapshot.tabs)) {
     const id = text(entry.parentTabId) || text(entry.id)
@@ -97,8 +97,11 @@ function snapshotTabs(snapshot: Raw, worktree: string, seen: Raw | null): Worksp
   // A snapshot may come without groups, and a tab just opened may not be in one yet: those follow in the listed order.
   const activeTabId = text(snapshot.activeTabId)
   const ids = new Set([...ordered.filter((id) => entries.has(id)), ...entries.keys()])
-  return [...ids].map((id) => {
+  return Promise.all([...ids].map(async (id) => {
     const panes = entries.get(id) ?? []
+    // Orca has not started a terminal without a handle, so nothing can run in it.
+    const started = panes.filter((entry) => entry.type === 'terminal' && text(entry.terminal))
+    const { running, programs } = started.length > 0 ? await soon(panesActivity(link, started)) : UNKNOWN
     const paneKey = panes[0].type === 'agent-session' ? chatPaneKey(panes[0], snapshot) : ''
     const tab = panes[0].type === 'terminal' ? terminalTab(panes, id, worktree) : plainTab(panes[0], id, worktree)
     return {
@@ -108,9 +111,10 @@ function snapshotTabs(snapshot: Raw, worktree: string, seen: Raw | null): Worksp
       // For a terminal `activeTabId` names a pane, `<parentTabId>::<leafId>`.
       ...(activeTabId === id || activeTabId.startsWith(`${id}::`) ? { active: true as const } : {}),
       ...(panes.some((entry) => entry.isPinned === true) ? { pinned: true as const } : {}),
-      ...(panes.some((entry) => isUnread(entry, snapshot, seen)) ? { unread: true as const } : {})
+      ...(panes.some((entry) => isUnread(entry, snapshot, seen)) ? { unread: true as const } : {}),
+      ...(running ? { running: programs } : {})
     }
-  })
+  }))
 }
 
 /** Every agent of an `orca agent list --json` answer that names its pane, for the tab rows. */
@@ -152,6 +156,51 @@ export async function renameTab(link: OrcaLink, tab: WorkspaceTab, name: string)
   throw new Error('This tab cannot be renamed')
 }
 
+const UNKNOWN: TerminalActivity = { idle: false, running: false, programs: [] }
+/** A check took 1 to 36 ms. */
+const POLL_CHECK_MS = 1000
+
+/** What one pane runs; a pane Orca cannot check counts as busy. */
+async function paneActivity(link: OrcaLink, terminal: string): Promise<TerminalActivity> {
+  try {
+    const answer = await link.runtime('terminal.inspectProcess', { terminal })
+    const process = isRaw(answer) && isRaw(answer.process) ? answer.process : {}
+    // Not `hasChildProcesses`: it is false for a failed check too.
+    if (process.idleShellProven === true) return { idle: true, running: false, programs: [] }
+    const program = oneLine(text(process.foregroundProcess))
+    // A background job has no name, only the evidence.
+    return { idle: false, running: program !== '' || process.childProcessEvidence === 'children', programs: program ? [program] : [] }
+  } catch {
+    return UNKNOWN
+  }
+}
+
+async function panesActivity(link: OrcaLink, panes: readonly Raw[]): Promise<TerminalActivity> {
+  const found = await Promise.all(panes.map((pane) => paneActivity(link, text(pane.terminal))))
+  return {
+    idle: found.length > 0 && found.every(({ idle }) => idle),
+    running: found.some(({ running }) => running),
+    programs: [...new Set(found.flatMap(({ programs }) => programs))]
+  }
+}
+
+/** The answer, or `UNKNOWN` when it takes too long: a stuck terminal must not hold up the whole tab list. */
+function soon(activity: Promise<TerminalActivity>): Promise<TerminalActivity> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<TerminalActivity>((done) => (timer = setTimeout(() => done(UNKNOWN), POLL_CHECK_MS)))
+  return Promise.race([activity, late]).finally(() => clearTimeout(timer))
+}
+
+/** What runs in a terminal tab. Its panes are read anew: the panel knows only the shown one. */
+export async function tabActivity(link: OrcaLink, tab: WorkspaceTab): Promise<TerminalActivity> {
+  const answer = await link.runtime('session.tabs.listAll', {})
+  const panes = rows(isRaw(answer) ? answer.snapshots : [])
+    .filter((snapshot) => text(snapshot.worktree) === tab.worktree)
+    .flatMap((snapshot) => rows(snapshot.tabs))
+    .filter((entry) => entry.type === 'terminal' && text(entry.parentTabId) === tab.id)
+  return panesActivity(link, panes)
+}
+
 /** Closes a tab; a split terminal goes with all its panes. */
 export async function closeTab(link: OrcaLink, tab: WorkspaceTab): Promise<void> {
   if (tab.kind === 'terminal') return link.cli(['terminal', 'close', '--terminal', handleOf(tab), '--tab', '--json'], 'Could not close the terminal')
@@ -168,11 +217,14 @@ export async function loadTabs(link: OrcaLink, workspaces: readonly { id: string
   const [answer, seen] = await Promise.all([link.runtime('session.tabs.listAll', {}), readTimes(link)])
   if (!isRaw(answer) || !Array.isArray(answer.snapshots)) throw new Error('Orca answered with an unknown tab list')
   const byKey = new Map<string, WorkspaceTab[]>()
-  for (const snapshot of rows(answer.snapshots)) {
-    const worktree = text(snapshot.worktree)
-    const key = await snapshotKey(worktree)
-    if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), ...snapshotTabs(snapshot, worktree, seen)])
-  }
+  const read = await Promise.all(
+    rows(answer.snapshots).map(async (snapshot) => {
+      const worktree = text(snapshot.worktree)
+      const key = await snapshotKey(worktree)
+      return { key, tabs: key === null ? [] : await snapshotTabs(link, snapshot, worktree, seen) }
+    })
+  )
+  for (const { key, tabs } of read) if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), ...tabs])
   const found: WorkspaceTabs = {}
   for (const { id, path } of workspaces) {
     const tabs = byKey.get(await agentKey(path, workspaceSuffix(id)))

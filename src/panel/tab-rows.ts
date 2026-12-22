@@ -25,7 +25,9 @@ export type TabNode = {
   /** Whether the row's menu offers `Rename`. */
   canRename: boolean
   /** Decides both the row's cross and the menu's `Close`; `confirm` asks first, since closing stops a process or a turn. */
-  close: 'never' | 'now' | 'confirm'
+  close: 'never' | 'now' | 'confirm' | 'check'
+  /** The programs running in a terminal without an agent, maybe none named; an agent's own mark or age says more. */
+  running?: string[]
   /** When the tab's agent was last active; absent without an agent. */
   activeAt?: number
   /** The agent's last reply, for the tooltip. */
@@ -43,6 +45,18 @@ function tabAttention(state: AgentState | undefined, unread: boolean, pane: { mo
   return unread ? 'unread' : 'none'
 }
 
+/** What the play mark means, for the tooltip and the accessible name. */
+export function runningText(programs: readonly string[]): string {
+  return programs.length > 0 ? `Running: ${programs.join(', ')}` : 'Running in background'
+}
+
+/** What the question before a terminal's close says; `programs` is empty when Orca could not name any. */
+export function terminalCloseNote(programs: readonly string[]): string {
+  return programs.length > 0
+    ? `${runningText(programs)}. Closing stops everything in this terminal, in all its panes.`
+    : 'Stops everything running in this terminal, in all its panes.'
+}
+
 /** Only what Orca can do to the tab. A close of a pinned tab, or of a file that may hold unsaved edits, is not offered. */
 function tabActions(tab: WorkspaceTab): Pick<TabNode, 'canRename' | 'close'> {
   const canClose = !tab.pinned
@@ -51,7 +65,7 @@ function tabActions(tab: WorkspaceTab): Pick<TabNode, 'canRename' | 'close'> {
       return { canRename: Boolean(tab.sessionId), close: !canClose ? 'never' : tab.state === 'working' || tab.state === 'waiting' ? 'confirm' : 'now' }
     case 'terminal':
       // Both go by the terminal's handle, which Orca gives once it has started it.
-      return { canRename: Boolean(tab.terminal), close: canClose && tab.terminal ? 'confirm' : 'never' }
+      return { canRename: Boolean(tab.terminal), close: canClose && tab.terminal ? 'check' : 'never' }
     case 'browser':
       return { canRename: false, close: canClose ? 'now' : 'never' }
     default:
@@ -74,6 +88,7 @@ function tabNode(parent: WorkspaceNode, tab: WorkspaceTab, { agents, panes }: Ta
     tab,
     attention: tabAttention(state, tab.unread === true, panes.get(tab.paneKey ?? agent?.paneKey ?? '')),
     ...tabActions(tab),
+    ...(tab.running && !agent ? { running: tab.running } : {}),
     ...(activeAt ? { activeAt } : {}),
     ...(agent?.message ? { message: agent.message } : {})
   }

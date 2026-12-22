@@ -36,6 +36,7 @@ Where the tab rows get their data and when it is read. The calls that open, rena
   - A terminal's `agentStatus` was only read in the bundle, not seen live.
 - Monitoring: a chat's `chatStatus.workingMode` is `monitoring` while only its background work runs (seen live 2026-12-22). `recordChats` puts it into the same pane map the agent events fill, so the workspace's mark is right after a panel reload too, while `Tabs` is on.
 - Failed marks, and a terminal's monitoring mark, come only from agent events (`host-data.md`, `Agent status`).
+- What runs in a terminal (`running`): `terminal.inspectProcess` for every started pane at each tab read (`host-api.md`, `Tabs`), so the mark is up to 3 s late. A check over 1 s is dropped for that read, so a stuck terminal cannot hold up the list.
 - The agent list is read by `agents.text`, at its own pace. The tab poll must never start the CLI.
 
 ## Refresh

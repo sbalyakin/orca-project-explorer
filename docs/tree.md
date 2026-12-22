@@ -27,9 +27,14 @@ How rows are drawn and what must be checked when the tree or a row changes. The 
   - The row height follows `Density` (`--row-height` minus 6 px).
   - Checked 2026-12-22 with `orca plugin shot`, light theme, guides off: the block, its ends, the status marks, the active tab's pill. Not checked: dark theme, guides, hover, a drop on a tab.
 - The open workspace's active tab gets a fill without the card border of `current`, so it does not read as a second open workspace.
+- Terminals (user decision 2026-12-22): the icon is always Orca's black tile (`GenericTerminalIcon`), in both themes; something running is a green play mark at the right, in the place of the status or age, and the tooltip names the program. Dropped: telling busy from idle by the icon (filled or outline, or coloured), since Orca's tab bar uses the tile for every terminal.
+  - Only in a terminal without a known agent: the agent is itself a running program, and its status or age says more.
+  - The mark needs proof of work, the close without a question needs proof of none; a failed check gives neither.
 - Menu: `Rename` and `Close` for a chat and a terminal, `Close` for a browser tab. None for a file (a close could drop unsaved edits) or an unknown kind. No `Close` on a pinned tab, and neither item on a terminal without a handle.
 - On hover a tab row shows a close cross where other rows show `…`; the menu opens by right click (or `Shift+F10`). The user chose the cross over `…` after seeing the live panel (2026-12-22). A tab without `Close` in its menu has no cross.
-- Closing, by the cross or the menu, asks first for every terminal, and for a chat that works or waits.
+- Closing, by the cross or the menu, asks first for a chat that works or waits, and for a terminal unless Orca proves nothing runs in any of its panes (user decision 2026-12-22; it asked for every terminal before).
+  - The check (`tab.activity`) runs at the click, not in the poll, and the question names the program. A failed check asks too.
+  - Closing a busy terminal is not forbidden on purpose: a hung program could then not be closed from the tree.
 - The filter does not look at tab titles (user decision): it stays a filter of projects and branches.
 
 ## Rows and states

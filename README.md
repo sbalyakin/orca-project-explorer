@@ -16,7 +16,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 - Supports pinning workspaces and project groups to a **Favorites** section above the main tree.
 - Supports organizing projects into custom **Project groups** in `Group by: None` via `New group from project`, `Move to group` and `Remove from group` or drag-and-drop; groups can be edited (`Edit…`: name and one of Orca's project colours), ungrouped (`Ungroup all projects`), favorited, or hidden as a whole.
 - Supports hiding whole projects (not individual worktrees) in a collapsible **Hidden** section below the project tree, collapsed by default and expandable like **Favorites**. Hide a project via the right-click menu item `Hide` (and show it again via `Unhide`), or drag a project onto **Hidden** to hide it and drag it out to unhide it. Hiding is stored in the plugin only and does not hide the project in Orca itself.
-- Can list each workspace's open tabs (chats, terminals, browser, files) under its row, in Orca's order, with the agent's status and last activity. Turn on **Tabs** in the gear menu; it is off by default. Click a tab to open its workspace and that tab, or fold a workspace's tabs with the arrow after its name.
+- Can list each workspace's open tabs (chats, terminals, browser, files) under its row, in Orca's order, with the agent's status and last activity. A green play mark shows a terminal where something is running. Turn on **Tabs** in the gear menu; it is off by default. Click a tab to open its workspace and that tab, or fold a workspace's tabs with the arrow after its name.
 - Instant search filter with keyboard navigation (arrow keys, `Home`, `End`, `Enter`, and `Esc` or `×` to clear).
 - Highlights the currently open workspace using Orca's active card styling, theme colors, and font.
 - Caches the tree and agent text locally so the panel renders immediately on tab switch.
@@ -36,7 +36,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 
 ### Workspace actions and the `+` menu
 - Rename workspaces, mark them read or unread, and delete linked worktrees or non-root folder workspaces directly from the tree.
-- Close a chat, a terminal or a browser tab with the cross that appears when you hover its row. Right-click the row for its menu: `Rename` and `Close` for a chat or a terminal, `Close` for a browser tab. Closing a terminal, or a chat whose agent is working or waiting for you, asks first. Pinned tabs cannot be closed from the tree, and file tabs have no menu.
+- Close a chat, a terminal or a browser tab with the cross that appears when you hover its row. Right-click the row for its menu: `Rename` and `Close` for a chat or a terminal, `Close` for a browser tab. Closing a terminal where something is running, or a chat whose agent is working or waiting for you, asks first. Pinned tabs cannot be closed from the tree, and file tabs have no menu.
 - The header `+` button lets you trigger Orca's **Create new workspace** dialog or **Create new tab** with an inline project picker.
 
 ### Grouping, sorting, and display options

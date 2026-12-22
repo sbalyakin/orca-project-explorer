@@ -178,7 +178,12 @@ export type WorkspaceTab = {
   /** A terminal's shown pane, and its CLI handle (absent until Orca has started it). */
   leafId?: string
   terminal?: string
+  /** Set when Orca saw something running in a pane: the programs it could name, maybe none. */
+  running?: string[]
 }
+
+/** What runs in a terminal tab's panes. `idle` only when Orca proved every pane empty; `running` only when it saw work in one, so a failed check is neither. */
+export type TerminalActivity = { idle: boolean; running: boolean; programs: string[] }
 
 /** Open tabs by workspace id; a workspace without tabs is left out. */
 export type WorkspaceTabs = Record<string, WorkspaceTab[]>

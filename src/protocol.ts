@@ -1,5 +1,5 @@
 // The panel <-> worker contract, declared once: both sides read it.
-import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, TabAgent, WorkspaceTab, WorkspaceTabs } from './types'
+import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, TabAgent, TerminalActivity, WorkspaceTab, WorkspaceTabs } from './types'
 
 declare module 'orca' {
   interface PluginRequests {
@@ -39,6 +39,8 @@ declare module 'orca' {
     'tab.open': { input: { workspaceId: string; tab: WorkspaceTab }; output: { opened: true } }
     /** Renames a chat or a terminal. */
     'tab.rename': { input: { tab: WorkspaceTab; name: string }; output: { ok: true } }
+    /** What runs in a terminal tab now, asked before closing it. */
+    'tab.activity': { input: { tab: WorkspaceTab }; output: TerminalActivity }
     /** Closes a chat, a terminal (all its panes) or a browser tab. */
     'tab.close': { input: { tab: WorkspaceTab }; output: { ok: true } }
     /** The pane keys of the agents Orca lists now, or null when the CLI is missing or fails. */

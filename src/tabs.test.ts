@@ -240,6 +240,55 @@ test('a terminal closes whole through the CLI, a chat and a browser tab by an in
   await worker.deactivate()
 })
 
+/** A link whose tab `t1` has a pane per process: an answer, or null for `terminal_gone`. */
+function processLink(processes: Record<string, unknown>): OrcaLink {
+  const panes = Object.keys(processes).map((terminal) => pane('t1', terminal.slice(5), 'a'))
+  return {
+    ...orcaLink(),
+    runtime: async (method, params) => {
+      if (method === 'session.tabs.listAll') return { snapshots: [snapshot(worktree, [...panes, pane('other', 'x', 'x')])] }
+      if (method !== 'terminal.inspectProcess') return {}
+      const process = processes[String(params.terminal)]
+      if (!process) throw new Error('terminal_gone')
+      return { process }
+    }
+  }
+}
+
+test('a terminal is idle only when Orca proved every pane empty, and running only when it saw work; the tab list says the latter', async () => {
+  const idle = { foregroundProcess: null, hasChildProcesses: false, childProcessEvidence: 'no-children', idleShellProven: true }
+  const python = { foregroundProcess: 'Python', hasChildProcesses: true, childProcessEvidence: 'children' }
+  const background = { foregroundProcess: null, hasChildProcesses: true, childProcessEvidence: 'children' }
+  const unchecked = { foregroundProcess: null, hasChildProcesses: true, childProcessEvidence: 'unverifiable' }
+  const cases: [Record<string, unknown>, boolean, boolean, string[]][] = [
+    [{ term_a: idle }, true, false, []],
+    [{ term_a: idle, term_b: idle }, true, false, []],
+    [{ term_a: idle, term_b: python }, false, true, ['Python']],
+    [{ term_a: python, term_b: python }, false, true, ['Python']],
+    [{ term_a: background }, false, true, []],
+    [{ term_a: unchecked }, false, false, []],
+    // `terminal_gone`, and a tab that is no longer listed.
+    [{ term_a: idle, term_b: null }, false, false, []],
+    [{}, false, false, []]
+  ]
+  for (const [processes, isIdle, running, programs] of cases) {
+    const { worker } = await mount({ link: processLink(processes) })
+    assert.deepEqual(await worker.request('tab.activity', { tab: { ...terminalTab, id: 't1' } }), { idle: isIdle, running, programs })
+    const listed = Object.values(await worker.request('tabs.load')).flat().find(({ id }) => id === 't1')
+    assert.deepEqual(listed?.running, running ? programs : undefined)
+    await worker.deactivate()
+  }
+})
+
+test('a terminal Orca is slow to check does not hold up the tab list', async () => {
+  const link = processLink({ term_a: {} })
+  const stuck: OrcaLink = { ...link, runtime: (method, params) => (method === 'terminal.inspectProcess' ? new Promise(() => {}) : link.runtime(method, params)) }
+  const { worker } = await mount({ link: stuck })
+  const listed = Object.values(await worker.request('tabs.load')).flat()
+  assert.deepEqual(listed.map(({ id, running }) => [id, running]), [['t1', undefined], ['other', undefined]])
+  await worker.deactivate()
+})
+
 test('a second close of a tab during the first shares its outcome; a later one asks Orca again', async () => {
   let answer = (_: unknown): void => {}
   const { worker, order } = await mount({ runtime: { 'session.tabs.close': new Promise((done) => (answer = done)) } })
