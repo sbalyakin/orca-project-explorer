@@ -86,7 +86,7 @@ test('folder workspaces have no branch, and the tree stays plain JSON', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(tree)), tree)
 })
 
-test('status becomes the strongest need: permission over unread over working', () => {
+test('status becomes the strongest need: permission over working over unread', () => {
   const projects = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, path: `${HOME}/Space/${id}` }))
   const statuses = [
     { state: 'working', unread: true },
@@ -104,7 +104,7 @@ test('status becomes the strongest need: permission over unread over working', (
   }))
   const [root] = buildTree(projects, workspaces, HOME)
   const attention = root.children.map((node) => (node.kind === 'workspace' ? node.attention : null))
-  assert.deepEqual(attention, ['unread', 'permission', 'working', 'none'])
+  assert.deepEqual(attention, ['working', 'permission', 'working', 'none'])
 })
 
 test('a workspace carries its last activity time; none or zero leaves it out', () => {

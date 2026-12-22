@@ -27,7 +27,15 @@ Where the tab rows get their data and when it is read. The calls that open, rena
 | Terminal agent | `orca agent list`, by `paneKey` | the same row |
 
 - `chatStatus.updatedAt` moves for idle chats too (nearly all at once after an Orca restart), so a finished chat is dated by `mainAgent.stateStartedAt`.
-- Failed and monitoring marks come from the same agent events as the workspace's (`host-data.md`, `Agent status`). Not verified: whether those events carry a chat's pane key. If they do not, a chat never shows these two marks.
+- Unread dot (2026-12-22, Orca 1.4.317): the tab list has no such field. `agentActivity.marks` `{}` (internal, 4 ms) gives `marks.acknowledgedAgentsByPaneKey`, the time each pane was last looked at.
+  - A turn is unread when `mainAgent` is `done` and its `stateStartedAt` is later than that time; no time means never seen. A chat's pane key is in its snapshot's `agentSenderAssociations.associations`.
+  - The combined `state` must not decide: with background work still running it stays `working`, yet Orca already shows the title bold (seen live 2026-12-22). The mark is then the work's, not the dot (`decisions.md`).
+  - A refused call only drops the dots; the tabs stay.
+  - The workspace's dot is a separate flag (`isUnread`), so the two can differ: `Mark Unread` on a workspace marks no tab.
+  - Not covered: a working agent marked unread by hand (`manuallyUnreadTurnsByPaneKey`).
+  - A terminal's `agentStatus` was only read in the bundle, not seen live.
+- Monitoring: a chat's `chatStatus.workingMode` is `monitoring` while only its background work runs (seen live 2026-12-22). `recordChats` puts it into the same pane map the agent events fill, so the workspace's mark is right after a panel reload too, while `Tabs` is on.
+- Failed marks, and a terminal's monitoring mark, come only from agent events (`host-data.md`, `Agent status`).
 - The agent list is read by `agents.text`, at its own pace. The tab poll must never start the CLI.
 
 ## Refresh

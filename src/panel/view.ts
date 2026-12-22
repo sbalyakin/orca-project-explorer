@@ -9,7 +9,7 @@ import { groupPaint } from './group-color'
 import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, icon, projectIcon, type IconName } from './icons'
 import { rowLayout } from './layout'
-import { isCurrentRow, latestActiveAt, matchRowKeys, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
+import { isCurrentRow, latestActiveAt, matchRowKeys, isUnreadRow, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
 import type { RowNode, TabNode } from './tab-rows'
 import { setRichTip, setTip } from './tooltip'
 
@@ -208,8 +208,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   el.setAttribute('aria-level', String(row.depth + 1))
   setRowMarks(el, row, state)
   if (row.expandable) el.setAttribute('aria-expanded', String(row.expanded))
-  // A failed turn hides the unread dot, not the bold name Orca keeps for an unread result.
-  if (row.attention === 'unread' || (row.attention === 'failed' && row.node.kind === 'workspace' && row.node.unread)) el.classList.add('unread')
+  if (isUnreadRow(row)) el.classList.add('unread')
   // The block of tabs starts level with its workspace's own icon.
   const layout = rowLayout(node.kind === 'tab' ? row.depth - 1 : row.depth, state.flat)
   el.style.paddingLeft = `${layout.pad}px`

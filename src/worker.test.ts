@@ -44,7 +44,7 @@ test('a status read follows Orca from unread to working, keeps the icons and sta
     capabilities: ['workspace:read', 'storage:own'],
     results: {
       'project.list': { projects: [project], truncated: false },
-      'workspace.list': () => ({ workspaces: [{ ...workspace, status: { state: 'working', unread, terminalCount: 1, lastActivityAt: 1000 } }], truncated: false })
+      'workspace.list': () => ({ workspaces: [{ ...workspace, status: { state: unread ? 'done' : 'working', unread, terminalCount: 1, lastActivityAt: 1000 } }], truncated: false })
     }
   })
   const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link, () => null) }, { host: h })

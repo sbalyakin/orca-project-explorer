@@ -17,8 +17,9 @@ function attentionOf(workspace: WorkspaceRow): Attention {
   const status = workspace.status
   if (!status) return 'none'
   if (status.state === 'permission') return 'permission'
-  if (status.unread) return 'unread'
+  // As on Orca's card: work under way takes the mark, and the bold name tells of the unread result.
   if (status.state === 'working') return 'working'
+  if (status.unread) return 'unread'
   return 'none'
 }
 

@@ -49,7 +49,37 @@ function chatFields(entry: Raw): Partial<WorkspaceTab> {
   // Orca moves `updatedAt` of idle chats too (all at once when it starts), so a finished turn is dated by its end.
   const endedAt = state === 'done' && isRaw(status.mainAgent) ? status.mainAgent.stateStartedAt : undefined
   const activeAt = typeof endedAt === 'number' ? endedAt : status.updatedAt
-  return { ...fields, state, ...(typeof activeAt === 'number' ? { activeAt } : {}) }
+  const monitoring = state === 'working' && status.workingMode === 'monitoring'
+  return { ...fields, state, ...(monitoring ? { monitoring } : {}), ...(typeof activeAt === 'number' ? { activeAt } : {}) }
+}
+
+/** When the user last looked at each agent, by pane key; null when Orca does not say, and then nothing is unread. */
+async function readTimes(link: OrcaLink): Promise<Raw | null> {
+  try {
+    const answer = await link.runtime('agentActivity.marks', {})
+    const marks = isRaw(answer) && isRaw(answer.marks) ? answer.marks.acknowledgedAgentsByPaneKey : null
+    return isRaw(marks) ? marks : null
+  } catch {
+    // The dot is an extra: the tab list must not fail with it.
+    return null
+  }
+}
+
+/** A chat's pane key, or '' when its snapshot does not name it. */
+function chatPaneKey(entry: Raw, snapshot: Raw): string {
+  const senders = isRaw(snapshot.agentSenderAssociations) ? rows(snapshot.agentSenderAssociations.associations) : []
+  return text(senders.find((sender) => sender.sessionId === entry.sessionId)?.paneKey)
+}
+
+/** An agent's turn is unread when it ended after the user's last look at its pane, also while its background work still runs: Orca marks the workspace then too. */
+function isUnread(entry: Raw, snapshot: Raw, seen: Raw | null): boolean {
+  const isChat = entry.type === 'agent-session'
+  const status = isChat ? entry.chatStatus : entry.agentStatus
+  if (!seen || !isRaw(status)) return false
+  const main = isRaw(status.mainAgent) ? status.mainAgent : status
+  if (agentState(text(main.state)) !== 'done' || status.restoredUnconfirmed === true || status.sessionBoundary === true) return false
+  const paneKey = isChat ? chatPaneKey(entry, snapshot) : `${text(entry.parentTabId)}:${text(entry.leafId)}`
+  return paneKey !== '' && typeof main.stateStartedAt === 'number' && main.stateStartedAt > Number(seen[paneKey] ?? 0)
 }
 
 function plainTab(entry: Raw, id: string, worktree: string): WorkspaceTab {
@@ -57,7 +87,7 @@ function plainTab(entry: Raw, id: string, worktree: string): WorkspaceTab {
   return { kind, id, worktree, title: text(entry.title), ...(kind === 'chat' ? chatFields(entry) : {}) }
 }
 
-function snapshotTabs(snapshot: Raw, worktree: string): WorkspaceTab[] {
+function snapshotTabs(snapshot: Raw, worktree: string, seen: Raw | null): WorkspaceTab[] {
   const entries = new Map<string, Raw[]>()
   for (const entry of rows(snapshot.tabs)) {
     const id = text(entry.parentTabId) || text(entry.id)
@@ -69,13 +99,16 @@ function snapshotTabs(snapshot: Raw, worktree: string): WorkspaceTab[] {
   const ids = new Set([...ordered.filter((id) => entries.has(id)), ...entries.keys()])
   return [...ids].map((id) => {
     const panes = entries.get(id) ?? []
+    const paneKey = panes[0].type === 'agent-session' ? chatPaneKey(panes[0], snapshot) : ''
     const tab = panes[0].type === 'terminal' ? terminalTab(panes, id, worktree) : plainTab(panes[0], id, worktree)
     return {
       ...tab,
+      ...(paneKey ? { paneKey } : {}),
       title: tab.title || KIND_NAMES[tab.kind],
       // For a terminal `activeTabId` names a pane, `<parentTabId>::<leafId>`.
       ...(activeTabId === id || activeTabId.startsWith(`${id}::`) ? { active: true as const } : {}),
-      ...(panes.some((entry) => entry.isPinned === true) ? { pinned: true as const } : {})
+      ...(panes.some((entry) => entry.isPinned === true) ? { pinned: true as const } : {}),
+      ...(panes.some((entry) => isUnread(entry, snapshot, seen)) ? { unread: true as const } : {})
     }
   })
 }
@@ -132,13 +165,13 @@ export async function closeTab(link: OrcaLink, tab: WorkspaceTab): Promise<void>
 
 /** Reads every open tab. Workspaces are matched as agent texts are: by real folder path plus `::workspace:` suffix. */
 export async function loadTabs(link: OrcaLink, workspaces: readonly { id: string; path: string }[]): Promise<WorkspaceTabs> {
-  const answer = await link.runtime('session.tabs.listAll', {})
+  const [answer, seen] = await Promise.all([link.runtime('session.tabs.listAll', {}), readTimes(link)])
   if (!isRaw(answer) || !Array.isArray(answer.snapshots)) throw new Error('Orca answered with an unknown tab list')
   const byKey = new Map<string, WorkspaceTab[]>()
   for (const snapshot of rows(answer.snapshots)) {
     const worktree = text(snapshot.worktree)
     const key = await snapshotKey(worktree)
-    if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), ...snapshotTabs(snapshot, worktree)])
+    if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), ...snapshotTabs(snapshot, worktree, seen)])
   }
   const found: WorkspaceTabs = {}
   for (const { id, path } of workspaces) {

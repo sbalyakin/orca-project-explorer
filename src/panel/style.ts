@@ -114,7 +114,7 @@ html.dark .row.current {
 .row.group { font-size: 13px; font-weight: 600; line-height: 16px; }
 /* Orca's workspace card title (WorktreeTitleInlineRename): text-[13px] leading-5, normal weight, semibold while unread. */
 .row.workspace .label { font-size: 13px; line-height: 20px; font-weight: 400; }
-.row.workspace.unread .label { font-weight: 600; }
+.row.workspace.unread .label, .row.tab.unread .label { font-weight: 600; }
 .tip-tab .agent-icon { width: 14px; height: 14px; }
 .guide { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
 /* A workspace's tabs read as one block under its name, not as tree rows: each row draws its slice of a shared backing

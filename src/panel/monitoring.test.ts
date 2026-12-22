@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { Attention, TreeNode } from '../types'
-import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordPane, workspaceIds, type PaneStates } from './monitoring'
+import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordChats, recordPane, workspaceIds, type PaneStates } from './monitoring'
 
 function ws(id: string, attention: Attention): TreeNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label: id, linked: false, attention, children: [] }
@@ -128,4 +128,19 @@ test('a person-needed state never counts as a failed turn', () => {
   const panes: PaneStates = new Map()
   recordPane(panes, { workspaceListId: 'a', paneKey: 'p1', state: 'blocked', mainAgent: { state: 'done', outcome: 'failure' } })
   assert.equal(panes.has('p1'), false)
+})
+
+test('the tab list tells which chats only wait, clears finished ones and leaves a failed mark', () => {
+  const chat = (paneKey: string, rest: object) => ({ kind: 'chat' as const, id: paneKey, worktree: 'r::/x', title: paneKey, paneKey, ...rest })
+  const panes: PaneStates = new Map([
+    ['ended', { workspaceId: 'b', monitoring: true }],
+    ['failed', { workspaceId: 'c', monitoring: false, failed: true as const }]
+  ])
+  recordChats(panes, {
+    a: [chat('waits', { state: 'working', monitoring: true })],
+    b: [chat('ended', { state: 'done' }), chat('busy', { state: 'working' })],
+    c: [chat('failed', { state: 'done' })]
+  })
+  assert.deepEqual([...panes.keys()].sort(), ['busy', 'failed', 'waits'])
+  assert.deepEqual(attentionOf(applyMonitoring([ws('a', 'working'), ws('b', 'working'), ws('c', 'unread')], panes)), ['monitoring', 'working', 'failed'])
 })

@@ -50,7 +50,7 @@ export type WorkspaceNode = {
   /** The parent project's name, set on a favorited worktree so it stays identifiable outside its project. */
   projectLabel?: string
   attention: Attention
-  /** True when Orca's unread dot is set (tracked separately so `permission` does not hide it). */
+  /** True when Orca's unread flag is set; it makes the name bold, whatever `attention` shows. */
   unread?: true
   /** Orca's `lastActivityAt` (ms since the epoch); absent when Orca has none. */
   activeAt?: number
@@ -169,9 +169,14 @@ export type WorkspaceTab = {
   /** A chat's own state and last activity; a terminal's come from its `TabAgent`. */
   state?: AgentState
   activeAt?: number
-  /** A terminal's shown pane: its id, its agent key, and its CLI handle (absent until Orca has started it). */
-  leafId?: string
+  /** A working chat whose own turn is over: only its background work still runs. */
+  monitoring?: true
+  /** An agent in the tab finished a turn the user has not looked at. */
+  unread?: true
+  /** Orca's key for the agent: of a chat, or of a terminal's shown pane. */
   paneKey?: string
+  /** A terminal's shown pane, and its CLI handle (absent until Orca has started it). */
+  leafId?: string
   terminal?: string
 }
 

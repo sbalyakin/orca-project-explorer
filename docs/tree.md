@@ -22,6 +22,7 @@ How rows are drawn and what must be checked when the tree or a row changes. The 
   - They are still separate rows, so keys, arrows, reuse and drops work as before; each row draws its slice of the backing (`.tab-panel`), and CSS sibling selectors round the block's ends. So the row itself must keep no background: hover and the active tab fill a pill inside the slice.
   - The block starts level with its workspace's icon (user request 2026-12-22), so a tab is laid out at its workspace's depth, though `Row.depth` and `aria-level` stay one deeper.
   - A tab's status mark replaces its age at the right (`.tab-status`, user request 2026-12-22), also when `Activity time` is off; an idle tab shows the age. Other rows keep the mark at the left.
+  - An unread tab's title is semibold, as an unread workspace's name is (user request 2026-12-22).
   - On hover the cross takes the place of the mark or age, in one cell (`.tab-end`), so nothing moves (user decision 2026-12-22). A cross to the left of the mark looked wrong; a column of its own would shorten every title; a mark over the 12 px icon would be unreadable. A tab without a cross keeps its mark or age on hover.
   - The row height follows `Density` (`--row-height` minus 6 px).
   - Checked 2026-12-22 with `orca plugin shot`, light theme, guides off: the block, its ends, the status marks, the active tab's pill. Not checked: dark theme, guides, hover, a drop on a tab.

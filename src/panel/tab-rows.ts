@@ -35,11 +35,12 @@ export type TabNode = {
 export type RowNode = TreeNode | TabNode
 
 /** The mark of a tab, in the order `applyMonitoring` uses for its workspace; `pane` is what the agent events said last. */
-function tabAttention(state: AgentState | undefined, pane: { monitoring: boolean; failed?: true } | undefined): Attention {
+function tabAttention(state: AgentState | undefined, unread: boolean, pane: { monitoring: boolean; failed?: true } | undefined): Attention {
   if (state === 'waiting') return 'permission'
   if (pane?.failed) return 'failed'
-  if (state !== 'working') return 'none'
-  return pane?.monitoring ? 'monitoring' : 'working'
+  // As on Orca's card: work under way takes the mark, and the bold title tells of the unread result.
+  if (state === 'working') return pane?.monitoring ? 'monitoring' : 'working'
+  return unread ? 'unread' : 'none'
 }
 
 /** Only what Orca can do to the tab. A close of a pinned tab, or of a file that may hold unsaved edits, is not offered. */
@@ -71,8 +72,7 @@ function tabNode(parent: WorkspaceNode, tab: WorkspaceTab, { agents, panes }: Ta
     label: tab.title,
     workspaceId: parent.workspaceId,
     tab,
-    // A terminal knows its pane key itself; a chat's comes from the agent list.
-    attention: tabAttention(state, panes.get(tab.paneKey ?? agent?.paneKey ?? '')),
+    attention: tabAttention(state, tab.unread === true, panes.get(tab.paneKey ?? agent?.paneKey ?? '')),
     ...tabActions(tab),
     ...(activeAt ? { activeAt } : {}),
     ...(agent?.message ? { message: agent.message } : {})

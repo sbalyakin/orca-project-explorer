@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { isOpenable, type Attention, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTab } from '../types'
 import type { TabsView } from './tab-rows'
-import { allCollapsed, canRename, containerKeys, isCurrentRow, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
+import { allCollapsed, canRename, containerKeys, isCurrentRow, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, isUnreadRow, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
 
 function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): WorkspaceNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label, linked: false, attention, children }
@@ -277,6 +277,18 @@ test('a chat row has its own state and time, a terminal those of its agent; both
     ['working', 5, undefined], ['permission', 6, undefined], ['none', 7, 'All green'], ['none', undefined, undefined],
     ['working', 8, 'Building'], ['permission', 9, undefined], ['none', undefined, undefined]
   ])
+})
+
+test('a busy workspace with an unread result keeps its bold name and says so', () => {
+  const [busy, seen] = visibleRows([{ ...ws('a', 'alpha', 'working'), unread: true }, ws('b', 'beta', 'working')], new Set(), '')
+  assert.deepEqual([isUnreadRow(busy), isUnreadRow(seen)], [true, false])
+  assert.equal(rowDescription(busy), 'alpha · Agent working · Unread')
+})
+
+test('an unread tab shows the dot unless it asks, failed or still works', () => {
+  const list = [chatTab('a', { state: 'done', unread: true }), chatTab('b', { state: 'waiting', unread: true }), terminalTab('t1', { unread: true }), chatTab('c', { state: 'working', unread: true })]
+  const panes = new Map([['t1:l', { workspaceId: 'q', monitoring: false, failed: true as const }]])
+  assert.deepEqual(tabRows(list, { panes }).map((row) => row.attention), ['unread', 'permission', 'failed', 'working'])
 })
 
 test('a tab is failed or monitoring as the agent events of its pane say, by the rules of a workspace row', () => {

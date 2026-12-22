@@ -121,6 +121,28 @@ test('the active tab comes from the snapshot, a split terminal by its parent; pi
   assert.deepEqual(await marks('agent-session:a'), [['agent-session:a', true, true], ['t1', undefined, undefined]])
 })
 
+test('a tab is unread when an agent in it finished after the user last looked; without Orca\'s read times none is', async () => {
+  const ended = (id: string) => ({ chatStatus: { state: id === 'busy' || id === 'background' ? 'working' : 'done', mainAgent: { state: id === 'busy' ? 'working' : 'done', stateStartedAt: 1000 }, updatedAt: 5000 } })
+  const agent = (rest: object = {}) => ({ agentStatus: { state: 'done', stateStartedAt: 1000, ...rest } })
+  const chats = ['fresh', 'seen', 'never', 'busy', 'background', 'nameless']
+  const tabs = [
+    ...chats.map((id) => chat(id, ended(id))), chat('new'),
+    pane('t1', 'l1', 'l1'), pane('t1', 'l2', 'l1', agent()), pane('t2', 'l1', 'l1', agent()), pane('t3', 'l1', 'l1', agent({ restoredUnconfirmed: true }))
+  ]
+  const associations = [...chats.slice(0, 5), 'new'].map((sessionId) => ({ sessionId, paneKey: `p:${sessionId}` }))
+  const snapshots = [snapshot('r1::/Users/me/app', tabs, { agentSenderAssociations: { associations } })]
+  const unread = async (marks: unknown) => {
+    const { worker } = await mount({ snapshots, runtime: { 'agentActivity.marks': marks } })
+    const found = (await worker.request('tabs.load'))['identity:wt2:local:app']
+    await worker.deactivate()
+    assert.equal(found.length, 10)
+    return found.filter((tab) => tab.unread).map((tab) => tab.id)
+  }
+  const acknowledgedAgentsByPaneKey = { 'p:fresh': 999, 'p:seen': 1000, 't1:l2': 999, 't2:l1': 1001 }
+  assert.deepEqual(await unread({ marks: { acknowledgedAgentsByPaneKey } }), ['agent-session:fresh', 'agent-session:never', 'agent-session:background', 't1'])
+  assert.deepEqual(await unread(new Error('method_not_found')), [])
+})
+
 test('demo mode shows no real tabs and does not ask Orca for them', async () => {
   const { worker, order } = await mount({ demo: true, snapshots: [snapshot('r1::/Users/me/app', [chat('secret')])] })
   assert.deepEqual(await worker.request('tabs.load'), {})
@@ -155,7 +177,8 @@ test('the runtime client stays on this Mac whatever the environment says', async
     const { worker } = await mount({ link: orcaLink(() => RecordedClient) })
     await worker.request('tabs.load')
     await worker.deactivate()
-    assert.deepEqual(used, [null, null])
+    // Two calls: the tab list and the read times.
+    assert.deepEqual(used, [null, null, null, null])
   } finally {
     names.forEach((name, index) => {
       if (before[index] === undefined) delete process.env[name]

@@ -185,6 +185,12 @@ function attentionWords(attention: Attention): string | null {
   }
 }
 
+/** Whether the row's name is bold. Another mark may take the dot's place, as Orca's card has it; a row without any mark is not bold. */
+export function isUnreadRow({ node, attention }: Row): boolean {
+  if (attention === 'unread') return true
+  return attention !== 'none' && ((node.kind === 'tab' && node.tab.unread === true) || (node.kind === 'workspace' && node.unread === true))
+}
+
 /** What a row's tooltip and accessible name say: its label, branch and status, so the dot's colour is not the only sign. */
 export function rowDescription(row: Row): string {
   const { node } = row
@@ -192,6 +198,7 @@ export function rowDescription(row: Row): string {
   if (node.kind === 'workspace' && node.folder) parts.push(node.folder)
   const status = attentionWords(row.attention)
   if (status) parts.push(node.kind === 'group' ? `${status} inside` : status)
+  if (row.attention !== 'unread' && isUnreadRow(row)) parts.push('Unread')
   return parts.join(' · ')
 }
 

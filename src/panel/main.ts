@@ -40,7 +40,7 @@ import {
 import { HIDDEN_SECTION_KEY, hasRowActions, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, pruneHidden, resolveReveal, splitSections } from './hidden'
 import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, pruneManualOrder, reorderProjects, type ManualOrder } from './manual-order'
 import { allCollapsed, canRename, filterNodes, keepLooks, navigate, projectOf, projectsOf, rowMarksOnly, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
-import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordPane, workspaceIds, type PaneStates } from './monitoring'
+import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordChats, recordPane, workspaceIds, type PaneStates } from './monitoring'
 import { lookFor, parseLooks } from './sidebar'
 import { CSS } from './style'
 import { NO_TABS, tabReader, type RowNode, type TabNode, type TabsView } from './tab-rows'
@@ -646,17 +646,24 @@ function loadLivePanes(): void {
       // A newer read or load has started; this answer may be older than what is on screen.
       if (seq !== panesSeq || load !== loadSeq || !found || !lastLoaded) return
       if (!dropGoneFailedPanes(panes, asked, new Set(found))) return
-      const tree = { ...lastLoaded.tree, nodes: applyMonitoring(lastLoaded.tree.nodes, panes) }
-      if (lastLoaded.looksPending) keepLooks(tree.nodes, state.tree?.nodes ?? [])
-      const signature = signatureOf(tree)
-      if (signature !== state.treeSignature) setState({ tree, treeSignature: signature })
       // The workspace may keep its mark for another pane while this pane's tab loses its own.
-      else if (tabsShown()) render()
+      if (!remarkTree() && tabsShown()) render()
     },
     () => {
       // Keep the failed marks.
     }
   )
+}
+
+/** Marks the last loaded tree by what `panes` says now; false when nothing changed. */
+function remarkTree(): boolean {
+  if (!lastLoaded) return false
+  const tree = { ...lastLoaded.tree, nodes: applyMonitoring(lastLoaded.tree.nodes, panes) }
+  if (lastLoaded.looksPending) keepLooks(tree.nodes, state.tree?.nodes ?? [])
+  const signature = signatureOf(tree)
+  if (signature === state.treeSignature) return false
+  setState({ tree, treeSignature: signature })
+  return true
 }
 
 /** No plugin event covers every opened, closed or renamed tab, so the list is read on a clock: about 4 of the 120 requests Orca allows per 10 s. */
@@ -666,7 +673,11 @@ const { request: loadTabs, poll: pollTabs } = tabReader({
   shown: tabsShown,
   read: () => orca.plugin.request('tabs.load'),
   current: () => state.tabs,
-  draw: (tabs) => setState({ tabs }),
+  draw: (tabs) => {
+    recordChats(panes, tabs)
+    setState({ tabs })
+    remarkTree()
+  },
   tell: (error) => flash(`Could not read tabs: ${errorText(error)}`),
   clear: clearFooter
 })
