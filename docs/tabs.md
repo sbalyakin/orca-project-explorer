@@ -1,6 +1,6 @@
 # Tabs in the tree: data and refresh
 
-Where the tab rows get their data and when it is read. The calls that open, rename and close a tab are in `host-api.md`; the rows in `tree.md`; the switch in `display-options.md`. Facts checked on live Orca 1.4.317, 2026-12-22, unless marked.
+Where the tab rows get their data and when it is read. The calls that open, rename and close a tab are in `tab-calls.md`; the rows in `tab-rows.md`; the switch in `display-options.md`. Facts checked on live Orca 1.4.317, 2026-12-22, unless marked.
 
 ## The link to Orca
 
@@ -41,13 +41,17 @@ Where the tab rows get their data and when it is read. The calls that open, rena
   - Not covered: a working agent marked unread by hand (`manuallyUnreadTurnsByPaneKey`).
   - A terminal's `agentStatus` was only read in the bundle, not seen live.
 - Monitoring: a chat's `chatStatus.workingMode` is `monitoring` while only its background work runs (seen live 2026-12-22). `recordChats` puts it into the same pane map the agent events fill, so the workspace's mark is right after a panel reload too, while `Tabs` is on.
-- Failed marks, and a terminal's monitoring mark, come only from agent events (`host-data.md`, `Agent status`).
-- What runs in a terminal (`running`): `terminal.inspectProcess` for every started pane at each tab read (`host-api.md`, `Tabs`), so the mark is up to 3 s late. A check over 1 s is dropped for that read, so a stuck terminal cannot hold up the list.
+  - Orca sends no event when a chat closes, so each list that was read drops the chats it lacks, also one only events told of; `Tabs` going off drops every chat. After `hide`, a chat still working is unknown until its next event, and one closed after such an event stays in the map until `Tabs` is on again.
+  - A chat is told by its pane key, `structured-agent-session-<session id>:<uuid>` (all 29 open chats, live and in the bundle, checked 2026-12-22). If Orca renames the prefix, closed chats hold their workspace at `working` again.
+  - A failed read drops no chat: it says nothing about which are open.
+  - A list read before a turn failed still says `working`; it does not clear the failed mark, since its `activeAt` is not later than the event's `receivedAt` (Orca fills `chatStatus.updatedAt` from the same field; read in the bundle 2026-12-22, not seen on a live failure).
+- Failed marks, and a terminal's monitoring mark, come only from agent events (`agent-status.md`).
+- What runs in a terminal (`running`): `terminal.inspectProcess` for every started pane at each tab read (`tab-calls.md`), so the mark is up to 3 s late. A check over 1 s is dropped for that read, so a stuck terminal cannot hold up the list.
 - The agent list is read by `agents.text`, at its own pace. The tab poll must never start the CLI.
 
 ## Refresh
 
-- No plugin event covers tabs: `workspace.changed` also fires for terminals opened, closed or renamed, but only in the focused workspace (`.orca/types`, 2026-12-22), and `session.tabs.subscribeAll` is refused on the local socket (`host-api.md`). So the panel polls: every 3 s (`TABS_POLL_MS`) while the switch is on and the panel is visible, plus with every tree reload.
+- No plugin event covers tabs: `workspace.changed` also fires for terminals opened, closed or renamed, but only in the focused workspace (`.orca/types`, 2026-12-22), and `session.tabs.subscribeAll` is refused on the local socket (`tab-calls.md`). So the panel polls: every 3 s (`TABS_POLL_MS`) while the switch is on and the panel is visible, plus with every tree reload.
 - The poll keeps the worker awake: Orca stops one idle for 5 minutes. Accepted, since a sleeping worker takes seconds to answer.
 - One read at a time; a request during a read runs after it, so a tab just closed does not come back from the older answer for long.
 - A failed read is told once, until a read succeeds. `rate_limited` is Orca throttling the panel, not a broken list: the rows stay and nothing is said.

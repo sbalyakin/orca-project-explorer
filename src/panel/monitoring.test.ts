@@ -130,8 +130,9 @@ test('a person-needed state never counts as a failed turn', () => {
   assert.equal(panes.has('p1'), false)
 })
 
+const chat = (paneKey: string, rest: object) => ({ kind: 'chat' as const, id: paneKey, worktree: 'r::/x', title: paneKey, paneKey, ...rest })
+
 test('the tab list tells which chats only wait, clears finished ones and leaves a failed mark', () => {
-  const chat = (paneKey: string, rest: object) => ({ kind: 'chat' as const, id: paneKey, worktree: 'r::/x', title: paneKey, paneKey, ...rest })
   const panes: PaneStates = new Map([
     ['ended', { workspaceId: 'b', monitoring: true }],
     ['failed', { workspaceId: 'c', monitoring: false, failed: true as const }]
@@ -143,4 +144,36 @@ test('the tab list tells which chats only wait, clears finished ones and leaves 
   })
   assert.deepEqual([...panes.keys()].sort(), ['busy', 'failed', 'waits'])
   assert.deepEqual(attentionOf(applyMonitoring([ws('a', 'working'), ws('b', 'working'), ws('c', 'unread')], panes)), ['monitoring', 'working', 'failed'])
+})
+
+test('a tab list read before a turn failed does not clear the failed mark; a later turn does', () => {
+  const panes: PaneStates = new Map()
+  const list = (state: string, activeAt: number) => ({ a: [chat('p1', { state, activeAt })] })
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'p1', state: 'done', receivedAt: 100, mainAgent: { state: 'done', outcome: 'failure' } })
+  recordChats(panes, list('working', 90))
+  recordChats(panes, list('done', 100))
+  assert.equal(panes.get('p1')?.failed, true)
+  recordChats(panes, list('working', 110))
+  assert.deepEqual(panes.get('p1'), { workspaceId: 'a', monitoring: false })
+})
+
+test('a chat gone from the tab list no longer keeps its workspace working; a failed chat and a terminal agent stay', () => {
+  const panes: PaneStates = new Map()
+  const closed = 'structured-agent-session-s1:x'
+  const failed = 'structured-agent-session-s2:x'
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'terminal', state: 'working', mainAgent: { state: 'done' } })
+  recordChats(panes, { a: [chat(closed, { state: 'working' })] })
+  assert.deepEqual(attentionOf(applyMonitoring([ws('a', 'working')], panes)), ['working'])
+  recordPane(panes, { workspaceListId: 'a', paneKey: failed, state: 'done', receivedAt: 100, mainAgent: { state: 'done', outcome: 'failure' } })
+  recordChats(panes, {})
+  assert.deepEqual([...panes.keys()], ['terminal', failed])
+})
+
+test('a chat only events told of is forgotten when the tab list lacks it', () => {
+  const panes: PaneStates = new Map()
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'terminal', state: 'working', mainAgent: { state: 'done' } })
+  recordPane(panes, { workspaceListId: 'a', paneKey: 'structured-agent-session-s1:x', state: 'working', mainAgent: { state: 'working' } })
+  assert.deepEqual(attentionOf(applyMonitoring([ws('a', 'working')], panes)), ['working'])
+  recordChats(panes, { a: [] })
+  assert.deepEqual(attentionOf(applyMonitoring([ws('a', 'working')], panes)), ['monitoring'])
 })

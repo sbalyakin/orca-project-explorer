@@ -1,5 +1,5 @@
 // The open tabs of each workspace, from Orca's internal `session.tabs.*` calls and the CLI. Undocumented calls:
-// docs/tabs.md and docs/host-api.md (`Tabs`) have the shapes and answers they were checked with.
+// docs/tabs.md and docs/tab-calls.md have the shapes and answers they were checked with.
 import type { OrcaLink } from './orca-link'
 import { agentKey, agentRows, normalizePath, oneLine, workspaceSuffix } from './titles'
 import type { AgentState, TabAgent, TabKind, TerminalActivity, WorkspaceTab, WorkspaceTabs } from './types'

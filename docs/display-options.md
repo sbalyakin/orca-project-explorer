@@ -25,7 +25,7 @@ The toolbar gear (to the right of the filter field, since options apply to both 
 - In `None` and `Status` the folders above a project go into its tooltip (`folder`, set by `groupTree`).
 - In `None` the list starts at 24 px, not 8 (`rowLayout(depth, flat)`, 2026-11-19, user report): projects sit at depth 0 with no folder above, and the 8 px gutter squeezed the status mark to 8 px at `left: 0`. `Folder` mode still has this at depth 0 for a folded top-level folder; not changed, nobody reported it. Checked by node test only, not on the live panel.
 - `Folders` and `Tree guides` show only for `Folder`; guides are also forced off in the other modes.
-- Board status (`todo`, `in-review`) is not used (see `host-data.md`, `Agent status`).
+- Board status (`todo`, `in-review`) is not used (see `agent-status.md`).
 
 ### `Details`
 
@@ -66,4 +66,4 @@ Segments `None`, `Branch` (default), `Title`, `Message`. Text for a workspace ro
 
 ### `Tabs`
 
-`show` (default since 2026-12-22, user request; `hide` before) / `hide` (`TabsMode`): a switch row like `Activity time`. `show` lists each workspace's open tabs under its row (`tree.md`, `Tab rows`; data and polling in `tabs.md`). `hide` sends no `tabs.load` at all. The whole display object is saved at once, so anyone who changed any option while the default was `hide` keeps `hide`. The ages on tab rows follow `Activity time`. Not checked on the live panel.
+`show` (default since 2026-12-22, user request; `hide` before) / `hide` (`TabsMode`): a switch row like `Activity time`. `show` lists each workspace's open tabs under its row (`tab-rows.md`; data and polling in `tabs.md`). `hide` sends no `tabs.load` at all. The whole display object is saved at once, so anyone who changed any option while the default was `hide` keeps `hide`. The ages on tab rows follow `Activity time`. Not checked on the live panel.

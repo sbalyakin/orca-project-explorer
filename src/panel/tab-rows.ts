@@ -108,6 +108,8 @@ export type TabReadPanel = {
   read: () => Promise<WorkspaceTabs>
   /** The tabs on screen. */
   current: () => WorkspaceTabs
+  /** Takes every list Orca gave, also an unchanged one; a failed read gives none. */
+  record: (tabs: WorkspaceTabs) => void
   draw: (tabs: WorkspaceTabs) => void
   /** Shows why the list cannot be read; `clear` takes that message away by the number it gave. */
   tell: (error: unknown) => number
@@ -115,7 +117,7 @@ export type TabReadPanel = {
 }
 
 /** Decides when the tab list is read, and what an answer does to the tabs and the message. */
-export function tabReader({ canRead, shown, read, current, draw, tell, clear }: TabReadPanel): { request: () => Promise<void>; poll: () => void } {
+export function tabReader({ canRead, shown, read, current, record, draw, tell, clear }: TabReadPanel): { request: () => Promise<void>; poll: () => void } {
   let reading = false
   /** Something changed while a read was running, so its answer may be too old. */
   let again = false
@@ -139,7 +141,10 @@ export function tabReader({ canRead, shown, read, current, draw, tell, clear }: 
       const found = await read()
       if (message !== null) clear(message)
       message = null
-      if (shown()) show(found)
+      if (shown()) {
+        record(found)
+        show(found)
+      }
     } catch (error: unknown) {
       // Orca only throttles the panel: the rows on screen are still good, and the next tick asks again.
       if (shown() && !isRateLimited(error)) {

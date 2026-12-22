@@ -671,11 +671,13 @@ const { request: loadTabs, poll: pollTabs } = tabReader({
   shown: tabsShown,
   read: () => orca.plugin.request('tabs.load'),
   current: () => state.tabs,
-  draw: (tabs) => {
+  record: (tabs) => {
+    const before = JSON.stringify([...panes])
     recordChats(panes, tabs)
-    setState({ tabs })
-    remarkTree()
+    // A tab row reads its pane's mark directly, so it may change while the workspace's does not.
+    if (JSON.stringify([...panes]) !== before && !remarkTree()) render()
   },
+  draw: (tabs) => setState({ tabs }),
   tell: (error) => flash(`Could not read tabs: ${errorText(error)}`),
   clear: clearFooter
 })
@@ -1331,7 +1333,12 @@ function showOptions(anchor: HTMLElement): void {
     onTabs: (tabs) => {
       setDisplay({ tabs })
       if (tabs === 'show') void loadTabs()
-      else setState({ tabs: {} })
+      else {
+        // Without the list nothing would tell that a chat closed.
+        recordChats(panes, {})
+        setState({ tabs: {} })
+        remarkTree()
+      }
     },
     onFolders: (folders) => setDisplay({ folders }),
     onDetail: (detail) => {

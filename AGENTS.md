@@ -9,10 +9,14 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | File | Read when |
 |---|---|
 | `docs/host-api.md` | Asked "can the plugin do X?"; adding an action that changes a workspace or a project; before you search Orca's source for a method |
-| `docs/host-data.md` | Changing what `tree.load` returns, ids, project icons, agent status |
+| `docs/host-data.md` | Changing what `tree.load` returns, ids, project icons |
+| `docs/agent-status.md` | Changing how a workspace's agent status is found, read or drawn: monitoring, failed, unread |
 | `docs/timing.md` | Changing how rows are rebuilt or reused, or the cost of `applyMonitoring`/`assignMarks`; before measuring render speed |
-| `docs/tree.md` | Changing rows, the tree's node kinds, status marks, indent or guides |
+| `docs/tree.md` | Changing rows, the tree's node kinds, status marks, indent or guides, the `Hidden` section |
+| `docs/groups.md` | Changing user-made project groups or dragging projects |
+| `docs/tab-rows.md` | Changing how a tab row looks, its menu, its cross or the question before a close |
 | `docs/tabs.md` | Changing where tab rows get their data, `tabs.load` or its polling; the tabs vanished after an Orca update |
+| `docs/tab-calls.md` | Changing how a tab is opened, renamed or closed, or how a running terminal is told from an idle one |
 | `docs/display-options.md` | Changing the Display options window or one of its settings: group by, text after the name, folder marks, tree guides, density, tabs |
 | `docs/sorting.md` | Changing the `Sort by` button, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |

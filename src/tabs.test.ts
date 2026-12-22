@@ -293,6 +293,7 @@ test('a terminal is idle only when Orca proved every pane empty, and running onl
     [{ term_a: python, term_b: python }, false, true, ['Python']],
     [{ term_a: background }, false, true, []],
     [{ term_a: unchecked }, false, false, []],
+    [{ term_a: { ...unchecked, hasChildProcesses: false } }, false, false, []],
     // `terminal_gone`, and a tab that is no longer listed.
     [{ term_a: idle, term_b: null }, false, false, []],
     [{}, false, false, []]

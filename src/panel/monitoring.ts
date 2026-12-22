@@ -11,13 +11,18 @@ export type AgentStatusEvent = {
   workspaceListId?: string
   paneKey: string
   state: string
+  /** When Orca got this status, on the clock of a tab's `activeAt`. */
+  receivedAt?: number
   mainAgent?: { state: string; outcome?: string }
 }
 
-/** Per pane: the workspace it belongs to, and whether it only waits for background work or its last turn failed. */
-export type PaneStates = Map<string, { workspaceId: string; monitoring: boolean; failed?: true }>
+/** Per pane: the workspace it belongs to, and whether it only waits for background work or its last turn failed, and when. */
+export type PaneStates = Map<string, { workspaceId: string; monitoring: boolean; failed?: true; failedAt?: number }>
 
 const NEEDS_PERSON = new Set(['permission', 'blocked', 'waiting'])
+
+/** How Orca starts a chat's pane key; a terminal's starts with its tab id. */
+const CHAT_PANE_PREFIX = 'structured-agent-session-'
 
 /** Orca's "Failed" card badge: the main agent's turn ended in `failure` or `interruption` (`sidebar.cardSlot.failed`, 1.4.311). */
 function lastTurnFailed(event: AgentStatusEvent): boolean {
@@ -29,7 +34,7 @@ export function recordPane(panes: PaneStates, event: AgentStatusEvent): void {
   if (!event.workspaceListId) {
     panes.delete(event.paneKey)
   } else if (lastTurnFailed(event)) {
-    panes.set(event.paneKey, { workspaceId: event.workspaceListId, monitoring: false, failed: true })
+    panes.set(event.paneKey, { workspaceId: event.workspaceListId, monitoring: false, failed: true, failedAt: event.receivedAt })
   } else if (event.state === 'working') {
     const monitoring = event.mainAgent !== undefined && event.mainAgent.state !== 'working'
     panes.set(event.paneKey, { workspaceId: event.workspaceListId, monitoring })
@@ -40,14 +45,20 @@ export function recordPane(panes: PaneStates, event: AgentStatusEvent): void {
 
 /**
  * Takes the state of every chat from the tab list, which also knows chats that sent no event since the panel opened.
- * Only events tell of a failed turn, so that mark stays until the chat works again.
+ * Only events tell of a failed turn, so that mark stays until the chat works again; a list read before the failure
+ * still says `working`, with an older `activeAt`.
+ * A chat that is not in `tabs` is forgotten, even one only events told of: Orca sends no event when a chat closes.
+ * A failed one is left to `dropGoneFailedPanes`.
  */
 export function recordChats(panes: PaneStates, tabs: WorkspaceTabs): void {
+  const listed = new Set(Object.values(tabs).flat().map(({ paneKey }) => paneKey))
+  for (const [paneKey, { failed }] of panes) if (paneKey.startsWith(CHAT_PANE_PREFIX) && !listed.has(paneKey) && !failed) panes.delete(paneKey)
   for (const [workspaceId, list] of Object.entries(tabs)) {
-    for (const { kind, paneKey, state, monitoring } of list) {
+    for (const { kind, paneKey, state, monitoring, activeAt = 0 } of list) {
       if (kind !== 'chat' || !paneKey) continue
-      if (state === 'working') panes.set(paneKey, { workspaceId, monitoring: monitoring === true })
-      else if (!panes.get(paneKey)?.failed) panes.delete(paneKey)
+      const pane = panes.get(paneKey)
+      if (state === 'working' && !(pane?.failed && activeAt <= (pane.failedAt ?? 0))) panes.set(paneKey, { workspaceId, monitoring: monitoring === true })
+      else if (!pane?.failed) panes.delete(paneKey)
     }
   }
 }
