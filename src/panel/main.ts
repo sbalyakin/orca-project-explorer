@@ -9,7 +9,7 @@ import { agentIcon, icon, projectIcon, type IconName } from './icons'
 import { readPluginFontCache, restorePluginFont, syncPluginFont } from './fontload'
 import { retry } from './retry'
 import { buildLauncher, type LauncherChoice } from './launcher'
-import { buildCloseConfirm, buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRowMenu, buildTabMenu, closePopover, openPopover, type Popover } from './menu'
+import { buildCloseConfirm, buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRowMenu, buildTabMenu, buildUnsavedConfirm, closePopover, openPopover, type Popover } from './menu'
 import { buildOptionsMenu, buildSortMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { groupTree } from './grouping'
@@ -43,7 +43,7 @@ import { allCollapsed, canRename, filterNodes, foldKey, keepLooks, navigate, pro
 import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordChats, recordPane, workspaceIds, type PaneStates } from './monitoring'
 import { lookFor, parseLooks } from './sidebar'
 import { CSS } from './style'
-import { NO_TABS, tabReader, terminalCloseNote, type RowNode, type TabNode, type TabsView } from './tab-rows'
+import { closeQuestion, NO_TABS, tabReader, terminalCloseNote, type RowNode, type TabNode, type TabsView } from './tab-rows'
 import { shrinkImages } from './thumbs'
 import { installTooltips, setTip } from './tooltip'
 import { signatureOf, treeReader } from './tree-reader'
@@ -997,22 +997,41 @@ function showRenameTab(node: TabNode, x: number, y: number): void {
   const popover = openRowMenu(node, x, y, form)
 }
 
-/** Closes a tab, first asking when that stops a process or a turn. */
+/** Closes a tab, first asking when that stops a process or a turn, or drops unsaved edits. */
 function closeTabRow(node: TabNode, x: number, y: number): void {
-  const close = (): void => void run(() => orca.plugin.request('tab.close', { tab: node.tab }), 'Closing…').then(loadTabs)
+  const close = (): void => void run(async () => {
+    if ('unsaved' in (await orca.plugin.request('tab.close', { tab: node.tab }))) confirmDiscard(node, x, y)
+  }, 'Closing…').then(loadTabs)
   if (node.close === 'never') return
-  if (node.close === 'now') return close()
-  if (node.close === 'confirm') return confirmClose(node, x, y, 'Its agent is working or waiting for you; closing stops the turn.', close)
+  const ask = (busyNote: string, idle?: boolean): void => {
+    const question = closeQuestion(node, idle)
+    if (question === 'none') close()
+    else if (question === 'unsaved') confirmDiscard(node, x, y)
+    else confirmClose(node, x, y, question === 'busy' ? busyNote : '', close)
+  }
+  if (node.close !== 'check') return ask('Its agent is working or waiting for you; closing stops the turn.')
   // A failed check asks, as one that found something running does.
-  void orca.plugin.request('tab.activity', { tab: node.tab }).catch(() => ({ idle: false, running: false, programs: [] })).then(({ idle, programs }) => {
-    if (idle) close()
-    else confirmClose(node, x, y, terminalCloseNote(programs), close)
+  void orca.plugin.request('tab.activity', { tab: node.tab }).catch(() => ({ idle: false, running: false, programs: [] })).then(({ idle, programs }) => ask(terminalCloseNote(programs), idle))
+}
+
+function confirmDiscard(node: TabNode, x: number, y: number): void {
+  const then = (action: () => void) => (): void => {
+    popover.close()
+    action()
+  }
+  const dialog = buildUnsavedConfirm({
+    name: node.label,
+    onCancel: () => popover.close(),
+    onDiscard: then(() => void run(() => orca.plugin.request('tab.close', { tab: node.tab, discard: true }), 'Closing…').then(loadTabs)),
+    onShow: then(() => void openTab(node))
   })
+  const popover = openRowMenu(node, x, y, dialog, undefined, false)
 }
 
 function confirmClose(node: TabNode, x: number, y: number, note: string, close: () => void): void {
   const dialog = buildCloseConfirm({
     name: node.label,
+    pinned: node.tab.pinned === true,
     note,
     onCancel: () => popover.close(),
     onConfirm: () => {

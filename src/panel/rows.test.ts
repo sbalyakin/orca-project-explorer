@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { isOpenable, type Attention, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTab } from '../types'
-import type { TabsView } from './tab-rows'
+import { closeQuestion, type TabsView } from './tab-rows'
 import { allCollapsed, canRename, containerKeys, foldKey, isCurrentRow, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, isUnreadRow, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
 
 function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): WorkspaceNode {
@@ -332,11 +332,25 @@ test('a tab row offers only what its kind allows, and asks before a close that c
   assert.deepEqual(offers(terminalTab('t')), [true, 'check'])
   assert.deepEqual(offers(terminalTab('starting', { terminal: undefined })), [false, 'never'])
   assert.deepEqual(offers(other('browser')), [false, 'now'])
-  assert.deepEqual(offers(other('file')), [false, 'never'])
+  assert.deepEqual(offers(other('file')), [false, 'now'])
   assert.deepEqual(offers(other('other')), [false, 'never'])
-  // A pinned tab stays: no close, so a pinned browser tab has no menu.
-  assert.deepEqual(offers(chatTab('pinned', { pinned: true })), [true, 'never'])
-  assert.deepEqual(offers(other('browser', { pinned: true })), [false, 'never'])
+  // The panel asks about the pin itself.
+  assert.deepEqual(offers(chatTab('pinned', { pinned: true })), [true, 'now'])
+})
+
+test('a close asks one question: about running work, else about a pinned file\'s edits, else about the pin', () => {
+  const question = (tab: WorkspaceTab, idle?: boolean) => closeQuestion(tabRows([tab])[0], idle)
+  const file = (rest: Partial<WorkspaceTab>): WorkspaceTab => ({ kind: 'file', id: 'f', worktree: 'r::/x', title: 'a.ts', ...rest })
+  assert.equal(question(file({})), 'none')
+  assert.equal(question(file({ unsaved: true })), 'none')
+  assert.equal(question(file({ pinned: true })), 'pin')
+  assert.equal(question(file({ pinned: true, unsaved: true })), 'unsaved')
+  assert.equal(question(chatTab('busy', { state: 'working' })), 'busy')
+  assert.equal(question(chatTab('busy', { state: 'working', pinned: true })), 'busy')
+  assert.equal(question(terminalTab('t'), true), 'none')
+  assert.equal(question(terminalTab('t', { pinned: true }), true), 'pin')
+  assert.equal(question(terminalTab('t'), false), 'busy')
+  assert.equal(question(terminalTab('t', { pinned: true }), false), 'busy')
 })
 
 test('only the active tab of the open workspace is marked', () => {

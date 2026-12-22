@@ -217,21 +217,52 @@ function soon(activity: Promise<TerminalActivity>): Promise<TerminalActivity> {
   return Promise.race([activity, late]).finally(() => clearTimeout(timer))
 }
 
-/** What runs in a terminal tab. Its panes are read anew: the panel knows only the shown one. */
-export async function tabActivity(link: OrcaLink, tab: WorkspaceTab): Promise<TerminalActivity> {
+/** What Orca lists now for the tab's workspace; the panel's own list can be 3 s old. */
+async function entriesNow(link: OrcaLink, tab: WorkspaceTab): Promise<Raw[]> {
   const answer = await link.runtime('session.tabs.listAll', {})
-  const panes = rows(isRaw(answer) ? answer.snapshots : [])
+  return rows(isRaw(answer) ? answer.snapshots : [])
     .filter((snapshot) => text(snapshot.worktree) === tab.worktree)
     .flatMap((snapshot) => rows(snapshot.tabs))
-    .filter((entry) => entry.type === 'terminal' && text(entry.parentTabId) === tab.id)
+}
+
+/** What runs in a terminal tab. Its panes are read anew: the panel knows only the shown one. */
+export async function tabActivity(link: OrcaLink, tab: WorkspaceTab): Promise<TerminalActivity> {
+  const panes = (await entriesNow(link, tab)).filter((entry) => entry.type === 'terminal' && text(entry.parentTabId) === tab.id)
   return panesActivity(link, panes)
 }
 
-/** Closes a tab; a split terminal goes with all its panes. */
-export async function closeTab(link: OrcaLink, tab: WorkspaceTab): Promise<void> {
+/** Closes a tab; a split terminal goes with all its panes. A file with unsaved edits stays, unless `discard`. The panel has asked about a pinned one. */
+export async function closeTab(link: OrcaLink, tab: WorkspaceTab, discard = false): Promise<'closed' | 'unsaved'> {
+  if (tab.kind === 'other') throw new Error('This tab cannot be closed')
+  const entries = (await entriesNow(link, tab)).filter((entry) => (text(entry.parentTabId) || text(entry.id)) === tab.id)
+  if (tab.kind === 'file' && !discard) {
+    // Orca's window drops the edits without a question on this call, so only a proven clean file goes.
+    if (entries.length === 0) throw new Error('Orca no longer lists this tab')
+    if (entries[0].isDirty !== false) return 'unsaved'
+  }
+  // Not `tab.pinned`: the user may have pinned or unpinned the tab since the panel's last read.
+  if (!entries.some((entry) => entry.isPinned === true)) {
+    await closeUnpinned(link, tab, discard)
+    return 'closed'
+  }
+  // Orca refuses to close a pinned terminal, and asks its own question about any other pinned tab.
+  const pin = (isPinned: boolean): Promise<unknown> => link.runtime('session.tabs.setTabProps', { ...address(tab), isPinned })
+  await pin(false)
+  try {
+    await closeUnpinned(link, tab, discard)
+  } catch (error) {
+    // shortcut: the tab comes back as the last pinned one, restore its place with `session.tabs.move` if that ever bothers someone
+    await pin(true).catch(() => {
+      throw new Error(`${error instanceof Error ? error.message : String(error)}; the tab was left unpinned`)
+    })
+    throw error
+  }
+  return 'closed'
+}
+
+async function closeUnpinned(link: OrcaLink, tab: WorkspaceTab, discard: boolean): Promise<void> {
   if (tab.kind === 'terminal') return link.cli(['terminal', 'close', '--terminal', handleOf(tab), '--tab', '--json'], 'Could not close the terminal')
-  if (tab.kind !== 'chat' && tab.kind !== 'browser') throw new Error('This tab cannot be closed')
-  const answer = await link.runtime('session.tabs.close', { ...address(tab), reason: 'user' })
+  const answer = await link.runtime('session.tabs.close', { ...address(tab), reason: 'user', ...(discard ? { force: true } : {}) })
   // A refusal answers `closed: true` as well, and the tab stays.
   if (isRaw(answer) && answer.closed === true && answer.refused !== true) return
   const reason = isRaw(answer) ? text(answer.refusalReason) : ''

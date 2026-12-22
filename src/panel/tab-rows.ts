@@ -24,7 +24,7 @@ export type TabNode = {
   attention: Attention
   /** Whether the row's menu offers `Rename`. */
   canRename: boolean
-  /** Decides both the row's cross and the menu's `Close`; `confirm` asks first, since closing stops a process or a turn. */
+  /** Decides both the row's cross and the menu's `Close`; `confirm` asks first, since closing stops a process or a turn. A pinned tab is asked about always. */
   close: 'never' | 'now' | 'confirm' | 'check'
   /** The programs running in a terminal without an agent, maybe none named; an agent's own mark or age says more. */
   running?: string[]
@@ -57,20 +57,28 @@ export function terminalCloseNote(programs: readonly string[]): string {
     : 'Stops everything running in this terminal, in all its panes.'
 }
 
-/** Only what Orca can do to the tab. A close of a pinned tab, or of a file that may hold unsaved edits, is not offered. */
+/** Only what Orca can do to the tab. A file's unsaved edits are checked at the close itself. */
 function tabActions(tab: WorkspaceTab): Pick<TabNode, 'canRename' | 'close'> {
-  const canClose = !tab.pinned
   switch (tab.kind) {
     case 'chat':
-      return { canRename: Boolean(tab.sessionId), close: !canClose ? 'never' : tab.state === 'working' || tab.state === 'waiting' ? 'confirm' : 'now' }
+      return { canRename: Boolean(tab.sessionId), close: tab.state === 'working' || tab.state === 'waiting' ? 'confirm' : 'now' }
     case 'terminal':
       // Both go by the terminal's handle, which Orca gives once it has started it.
-      return { canRename: Boolean(tab.terminal), close: canClose && tab.terminal ? 'check' : 'never' }
+      return { canRename: Boolean(tab.terminal), close: tab.terminal ? 'check' : 'never' }
     case 'browser':
-      return { canRename: false, close: canClose ? 'now' : 'never' }
+    case 'file':
+      return { canRename: false, close: 'now' }
     default:
       return { canRename: false, close: 'never' }
   }
+}
+
+/** What to ask before closing a tab, always one question; `idle` is what the check of a terminal proved. `busy` covers a pin too. */
+export function closeQuestion({ close, tab }: Pick<TabNode, 'close' | 'tab'>, idle = close === 'now'): 'none' | 'pin' | 'unsaved' | 'busy' {
+  if (!idle) return 'busy'
+  // Edits in a tab without a pin are found by the close itself.
+  if (!tab.pinned) return 'none'
+  return tab.unsaved ? 'unsaved' : 'pin'
 }
 
 /** The key starts with the workspace row's own, so each section's copy has rows of its own. */

@@ -52,7 +52,7 @@ Checked 2026-11-18 on the CLI help and the bundle; the CLI rows were not run on 
 | Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide` |
 | Project groups (create, rename, delete, move a project) | None: no host method, no CLI, `project.list` has no group field (Orca 1.4.304, checked 2026-12-10). Groups live only in `profile-state.db`, below |
 | Sleep | None. `worktree.sleep` exists only in Orca's internal RPC |
-| Pin | None. `isPinned` is app-internal |
+| Pin | No host method. Tabs: the internal `session.tabs.setTabProps` (`tab-calls.md`) |
 | Mute Notifications | None. `muteNotifications` is UI-only |
 | Copy path or branch | Not needed; the worker knows both |
 | Open in → editor or Finder | Detour: `open -a <app> <path>` from the worker; it ignores the app list in Orca's settings (`openInApplications`, only readable from `profile-state.db`) |

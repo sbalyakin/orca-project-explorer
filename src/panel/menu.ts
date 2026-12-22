@@ -506,8 +506,31 @@ export function buildDeleteConfirm({ name, failure, onConfirm, onCancel }: Delet
 }
 
 /** Confirmation popover before closing a tab whose process or turn would stop. */
-export function buildCloseConfirm({ name, note, onConfirm, onCancel }: { name: string; note: string; onConfirm: () => void; onCancel: () => void }): HTMLElement {
-  return buildConfirm({ ariaLabel: `Close ${name}`, title: `Close “${name}”?`, note, noteClass: 'confirm-text', confirmLabel: 'Close', onConfirm, onCancel })
+/** `note` says what closing stops, if anything; a pinned tab's question is worded as Orca's own. */
+export function buildCloseConfirm({ name, pinned, note, onConfirm, onCancel }: { name: string; pinned: boolean; note: string; onConfirm: () => void; onCancel: () => void }): HTMLElement {
+  const [title, text] = pinned ? ['Close pinned tab?', `“${name}” is pinned. Are you sure you want to close it? ${note}`.trim()] : [`Close “${name}”?`, note]
+  return buildConfirm({ ariaLabel: `Close ${name}`, title, note: text, noteClass: 'confirm-text', confirmLabel: 'Close', onConfirm, onCancel })
+}
+
+/** Orca's own question. The plugin cannot save Orca's draft, so in place of `Save` it brings the file up, to be saved there. */
+export function buildUnsavedConfirm({ name, onDiscard, onShow, onCancel }: { name: string; onDiscard: () => void; onShow: () => void; onCancel: () => void }): HTMLElement {
+  const root = buildConfirm({
+    ariaLabel: `Unsaved changes in ${name}`,
+    title: 'Unsaved Changes',
+    note: `“${name}” has unsaved changes. To keep them, show the file and save it there.`,
+    noteClass: 'confirm-text',
+    confirmLabel: 'Don’t Save',
+    onConfirm: onDiscard,
+    onCancel
+  })
+  // As in Orca's own question, only the way that keeps the edits stands out.
+  root.querySelector('.btn.destructive')?.classList.remove('destructive')
+  const show = el('button', 'btn primary')
+  show.type = 'button'
+  show.textContent = 'Show File'
+  show.addEventListener('click', onShow)
+  root.querySelector('.confirm-actions')?.append(show)
+  return root
 }
 
 type ConfirmOptions = { ariaLabel: string; title: string; note: string; noteClass: string; confirmLabel: string; onConfirm: () => void; onCancel: () => void }

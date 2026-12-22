@@ -36,7 +36,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 
 ### Workspace actions and the `+` menu
 - Rename workspaces, mark them read or unread, and delete linked worktrees or non-root folder workspaces directly from the tree.
-- Close a chat, a terminal or a browser tab with the cross that appears when you hover its row. Right-click the row for its menu: `Rename` and `Close` for a chat or a terminal, `Close` for a browser tab. Closing a terminal where something is running, or a chat whose agent is working or waiting for you, asks first. Pinned tabs cannot be closed from the tree, and file tabs have no menu.
+- Close a tab with the cross that appears when you hover its row. Right-click the row for its menu: `Rename` and `Close` for a chat or a terminal, `Close` for a browser or file tab. Closing a terminal where something is running, or a chat whose agent is working or waiting for you, asks first. So does closing a file with unsaved changes: `Don’t Save` drops them, `Show File` opens the file so you can save it. Closing a pinned tab always asks.
 - The header `+` button lets you trigger Orca's **Create new workspace** dialog or **Create new tab** with an inline project picker.
 
 ### Grouping, sorting, and display options

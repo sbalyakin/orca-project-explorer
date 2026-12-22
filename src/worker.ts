@@ -122,13 +122,12 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => De
   orca.panels.handle('tab.activity', ({ tab }) => tabActivity(link, tab))
 
   /** Closes under way. A row keeps its cross until the next tab read, so a double click asks twice; the second would fail on a tab already gone. */
-  const closing = new Map<string, Promise<void>>()
-  orca.panels.handle('tab.close', async ({ tab }) => {
+  const closing = new Map<string, ReturnType<typeof closeTab>>()
+  orca.panels.handle('tab.close', async ({ tab, discard }) => {
     const key = `${tab.worktree} ${tab.id}`
-    const close = closing.get(key) ?? closeTab(link, tab).finally(() => closing.delete(key))
+    const close = closing.get(key) ?? closeTab(link, tab, discard === true).finally(() => closing.delete(key))
     closing.set(key, close)
-    await close
-    return { ok: true as const }
+    return (await close) === 'unsaved' ? { unsaved: true as const } : { ok: true as const }
   })
 
   orca.panels.handle('workspace.rename', async ({ workspaceId, name }) => {

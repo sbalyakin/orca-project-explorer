@@ -252,6 +252,8 @@ const worktree = 'r2::/Users/me/hacks::workspace:abc'
 const chatTab: WorkspaceTab = { kind: 'chat', id: 'agent-session:s1', worktree, title: 'Fix', sessionId: 's1' }
 const terminalTab: WorkspaceTab = { kind: 'terminal', id: 't1', worktree, title: 'zsh', leafId: 'l2', paneKey: 't1:l2', terminal: 'term_1' }
 const browserTab: WorkspaceTab = { kind: 'browser', id: 'b1', worktree, title: 'Docs' }
+/** The read of the pin before every close. */
+const listCall = ['runtime', 'session.tabs.listAll', {}]
 
 test('opening a tab shows its workspace first, then the tab; a terminal also names its pane', async () => {
   // The reply still names the previous tab: Orca answers before it has switched.
@@ -292,12 +294,72 @@ test('a terminal closes whole through the CLI, a chat and a browser tab by an in
   const { worker, order } = await mount({ runtime: { 'session.tabs.close': { closed: true, retirementConfirmed: true } } })
   for (const tab of [terminalTab, chatTab, browserTab]) assert.deepEqual(await worker.request('tab.close', { tab }), { ok: true })
   assert.deepEqual(order, [
+    listCall,
     ['cli', 'terminal', 'close', '--terminal', 'term_1', '--tab', '--json'],
+    listCall,
     ['runtime', 'session.tabs.close', { worktree: `id:${worktree}`, tabId: 'agent-session:s1', reason: 'user' }],
+    listCall,
     ['runtime', 'session.tabs.close', { worktree: `id:${worktree}`, tabId: 'b1', reason: 'user' }]
   ])
-  await assert.rejects(() => worker.request('tab.close', { tab: { ...browserTab, kind: 'file' } }), /cannot be closed/)
-  assert.equal(order.length, 3)
+  await assert.rejects(() => worker.request('tab.close', { tab: { ...browserTab, kind: 'other' } }), /cannot be closed/)
+  assert.equal(order.length, 6)
+  await worker.deactivate()
+})
+
+test('a file closes at once only when Orca says it is saved now; unsaved edits go only with `discard`', async () => {
+  const fileTab: WorkspaceTab = { ...browserTab, kind: 'file', id: 'f1' }
+  const close = async (listed: object[], discard?: true) => {
+    const { worker, order } = await mount({ runtime: { 'session.tabs.listAll': { snapshots: [snapshot(worktree, listed as { type: string; id: string }[])] }, 'session.tabs.close': { closed: true } } })
+    try {
+      const answer = await worker.request('tab.close', { tab: fileTab, ...(discard ? { discard } : {}) })
+      return [answer, order.filter(([, method]) => method === 'session.tabs.close').map(([, , params]) => params)]
+    } finally {
+      await worker.deactivate()
+    }
+  }
+  const call = { worktree: `id:${worktree}`, tabId: 'f1', reason: 'user' }
+  const file = { type: 'file', id: 'f1' }
+  assert.deepEqual(await close([{ ...file, isDirty: false }]), [{ ok: true }, [call]])
+  assert.deepEqual(await close([{ ...file, isDirty: true }]), [{ unsaved: true }, []])
+  // An Orca that stops telling must not cost the user their edits.
+  assert.deepEqual(await close([file]), [{ unsaved: true }, []])
+  assert.deepEqual(await close([{ ...file, isDirty: true }], true), [{ ok: true }, [{ ...call, force: true }]])
+  await assert.rejects(() => close([]), /no longer lists/)
+})
+
+test('a pinned tab is unpinned to be closed, and pinned again when the close fails', async () => {
+  const pin = (tabId: string, isPinned: boolean) => ['runtime', 'session.tabs.setTabProps', { worktree: `id:${worktree}`, tabId, isPinned }]
+  const listed = [browser('b1', { isPinned: true }), pane('t1', 'l1', 'l2', { isPinned: true }), pane('t1', 'l2', 'l2', { isPinned: true })]
+  const good = await mount({ snapshots: [snapshot(worktree, listed)], runtime: { 'session.tabs.close': { closed: true } } })
+  // The panel's list is old: Orca says the tab is pinned now.
+  await good.worker.request('tab.close', { tab: browserTab })
+  assert.deepEqual(good.order, [listCall, pin('b1', false), ['runtime', 'session.tabs.close', { worktree: `id:${worktree}`, tabId: 'b1', reason: 'user' }]])
+  await good.worker.deactivate()
+  const bad = await mount({ snapshots: [snapshot(worktree, listed)], cliError: 'terminal_not_found' })
+  await assert.rejects(() => bad.worker.request('tab.close', { tab: { ...terminalTab, pinned: true } }), /terminal_not_found$/)
+  assert.deepEqual(bad.order.filter(([, method]) => method === 'session.tabs.setTabProps'), [pin('t1', false), pin('t1', true)])
+  await bad.worker.deactivate()
+})
+
+test('a tab the user unpinned since the panel\'s last read is not pinned again by a failed close', async () => {
+  const { worker, order } = await mount({ snapshots: [snapshot(worktree, [browser('b1')])], runtime: { 'session.tabs.close': new Error('tab_not_found') } })
+  await assert.rejects(() => worker.request('tab.close', { tab: { ...browserTab, pinned: true } }), /tab_not_found/)
+  assert.deepEqual(order.map(([, method]) => method), ['session.tabs.listAll', 'session.tabs.close'])
+  await worker.deactivate()
+})
+
+test('a failed close that cannot pin the tab again says both', async () => {
+  const link: OrcaLink = {
+    ...orcaLink(),
+    runtime: async (method, params) => {
+      if (method === 'session.tabs.listAll') return { snapshots: [snapshot(worktree, [browser('b1', { isPinned: true })])] }
+      if (method === 'session.tabs.close') throw new Error('close_failed')
+      if (params.isPinned === true) throw new Error('pin_failed')
+      return {}
+    }
+  }
+  const { worker } = await mount({ link })
+  await assert.rejects(() => worker.request('tab.close', { tab: browserTab }), /close_failed; the tab was left unpinned/)
   await worker.deactivate()
 })
 
@@ -354,16 +416,17 @@ test('a terminal Orca is slow to check does not hold up the tab list', async () 
 test('a second close of a tab during the first shares its outcome; a later one asks Orca again', async () => {
   let answer = (_: unknown): void => {}
   const { worker, order } = await mount({ runtime: { 'session.tabs.close': new Promise((done) => (answer = done)) } })
+  const asked = () => order.filter(([, method]) => method === 'session.tabs.close').length
   const closes = [worker.request('tab.close', { tab: chatTab }), worker.request('tab.close', { tab: chatTab })]
   // A timer runs only after both requests have reached the worker's handler.
   await new Promise((done) => setTimeout(done))
-  assert.equal(order.length, 1)
+  assert.equal(asked(), 1)
   const other = worker.request('tab.close', { tab: browserTab })
   answer({ closed: true })
   assert.deepEqual(await Promise.all([...closes, other]), [{ ok: true }, { ok: true }, { ok: true }])
-  assert.equal(order.length, 2)
+  assert.equal(asked(), 2)
   await worker.request('tab.close', { tab: chatTab })
-  assert.equal(order.length, 3)
+  assert.equal(asked(), 3)
   await worker.deactivate()
 })
 
@@ -392,7 +455,7 @@ test('a terminal Orca has not started yet is neither renamed nor closed', async 
   const { terminal: _, ...tab } = terminalTab
   await assert.rejects(() => worker.request('tab.rename', { tab, name: 'x' }), /not started/)
   await assert.rejects(() => worker.request('tab.close', { tab }), /not started/)
-  assert.deepEqual(order, [])
+  assert.deepEqual(order, [listCall])
   await worker.deactivate()
 })
 

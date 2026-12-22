@@ -41,8 +41,8 @@ declare module 'orca' {
     'tab.rename': { input: { tab: WorkspaceTab; name: string }; output: { ok: true } }
     /** What runs in a terminal tab now, asked before closing it. */
     'tab.activity': { input: { tab: WorkspaceTab }; output: TerminalActivity }
-    /** Closes a chat, a terminal (all its panes) or a browser tab. */
-    'tab.close': { input: { tab: WorkspaceTab }; output: { ok: true } }
+    /** Closes a chat, a terminal (all its panes), a browser or a file tab. A file with unsaved edits stays open and answers `unsaved`, unless `discard` drops them. */
+    'tab.close': { input: { tab: WorkspaceTab; discard?: true }; output: { ok: true } | { unsaved: true } }
     /** The pane keys of the agents Orca lists now, or null when the CLI is missing or fails. */
     'agents.panes': { output: string[] | null }
     /** Agents Orca detects on this host (enabled in Settings → Agents), or null when the CLI is missing or fails. */
