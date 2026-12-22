@@ -12,7 +12,8 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/host-data.md` | Changing what `tree.load` returns, ids, project icons, agent status |
 | `docs/timing.md` | Changing how rows are rebuilt or reused, or the cost of `applyMonitoring`/`assignMarks`; before measuring render speed |
 | `docs/tree.md` | Changing rows, the tree's node kinds, status marks, indent or guides |
-| `docs/display-options.md` | Changing the Display options window or one of its settings: group by, text after the name, folder marks, tree guides, density |
+| `docs/tabs.md` | Changing where tab rows get their data, `tabs.load` or its polling; the tabs vanished after an Orca update |
+| `docs/display-options.md` | Changing the Display options window or one of its settings: group by, text after the name, folder marks, tree guides, density, tabs |
 | `docs/sorting.md` | Changing the `Sort by` button, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |
 | `docs/menu.md` | Changing the menu, the flyout, icons, or comparing with Orca's own menu |
@@ -42,7 +43,7 @@ Orca reloads the plugin when its files change, so no manual reload is needed. `p
 
 ## Rules
 
-- New non-trivial logic gets a node test beside it. The panel is covered only where it is pure (`rows.ts`, `grouping.ts`, `display.ts`, `layout.ts`); put new arithmetic or decisions there, not in `view.ts`, and check the rest on the live panel.
+- New non-trivial logic gets a node test beside it. The panel is covered only where it is pure (`rows.ts`, `grouping.ts`, `display.ts`, `layout.ts`, `tab-rows.ts`, `tree-reader.ts`); put new arithmetic or decisions there, not in `view.ts`, and check the rest on the live panel.
 - Never put secrets in code or docs. Never close or delete a user's tabs, sessions or data except test tabs you opened.
 
 ## Keeping docs current

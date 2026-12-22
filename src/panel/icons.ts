@@ -47,7 +47,12 @@ const PANEL_ICONS = {
   folderPlus: 'FolderPlus',
   folderInput: 'FolderInput',
   folderOutput: 'FolderOutput',
-  folderX: 'FolderX'
+  folderX: 'FolderX',
+  browser: 'Globe',
+  file: 'FileText',
+  appWindow: 'AppWindow',
+  running: 'Play',
+  fork: 'GitFork'
 } as const
 
 export type IconName = keyof typeof PANEL_ICONS
@@ -78,15 +83,43 @@ export function icon(name: IconName): SVGSVGElement {
 
 // ---------------------------------------------------------------- agents
 
+/** Only for Orca's own static icons (build.py and below), parsed as XML, never built from user input. */
+function staticSvg(svg: string): Element {
+  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+  const node = document.importNode(parsed, true)
+  node.setAttribute('class', 'agent-icon')
+  return node
+}
+
+/** Orca's `GenericTerminalIcon` (`ShellIcon.tsx`), the mark of a terminal in its tab bar: black in both themes. */
+const TERMINAL_TILE =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<rect x="1.5" y="3" width="21" height="18" rx="2.5" fill="#000" stroke="none"/><path d="M6 7.5 L11.5 12 L6 16.5" stroke-width="3.2"/><path d="M12.5 16.5 L18 16.5" stroke-width="2.6"/></svg>'
+
+export function terminalIcon(): Element {
+  return staticSvg(TERMINAL_TILE)
+}
+
+/** A browser tab's site icon; Orca's blue globe without one, or when its image is broken. */
+export function browserIcon(favicon: string | undefined): Element {
+  const globe = icon('browser')
+  globe.classList.add('browser-globe')
+  if (!favicon) return globe
+  const image = document.createElement('img')
+  // `agent-icon` gives it the size of the other tab icons, in the row and in the tooltip.
+  image.className = 'agent-icon favicon'
+  image.alt = ''
+  image.draggable = false
+  image.addEventListener('error', () => image.replaceWith(globe), { once: true })
+  image.src = favicon
+  return image
+}
+
 /** The mark for an agent, drawn as Orca draws it: its own glyph, its bundled favicon, or a letter. */
 export function agentIcon(agent: string, label: string): Element {
   const svg = AGENT_SVGS[agent]
   if (svg) {
-    // The strings are Orca's own static icons (build.py), parsed as XML, never built from user input.
-    const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
-    const node = document.importNode(parsed, true)
-    node.setAttribute('class', 'agent-icon')
-    return node
+    return staticSvg(svg)
   }
   const png = AGENT_PNGS[agent]
   if (png) {

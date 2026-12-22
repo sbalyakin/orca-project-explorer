@@ -58,7 +58,12 @@ export const TIME_LABELS: Record<TimeMode, { short: string; full: string }> = {
   hide: { short: 'Hide', full: 'Hide time since last activity' }
 }
 
-export const GROUP_MODES = ['none', 'folder', 'status'] as const
+export const TABS_MODES = ['hide', 'show'] as const
+export type TabsMode = (typeof TABS_MODES)[number]
+
+export const DEFAULT_TABS: TabsMode = 'hide'
+
+export const GROUP_MODES =['none', 'folder', 'status'] as const
 export type GroupMode = (typeof GROUP_MODES)[number]
 
 export const DEFAULT_GROUP: GroupMode = 'none'
@@ -101,6 +106,7 @@ export type DisplayOptions = {
   guides: GuideMode
   density: DensityMode
   time: TimeMode
+  tabs: TabsMode
 }
 
 /** The title of each setting in the Display options window; `docs/display-options.md` must describe every one (see `docs.test.ts`). */
@@ -110,7 +116,8 @@ export const SETTING_TITLES: Record<Exclude<keyof DisplayOptions, 'sort' | 'sort
   folders: 'Folders',
   guides: 'Tree guides',
   density: 'Density',
-  time: 'Activity time'
+  time: 'Activity time',
+  tabs: 'Tabs'
 }
 
 export const DEFAULT_DISPLAY: DisplayOptions = {
@@ -121,7 +128,8 @@ export const DEFAULT_DISPLAY: DisplayOptions = {
   folders: DEFAULT_FOLDER_MARK,
   guides: DEFAULT_GUIDES,
   density: DEFAULT_DENSITY,
-  time: DEFAULT_TIME
+  time: DEFAULT_TIME,
+  tabs: DEFAULT_TABS
 }
 
 /** The saved choice; anything unreadable gives the default. */
@@ -136,7 +144,8 @@ export function parseDisplay(stored: unknown): DisplayOptions {
     folders: FOLDER_MARKS.find((mark) => mark === saved.folders) ?? DEFAULT_FOLDER_MARK,
     guides: GUIDE_MODES.find((mode) => mode === saved.guides) ?? DEFAULT_GUIDES,
     density: DENSITY_MODES.find((mode) => mode === saved.density) ?? DEFAULT_DENSITY,
-    time: TIME_MODES.find((mode) => mode === saved.time) ?? DEFAULT_TIME
+    time: TIME_MODES.find((mode) => mode === saved.time) ?? DEFAULT_TIME,
+    tabs: TABS_MODES.find((mode) => mode === saved.tabs) ?? DEFAULT_TABS
   }
 }
 

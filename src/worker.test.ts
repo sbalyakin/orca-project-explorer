@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
+import type { OrcaLink } from './orca-link'
+import type { ProjectTree } from './types'
 import * as main from './worker'
 
 const project = { id: 'p1', name: 'app', kind: 'git', hostId: 'local', path: '/Users/me/Space/app' }
@@ -26,6 +28,35 @@ test('loads projects and workspaces as one tree', async () => {
   const tree = await worker.request('tree.load')
   assert.equal(tree.nodes.length, 1)
   assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('a status read follows Orca from unread to working, keeps the icons and starts no CLI', async () => {
+  let unread = true
+  const calls: string[] = []
+  const link: OrcaLink = {
+    runtime: async (method) => void calls.push(method),
+    cli: async (args) => void calls.push(args.join(' ')),
+    agentList: async () => (calls.push('agent list'), null),
+    projectLooks: async () => (calls.push('project list'), new Map([['p1', { color: '#123456' }]]))
+  }
+  const h = mockHost({
+    capabilities: ['workspace:read', 'storage:own'],
+    results: {
+      'project.list': { projects: [project], truncated: false },
+      'workspace.list': () => ({ workspaces: [{ ...workspace, status: { state: unread ? 'done' : 'working', unread, terminalCount: 1, lastActivityAt: 1000 } }], truncated: false })
+    }
+  })
+  const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link, () => null) }, { host: h })
+  const marks = ({ nodes }: ProjectTree) => {
+    const node = nodes[0]!.children[0]!
+    return node.kind === 'workspace' ? [node.attention, node.unread, node.color] : []
+  }
+  assert.deepEqual(marks(await worker.request('tree.load')), ['unread', true, undefined])
+  assert.deepEqual(calls, ['project list'])
+  unread = false
+  assert.deepEqual(marks(await worker.request('tree.status')), ['working', undefined, '#123456'])
+  assert.deepEqual(calls, ['project list'])
   await worker.deactivate()
 })
 

@@ -1,0 +1,381 @@
+// The worker's tab requests, with the link to Orca replaced by recorded answers (shapes from Orca 1.4.317).
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { orcaLink, type OrcaLink } from './orca-link'
+import type { WorkspaceTab } from './types'
+import { activateWith } from './worker'
+
+const workspaces = [
+  { id: 'identity:wt2:local:app', kind: 'worktree', projectId: 'p1', path: '/Users/me/app' },
+  { id: 'r2::/Users/me/hacks', kind: 'folder', projectId: 'r2', path: '/Users/me/hacks' },
+  { id: 'r2::/Users/me/hacks::workspace:abc', kind: 'folder', projectId: 'r2', path: '/Users/me/hacks' }
+].map((row) => ({ ...row, name: row.id, project: 'app', branch: null, hostId: 'local' }))
+
+const chat = (sessionId: string, rest: object = {}) => ({ type: 'agent-session', id: `agent-session:${sessionId}`, sessionId, title: sessionId, agent: 'claude', isActive: false, ...rest })
+const pane = (tab: string, leaf: string, activeLeafId: string, rest: object = {}) => ({
+  type: 'terminal', id: `${tab}::${leaf}`, parentTabId: tab, leafId: leaf, title: `${tab} ${leaf}`, customTitle: null, parentLayout: { activeLeafId }, isActive: false, status: 'ready', terminal: `term_${leaf}`, ...rest
+})
+const browser = (id: string, rest: object = {}) => ({ type: 'browser', id, title: id, url: 'https://example.com', isPinned: false, isActive: false, ...rest })
+/** One snapshot of `session.tabs.listAll`; without `orders` its one group lists the tabs as given. */
+function snapshot(worktree: string, tabs: { type: string; id: string; parentTabId?: string }[], rest: object = {}, orders = [tabs.map((tab) => tab.parentTabId ?? tab.id)]) {
+  return { worktree, activeTabId: null, tabGroups: orders.map((tabOrder, index) => ({ id: `g${index}`, tabOrder })), tabs, ...rest }
+}
+
+/** Mounts the worker on a fake Orca; `order` records host, runtime and CLI calls as one list. */
+async function mount(answers: { snapshots?: unknown; runtime?: Record<string, unknown>; cliError?: string; agentList?: string; demo?: boolean; link?: OrcaLink }) {
+  const order: unknown[][] = []
+  const link: OrcaLink = answers.link ?? {
+    runtime: async (method, params) => {
+      order.push(['runtime', method, params])
+      const answer = answers.runtime?.[method] ?? { snapshots: answers.snapshots }
+      if (answer instanceof Error) throw answer
+      return answer
+    },
+    cli: async (args) => {
+      order.push(['cli', ...args])
+      if (answers.cliError) throw new Error(answers.cliError)
+    },
+    agentList: async () => {
+      order.push(['agentList'])
+      return answers.agentList ?? null
+    },
+    projectLooks: async () => new Map()
+  }
+  const host = mockHost({
+    capabilities: ['workspace:read', 'workspace:write', 'agent:read', 'storage:own'],
+    results: {
+      'workspace.list': { workspaces, truncated: false },
+      'workspace.open': (params: unknown) => {
+        order.push(['workspace.open', params])
+        return { opened: true }
+      }
+    }
+  })
+  const worker = await mountWorker({ default: (orca) => activateWith(orca, link, () => (answers.demo ? { favorites: false } : null)) }, { host })
+  return { worker, order }
+}
+
+/** The tabs of the plain worktree `app`, from one snapshot. */
+async function appTabs(tabs: Parameters<typeof snapshot>[1], rest?: object, orders?: string[][]) {
+  const { worker } = await mount({ snapshots: [snapshot('r1::/Users/me/app', tabs, rest, orders)] })
+  const found = await worker.request('tabs.load')
+  await worker.deactivate()
+  return found['identity:wt2:local:app'] ?? []
+}
+
+const idsOf =(tabs: Record<string, { id: string }[]>) => Object.fromEntries(Object.entries(tabs).map(([id, list]) => [id, list.map((tab) => tab.id)]))
+
+test('each workspace gets its own tabs, matched by folder and ::workspace: suffix; others are dropped', async () => {
+  const { worker } = await mount({
+    snapshots: [
+      snapshot('folder:123', [chat('no-path')]),
+      snapshot('r9::/Users/me/elsewhere', [chat('no-row')]),
+      snapshot('r1::/Users/me/app/', [chat('a')]),
+      snapshot('r2::/Users/me/hacks::workspace:abc', [chat('c')]),
+      snapshot('r2::/Users/me/hacks', [chat('b')])
+    ]
+  })
+  assert.deepEqual(idsOf(await worker.request('tabs.load')), {
+    'identity:wt2:local:app': ['agent-session:a'],
+    'r2::/Users/me/hacks': ['agent-session:b'],
+    'r2::/Users/me/hacks::workspace:abc': ['agent-session:c']
+  })
+  await worker.deactivate()
+})
+
+test('the panes of a split terminal are one tab, described by the active pane, else the first', async () => {
+  const worktree = 'r1::/Users/me/app'
+  assert.deepEqual(await appTabs([pane('t1', 'l1', 'l2'), pane('t1', 'l2', 'l2'), pane('t2', 'm1', 'gone'), pane('t2', 'm2', 'gone')]), [
+    { kind: 'terminal', id: 't1', worktree, title: 't1 l2', leafId: 'l2', paneKey: 't1:l2', terminal: 'term_l2' },
+    { kind: 'terminal', id: 't2', worktree, title: 't2 m1', leafId: 'm1', paneKey: 't2:m1', terminal: 'term_m1' }
+  ])
+})
+
+test('tabs follow the order of each tab group, groups in the order listed; one in no group comes last', async () => {
+  const tabs = [chat('stray'), chat('a'), pane('t1', 'l1', 'l1'), browser('b1'), chat('z')]
+  const orders = [['b1', 't1'], ['agent-session:z', 'closed', 'agent-session:a']]
+  assert.deepEqual((await appTabs(tabs, {}, orders)).map((tab) => tab.id), ['b1', 't1', 'agent-session:z', 'agent-session:a', 'agent-session:stray'])
+})
+
+test('markdown is a file, an unknown type is kept as other, and a tab without a title is named by its kind', async () => {
+  const tabs = [browser('b1'), { type: 'file', id: 'f1', title: 'a.ts' }, { type: 'markdown', id: 'm1', title: 'README.md' }, { type: 'canvas', id: 'x1', title: '' }, chat('a', { title: ' ' })]
+  assert.deepEqual((await appTabs(tabs)).map(({ kind, title }) => [kind, title]), [
+    ['browser', 'b1'], ['file', 'a.ts'], ['file', 'README.md'], ['other', 'Tab'], ['chat', 'Chat']
+  ])
+})
+
+test('a chat carries its agent, state and last activity; a new chat has neither state nor time', async () => {
+  const status = (state: string, mainState: string) => ({ chatStatus: { state, mainAgent: { state: mainState, stateStartedAt: 1000 }, updatedAt: 5000 } })
+  const tabs = [chat('done', status('done', 'done')), chat('busy', status('working', 'working')), chat('asks', status('blocked', 'blocked')), chat('new')]
+  const found = await appTabs(tabs)
+  // Orca touches `updatedAt` of an idle chat too, so a finished one is dated by the end of its turn.
+  assert.deepEqual(found.map(({ sessionId, state, activeAt }) => [sessionId, state, activeAt]), [
+    ['done', 'done', 1000], ['busy', 'working', 5000], ['asks', 'waiting', 5000], ['new', undefined, undefined]
+  ])
+  assert.equal(found[0].agent, 'claude')
+})
+
+test('a chat forked from another says so', async () => {
+  assert.deepEqual((await appTabs([chat('a', { forked: true }), chat('b')])).map(({ forked }) => forked), [true, undefined])
+})
+
+const FAVICON = `data:image/png;base64,${'iVBORw0KGgo+/'.repeat(150)}==`
+
+test('a browser tab carries the favicon image Orca has ready, unchanged', async () => {
+  assert.deepEqual((await appTabs([browser('b1', { faviconUrl: FAVICON })])).map(({ id, favicon }) => [id, favicon]), [['b1', FAVICON]])
+})
+
+test('a favicon that is not an image the panel can draw is left out, and every tab stays listed', async () => {
+  const values = { address: 'https://example.com/favicon.ico', none: 'data:,', null: null, number: 7, object: { url: FAVICON } }
+  const tabs = [...Object.entries(values).map(([id, faviconUrl]) => browser(id, { faviconUrl })), browser('missing'), browser('ready', { faviconUrl: FAVICON })]
+  assert.deepEqual((await appTabs(tabs)).map((tab) => [tab.id, 'favicon' in tab]), [
+    ['address', false], ['none', false], ['null', false], ['number', false], ['object', false], ['missing', false], ['ready', true]
+  ])
+})
+
+test('only a browser tab carries a favicon', async () => {
+  const faviconUrl = FAVICON
+  const tabs = [chat('a', { faviconUrl }), pane('t1', 'l1', 'l1', { faviconUrl }), { type: 'file', id: 'f1', title: 'a.ts', faviconUrl }, { type: 'markdown', id: 'm1', title: 'b.md', faviconUrl }, browser('b1', { faviconUrl })]
+  assert.deepEqual((await appTabs(tabs)).map((tab) => [tab.id, 'favicon' in tab]), [
+    ['agent-session:a', false], ['t1', false], ['f1', false], ['m1', false], ['b1', true]
+  ])
+})
+
+test('the active tab comes from the snapshot, a split terminal by its parent; pinned tabs say so', async () => {
+  const tabs = [chat('a', { isPinned: true, isActive: true }), pane('t1', 'l1', 'l1'), pane('t1', 'l2', 'l1')]
+  const marks = async (activeTabId: string) => (await appTabs(tabs, { activeTabId })).map(({ id, active, pinned }) => [id, active, pinned])
+  assert.deepEqual(await marks('t1::l2'), [['agent-session:a', undefined, true], ['t1', true, undefined]])
+  assert.deepEqual(await marks('agent-session:a'), [['agent-session:a', true, true], ['t1', undefined, undefined]])
+})
+
+test('a tab is unread when an agent in it finished after the user last looked; without Orca\'s read times none is', async () => {
+  const ended = (id: string) => ({ chatStatus: { state: id === 'busy' || id === 'background' ? 'working' : 'done', mainAgent: { state: id === 'busy' ? 'working' : 'done', stateStartedAt: 1000 }, updatedAt: 5000 } })
+  const agent = (rest: object = {}) => ({ agentStatus: { state: 'done', stateStartedAt: 1000, ...rest } })
+  const chats = ['fresh', 'seen', 'never', 'busy', 'background', 'nameless']
+  const tabs = [
+    ...chats.map((id) => chat(id, ended(id))), chat('new'),
+    pane('t1', 'l1', 'l1'), pane('t1', 'l2', 'l1', agent()), pane('t2', 'l1', 'l1', agent()), pane('t3', 'l1', 'l1', agent({ restoredUnconfirmed: true }))
+  ]
+  const associations = [...chats.slice(0, 5), 'new'].map((sessionId) => ({ sessionId, paneKey: `p:${sessionId}` }))
+  const snapshots = [snapshot('r1::/Users/me/app', tabs, { agentSenderAssociations: { associations } })]
+  const unread = async (marks: unknown) => {
+    const { worker } = await mount({ snapshots, runtime: { 'agentActivity.marks': marks } })
+    const found = (await worker.request('tabs.load'))['identity:wt2:local:app']
+    await worker.deactivate()
+    assert.equal(found.length, 10)
+    return found.filter((tab) => tab.unread).map((tab) => tab.id)
+  }
+  const acknowledgedAgentsByPaneKey = { 'p:fresh': 999, 'p:seen': 1000, 't1:l2': 999, 't2:l1': 1001 }
+  assert.deepEqual(await unread({ marks: { acknowledgedAgentsByPaneKey } }), ['agent-session:fresh', 'agent-session:never', 'agent-session:background', 't1'])
+  assert.deepEqual(await unread(new Error('method_not_found')), [])
+})
+
+test('demo mode shows no real tabs and does not ask Orca for them', async () => {
+  const { worker, order } = await mount({ demo: true, snapshots: [snapshot('r1::/Users/me/app', [chat('secret')])] })
+  assert.deepEqual(await worker.request('tabs.load'), {})
+  assert.deepEqual(order, [])
+  await worker.deactivate()
+})
+
+test('a tab list Orca refuses or answers in another shape is an error, not an empty list', async () => {
+  const changed = await mount({ snapshots: 'moved' })
+  await assert.rejects(() => changed.worker.request('tabs.load'), /unknown tab list/)
+  await changed.worker.deactivate()
+  const refused = await mount({ runtime: { 'session.tabs.listAll': new Error('method_not_found') } })
+  await assert.rejects(() => refused.worker.request('tabs.load'), /method_not_found/)
+  await refused.worker.deactivate()
+})
+
+test('the runtime client stays on this Mac whatever the environment says', async () => {
+  const used: unknown[] = []
+  /** Takes a remote address as Orca's client does: a left-out argument falls back to the environment. */
+  class RecordedClient {
+    constructor(_: undefined, _timeout: number, pairing: unknown = process.env.ORCA_PAIRING_CODE ?? process.env.ORCA_REMOTE_PAIRING, environment: unknown = process.env.ORCA_ENVIRONMENT) {
+      used.push(pairing, environment)
+    }
+    async call() {
+      return { result: { snapshots: [] } }
+    }
+  }
+  const names = ['ORCA_PAIRING_CODE', 'ORCA_REMOTE_PAIRING', 'ORCA_ENVIRONMENT']
+  const before = names.map((name) => process.env[name])
+  for (const name of names) process.env[name] = 'elsewhere'
+  try {
+    const { worker } = await mount({ link: orcaLink(() => RecordedClient) })
+    await worker.request('tabs.load')
+    await worker.deactivate()
+    // Two calls: the tab list and the read times.
+    assert.deepEqual(used, [null, null, null, null])
+  } finally {
+    names.forEach((name, index) => {
+      if (before[index] === undefined) delete process.env[name]
+      else process.env[name] = before[index]
+    })
+  }
+})
+
+const worktree = 'r2::/Users/me/hacks::workspace:abc'
+const chatTab: WorkspaceTab = { kind: 'chat', id: 'agent-session:s1', worktree, title: 'Fix', sessionId: 's1' }
+const terminalTab: WorkspaceTab = { kind: 'terminal', id: 't1', worktree, title: 'zsh', leafId: 'l2', paneKey: 't1:l2', terminal: 'term_1' }
+const browserTab: WorkspaceTab = { kind: 'browser', id: 'b1', worktree, title: 'Docs' }
+
+test('opening a tab shows its workspace first, then the tab; a terminal also names its pane', async () => {
+  // The reply still names the previous tab: Orca answers before it has switched.
+  const { worker, order } = await mount({ runtime: { 'session.tabs.activate': { activeTabId: 'agent-session:previous' } } })
+  assert.deepEqual(await worker.request('tab.open', { workspaceId: 'w1', tab: chatTab }), { opened: true })
+  await worker.request('tab.open', { workspaceId: 'w1', tab: terminalTab })
+  assert.deepEqual(order, [
+    ['workspace.open', { workspaceId: 'w1' }],
+    ['runtime', 'session.tabs.activate', { worktree: `id:${worktree}`, tabId: 'agent-session:s1' }],
+    ['workspace.open', { workspaceId: 'w1' }],
+    ['runtime', 'session.tabs.activate', { worktree: `id:${worktree}`, tabId: 't1', leafId: 'l2' }]
+  ])
+  await worker.deactivate()
+})
+
+test('a tab that cannot be shown is reported, and its workspace stays open', async () => {
+  const { worker, order } = await mount({ runtime: { 'session.tabs.activate': new Error('tab_not_found') } })
+  await assert.rejects(() => worker.request('tab.open', { workspaceId: 'w1', tab: chatTab }), /tab_not_found/)
+  assert.deepEqual(order.map(([call]) => call), ['workspace.open', 'runtime'])
+  await worker.deactivate()
+})
+
+test('a chat and a terminal are renamed through the CLI with a trimmed name; a blank one is refused', async () => {
+  const { worker, order } = await mount({})
+  await worker.request('tab.rename', { tab: chatTab, name: '  Release ' })
+  await worker.request('tab.rename', { tab: terminalTab, name: 'build\n' })
+  assert.deepEqual(order, [
+    ['cli', 'chat', 'rename', '--session', 's1', '--name', 'Release', '--json'],
+    ['cli', 'terminal', 'rename', '--terminal', 'term_1', '--title', 'build', '--json']
+  ])
+  await assert.rejects(() => worker.request('tab.rename', { tab: chatTab, name: '  ' }), /name is required/)
+  await assert.rejects(() => worker.request('tab.rename', { tab: browserTab, name: 'x' }), /cannot be renamed/)
+  assert.equal(order.length, 2)
+  await worker.deactivate()
+})
+
+test('a terminal closes whole through the CLI, a chat and a browser tab by an internal call that says the user asked', async () => {
+  const { worker, order } = await mount({ runtime: { 'session.tabs.close': { closed: true, retirementConfirmed: true } } })
+  for (const tab of [terminalTab, chatTab, browserTab]) assert.deepEqual(await worker.request('tab.close', { tab }), { ok: true })
+  assert.deepEqual(order, [
+    ['cli', 'terminal', 'close', '--terminal', 'term_1', '--tab', '--json'],
+    ['runtime', 'session.tabs.close', { worktree: `id:${worktree}`, tabId: 'agent-session:s1', reason: 'user' }],
+    ['runtime', 'session.tabs.close', { worktree: `id:${worktree}`, tabId: 'b1', reason: 'user' }]
+  ])
+  await assert.rejects(() => worker.request('tab.close', { tab: { ...browserTab, kind: 'file' } }), /cannot be closed/)
+  assert.equal(order.length, 3)
+  await worker.deactivate()
+})
+
+/** A link whose tab `t1` has a pane per process: an answer, or null for `terminal_gone`. */
+function processLink(processes: Record<string, unknown>): OrcaLink {
+  const panes = Object.keys(processes).map((terminal) => pane('t1', terminal.slice(5), 'a'))
+  return {
+    ...orcaLink(),
+    runtime: async (method, params) => {
+      if (method === 'session.tabs.listAll') return { snapshots: [snapshot(worktree, [...panes, pane('other', 'x', 'x')])] }
+      if (method !== 'terminal.inspectProcess') return {}
+      const process = processes[String(params.terminal)]
+      if (!process) throw new Error('terminal_gone')
+      return { process }
+    }
+  }
+}
+
+test('a terminal is idle only when Orca proved every pane empty, and running only when it saw work; the tab list says the latter', async () => {
+  const idle = { foregroundProcess: null, hasChildProcesses: false, childProcessEvidence: 'no-children', idleShellProven: true }
+  const python = { foregroundProcess: 'Python', hasChildProcesses: true, childProcessEvidence: 'children' }
+  const background = { foregroundProcess: null, hasChildProcesses: true, childProcessEvidence: 'children' }
+  const unchecked = { foregroundProcess: null, hasChildProcesses: true, childProcessEvidence: 'unverifiable' }
+  const cases: [Record<string, unknown>, boolean, boolean, string[]][] = [
+    [{ term_a: idle }, true, false, []],
+    [{ term_a: idle, term_b: idle }, true, false, []],
+    [{ term_a: idle, term_b: python }, false, true, ['Python']],
+    [{ term_a: python, term_b: python }, false, true, ['Python']],
+    [{ term_a: background }, false, true, []],
+    [{ term_a: unchecked }, false, false, []],
+    // `terminal_gone`, and a tab that is no longer listed.
+    [{ term_a: idle, term_b: null }, false, false, []],
+    [{}, false, false, []]
+  ]
+  for (const [processes, isIdle, running, programs] of cases) {
+    const { worker } = await mount({ link: processLink(processes) })
+    assert.deepEqual(await worker.request('tab.activity', { tab: { ...terminalTab, id: 't1' } }), { idle: isIdle, running, programs })
+    const listed = Object.values(await worker.request('tabs.load')).flat().find(({ id }) => id === 't1')
+    assert.deepEqual(listed?.running, running ? programs : undefined)
+    await worker.deactivate()
+  }
+})
+
+test('a terminal Orca is slow to check does not hold up the tab list', async () => {
+  const link = processLink({ term_a: {} })
+  const stuck: OrcaLink = { ...link, runtime: (method, params) => (method === 'terminal.inspectProcess' ? new Promise(() => {}) : link.runtime(method, params)) }
+  const { worker } = await mount({ link: stuck })
+  const listed = Object.values(await worker.request('tabs.load')).flat()
+  assert.deepEqual(listed.map(({ id, running }) => [id, running]), [['t1', undefined], ['other', undefined]])
+  await worker.deactivate()
+})
+
+test('a second close of a tab during the first shares its outcome; a later one asks Orca again', async () => {
+  let answer = (_: unknown): void => {}
+  const { worker, order } = await mount({ runtime: { 'session.tabs.close': new Promise((done) => (answer = done)) } })
+  const closes = [worker.request('tab.close', { tab: chatTab }), worker.request('tab.close', { tab: chatTab })]
+  // A timer runs only after both requests have reached the worker's handler.
+  await new Promise((done) => setTimeout(done))
+  assert.equal(order.length, 1)
+  const other = worker.request('tab.close', { tab: browserTab })
+  answer({ closed: true })
+  assert.deepEqual(await Promise.all([...closes, other]), [{ ok: true }, { ok: true }, { ok: true }])
+  assert.equal(order.length, 2)
+  await worker.request('tab.close', { tab: chatTab })
+  assert.equal(order.length, 3)
+  await worker.deactivate()
+})
+
+test('a close Orca refuses is a failure even when the reply says closed', async () => {
+  const replies: [unknown, RegExp][] = [
+    [{ closed: true, refused: true, refusalReason: 'missing-intent' }, /did not close the tab: missing-intent/],
+    [{ closed: false }, /did not close the tab/],
+    [new Error('tab_not_found'), /tab_not_found/]
+  ]
+  for (const [reply, reason] of replies) {
+    const { worker } = await mount({ runtime: { 'session.tabs.close': reply } })
+    await assert.rejects(() => worker.request('tab.close', { tab: chatTab }), reason)
+    await worker.deactivate()
+  }
+})
+
+test('a failed CLI rename or close passes on why', async () => {
+  const { worker } = await mount({ cliError: 'terminal_not_found' })
+  await assert.rejects(() => worker.request('tab.rename', { tab: chatTab, name: 'x' }), /terminal_not_found/)
+  await assert.rejects(() => worker.request('tab.close', { tab: terminalTab }), /terminal_not_found/)
+  await worker.deactivate()
+})
+
+test('a terminal Orca has not started yet is neither renamed nor closed', async () => {
+  const { worker, order } = await mount({})
+  const { terminal: _, ...tab } = terminalTab
+  await assert.rejects(() => worker.request('tab.rename', { tab, name: 'x' }), /not started/)
+  await assert.rejects(() => worker.request('tab.close', { tab }), /not started/)
+  assert.deepEqual(order, [])
+  await worker.deactivate()
+})
+
+test('one read of the agent list gives the workspace texts and every agent for its tab; the tab list reads it never', async () => {
+  const agents = [
+    { kind: 'chat', orcaSessionId: 's1', paneKey: 'structured-agent-session-s1:x', state: 'working', worktreeId: 'r1::/Users/me/app', title: 'Fix', lastAssistantMessage: '**On** it\n', updatedAt: 7 },
+    { kind: 'terminal', paneKey: 't1:l1', state: 'blocked', worktreeId: 'r1::/Users/me/app', updatedAt: 9 },
+    { kind: 'terminal', state: 'done', worktreeId: 'r1::/Users/me/app' }
+  ]
+  const { worker, order } = await mount({ snapshots: [], agentList: JSON.stringify({ result: { agents } }) })
+  assert.deepEqual(await worker.request('agents.text'), {
+    texts: { 'identity:wt2:local:app': { title: 'Fix', message: 'On it', messageAt: 7, chats: 1 } },
+    agents: [
+      { paneKey: 'structured-agent-session-s1:x', sessionId: 's1', state: 'working', updatedAt: 7, message: 'On it' },
+      { paneKey: 't1:l1', state: 'waiting', updatedAt: 9 }
+    ]
+  })
+  await worker.request('tabs.load')
+  assert.equal(order.filter(([call]) => call === 'agentList').length, 1)
+  assert.equal(order.filter(([call]) => call === 'cli').length, 0)
+  await worker.deactivate()
+})

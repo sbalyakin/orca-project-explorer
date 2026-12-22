@@ -2,10 +2,11 @@
 // Pure: no DOM, so the rules are testable in Node.
 import { ATTENTION_LEVELS, isOpenable, type Attention, type TreeNode, type WorkspaceNode } from '../types'
 import { detailFor } from './display'
+import { NO_TABS, runningText, shownTabs, type RowNode, type TabsView } from './tab-rows'
 import type { ViewState } from './view'
 
 export type Row = {
-  node: TreeNode
+  node: RowNode
   depth: number
   parentKey: string | null
   expandable: boolean
@@ -25,20 +26,26 @@ export function rowMarksOnly(patch: object): boolean {
   return Object.keys(patch).every((key) => key === 'selectedKey' || key === 'currentWorkspaceId' || key === 'menuKey')
 }
 
-export function rowMarksChanged(node: TreeNode, before: RowMarks, after: RowMarks): boolean {
+/** What is on screen in Orca: the open workspace's own row, and the row of its active tab. */
+export function isCurrentRow(node: RowNode, currentWorkspaceId: string | null): boolean {
+  const canBeCurrent = node.kind === 'tab' ? node.tab.active === true : isOpenable(node)
+  return canBeCurrent && node.kind !== 'group' && node.workspaceId === currentWorkspaceId
+}
+
+export function rowMarksChanged(node: RowNode, before: RowMarks, after: RowMarks): boolean {
   return (node.key === before.selectedKey) !== (node.key === after.selectedKey) ||
     (node.key === before.menuKey) !== (node.key === after.menuKey) ||
-    (isOpenable(node) && (node.workspaceId === before.currentWorkspaceId) !== (node.workspaceId === after.currentWorkspaceId))
+    isCurrentRow(node, before.currentWorkspaceId) !== isCurrentRow(node, after.currentWorkspaceId)
 }
 
 /** Snapshot the inputs to one row, not its subtree. Tooltips read the live titles map when opened. */
 export function rowRenderKey(row: Row, state: ViewState, isFavorite: boolean): string {
   const { node } = row
   return JSON.stringify([
-    { ...node, children: node.children.length }, row.depth, row.parentKey, row.expandable, row.expanded, row.attention,
+    node.kind === 'tab' ? node : { ...node, children: node.children.length }, row.depth, row.parentKey, row.expandable, row.expanded, row.attention,
     node.kind === 'group' && node.userGroup ? latestActiveAt(node) : null,
-    detailFor(node, state.detailMode, state.titles), isFavorite,
-    node.key === state.selectedKey, node.key === state.menuKey, isOpenable(node) && node.workspaceId === state.currentWorkspaceId,
+    node.kind === 'tab' ? null : detailFor(node, state.detailMode, state.titles), isFavorite,
+    node.key === state.selectedKey, node.key === state.menuKey, isCurrentRow(node, state.currentWorkspaceId),
     state.folderMark, state.guides, state.flat, state.showTime, state.draggable,
     state.favoritesDraggable, state.hiddenDraggable, state.groupsDraggable
   ])
@@ -109,21 +116,22 @@ export function filterNodes(nodes: readonly TreeNode[], needle: string): TreeNod
   return kept
 }
 
-export function containerKeys(nodes: readonly TreeNode[]): string[] {
-  return nodes.flatMap((node) => (node.children.length > 0 ? [node.key, ...containerKeys(node.children)] : []))
+/** The keys of every row that folds: a node with children, or a workspace with tabs. */
+export function containerKeys(nodes: readonly TreeNode[], tabs: TabsView = NO_TABS): string[] {
+  return nodes.flatMap((node) => [...(node.children.length > 0 || shownTabs(node, tabs).length > 0 ? [node.key] : []), ...containerKeys(node.children, tabs)])
 }
 
 /** True when there is something to fold and every folder is folded: the toolbar then offers "expand". */
-export function allCollapsed(nodes: readonly TreeNode[], collapsed: ReadonlySet<string>): boolean {
-  const keys = containerKeys(nodes)
+export function allCollapsed(nodes: readonly TreeNode[], collapsed: ReadonlySet<string>, tabs: TabsView = NO_TABS): boolean {
+  const keys = containerKeys(nodes, tabs)
   return keys.length > 0 && keys.every((key) => collapsed.has(key))
 }
 
 /** Expands or collapses only `nodes`, keeping collapsed keys from other sections (such as Favorites) intact. */
-export function toggleAllCollapsed(nodes: readonly TreeNode[], collapsed: ReadonlySet<string>): Set<string> {
-  const keys = containerKeys(nodes)
+export function toggleAllCollapsed(nodes: readonly TreeNode[], collapsed: ReadonlySet<string>, tabs: TabsView = NO_TABS): Set<string> {
+  const keys = containerKeys(nodes, tabs)
   const next = new Set(collapsed)
-  if (allCollapsed(nodes, collapsed)) {
+  if (allCollapsed(nodes, collapsed, tabs)) {
     for (const key of keys) next.delete(key)
   } else {
     for (const key of keys) next.add(key)
@@ -131,19 +139,25 @@ export function toggleAllCollapsed(nodes: readonly TreeNode[], collapsed: Readon
   return next
 }
 
-/** While a filter is set every folder opens, so no match hides behind a collapsed one. */
-export function visibleRows(nodes: readonly TreeNode[], collapsed: ReadonlySet<string>, filter: string): Row[] {
+/**
+ * While a filter is set every folder opens, so no match hides behind a collapsed one. A workspace's tabs come right
+ * after its own row; the filter never looks at their titles.
+ */
+export function visibleRows(nodes: readonly TreeNode[], collapsed: ReadonlySet<string>, filter: string, tabs: TabsView = NO_TABS): Row[] {
   const needle = filter.trim().toLowerCase()
   const roots = needle ? filterNodes(nodes, needle) : nodes
   const rows: Row[] = []
   const walk = (level: readonly TreeNode[], depth: number, parentKey: string | null): void => {
     for (const node of level) {
-      const expandable = node.children.length > 0
+      const ownTabs = shownTabs(node, tabs)
+      const expandable = node.children.length > 0 || ownTabs.length > 0
       const expanded = expandable && (needle !== '' || !collapsed.has(node.key))
       const own: Attention = node.kind === 'workspace' ? node.attention : 'none'
       const attention = expandable && !expanded ? strongestBelow(node) : own
       rows.push({ node, depth, parentKey, expandable, expanded, attention })
-      if (expanded) walk(node.children, depth + 1, node.key)
+      if (!expanded) continue
+      for (const tab of ownTabs) rows.push({ node: tab, depth: depth + 1, parentKey: node.key, expandable: false, expanded: false, attention: tab.attention })
+      walk(node.children, depth + 1, node.key)
     }
   }
   walk(roots, 0, null)
@@ -171,13 +185,22 @@ function attentionWords(attention: Attention): string | null {
   }
 }
 
+/** Whether the row's name is bold. Another mark may take the dot's place, as Orca's card has it; a row without any mark is not bold. */
+export function isUnreadRow({ node, attention }: Row): boolean {
+  if (attention === 'unread') return true
+  return attention !== 'none' && ((node.kind === 'tab' && node.tab.unread === true) || (node.kind === 'workspace' && node.unread === true))
+}
+
 /** What a row's tooltip and accessible name say: its label, branch and status, so the dot's colour is not the only sign. */
 export function rowDescription(row: Row): string {
   const { node } = row
   const parts = [node.kind === 'workspace' && node.detail ? `${node.label} · ${node.detail}` : node.label]
   if (node.kind === 'workspace' && node.folder) parts.push(node.folder)
+  if (node.kind === 'tab' && node.tab.forked) parts.push('Forked chat')
   const status = attentionWords(row.attention)
   if (status) parts.push(node.kind === 'group' ? `${status} inside` : status)
+  if (node.kind === 'tab' && node.running) parts.push(runningText(node.running))
+  if (row.attention !== 'unread' && isUnreadRow(row)) parts.push('Unread')
   return parts.join(' · ')
 }
 

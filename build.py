@@ -38,6 +38,7 @@ PANEL_LUCIDE = [
     "SlidersHorizontal", "Plus", "Pencil", "MessageCircleQuestion", "Activity", "House", "ChevronDown", "Clock", "Bell", "BellOff", "Trash2",
     "ArrowUpDown", "ArrowUp", "ArrowDown", "ListX", "Star", "Eye", "EyeOff",
     "FolderPlus", "FolderInput", "FolderOutput", "FolderX", "CircleX",
+    "Globe", "FileText", "AppWindow", "Play", "GitFork",
 ]
 
 # agent id -> (source file, component function). Ids Orca maps to the same component share one glyph.
@@ -51,6 +52,7 @@ SVG_SOURCES = {
     "aider": (GLYPHS, "AiderIcon"),
     "kilo": (GLYPHS, "KiloIcon"),
     "copilot": (GLYPHS, "CopilotIcon"),
+    "grok": (GLYPHS, "GrokIcon"),
     "opencode": (GLYPHS, "OpenCodeIcon"),
     "opencode2": (GLYPHS, "OpenCodeIcon"),
 }
@@ -74,6 +76,10 @@ def to_svg(jsx: str) -> str:
     text = re.sub(r"\s(?:className|style)=\{\{[^}]*\}\}", "", text)
     text = re.sub(r"\s(?:className|style)=\{[^}]*\}", "", text)
     text = re.sub(r"\s(?:height|width)=\{size\}", "", text)
+    # `monochrome` conditionals: keep the colour branch. Any other form stays and fails below.
+    text = re.sub(r"=\{monochrome\s*\?\s*'[^']*'\s*:\s*'([^'\"]*)'\s*\}", r'="\1"', text)
+    text = re.sub(r"=\{monochrome\s*\?\s*'[^']*'\s*:\s*(`[^`]*`)\s*\}", r"={\1}", text)
+    text = re.sub(r"\{monochrome\s*\?\s*null\s*:\s*\((.*?)\)\s*\}", r"\1", text, flags=re.S)
     text = text.replace("{`url(#${gradientId})`}", '"url(#omp-gradient)"').replace("{gradientId}", '"omp-gradient"')
     text = re.sub(r"\saria-hidden(?=[\s>/])", ' aria-hidden="true"', text)
     for jsx_name, svg_name in ATTRS.items():
@@ -187,6 +193,7 @@ def write_font() -> None:
     print(f"{FONT_OUT.name}: {len(data)} bytes")
 
 
-write_lucide()
-write_font()
-main()
+if __name__ == "__main__":
+    write_lucide()
+    write_font()
+    main()

@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { demoConfig, demoTexts, demoTree, isDemoMode } from './demo'
+import { demoConfig, demoTexts, demoTree } from './demo'
 import { isOpenable, type TreeNode, type WorkspaceNode } from './types'
 
 function collectOpenable(nodes: TreeNode[]): WorkspaceNode[] {
@@ -18,11 +18,9 @@ test('demoConfig parses empty flag, no-favorites, valid JSON, and invalid JSON',
   const dir = await mkdtemp(join(tmpdir(), 'orca-demo-'))
   try {
     const flag = join(dir, 'demo')
-    assert.equal(isDemoMode(flag), false)
     assert.equal(demoConfig(flag), null)
 
     await writeFile(flag, '')
-    assert.equal(isDemoMode(flag), true)
     assert.deepEqual(demoConfig(flag), { favorites: true })
 
     await writeFile(flag, 'no-favorites\n')
@@ -38,7 +36,6 @@ test('demoConfig parses empty flag, no-favorites, valid JSON, and invalid JSON',
 
     await writeFile(flag, '{not valid json')
     assert.equal(demoConfig(flag), null)
-    assert.equal(isDemoMode(flag), false)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

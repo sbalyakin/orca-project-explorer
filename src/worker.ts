@@ -9,19 +9,21 @@ import { fetchInstalledAgents } from './agents'
 import { buildTree } from './tree'
 import { createCatalogs } from './catalog/catalogs'
 import { launchAgent } from './launch'
-import { agentKey, fetchCliAgents, fetchCliPaneKeys, latestByPath, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
+import { orcaLink, type OrcaLink } from './orca-link'
+import { closeTab, loadTabs, parseTabAgents, renameTab, showTab, tabActivity } from './tabs'
+import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
 import { deleteWorkspace, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
-import { demoConfig, demoTexts, demoTree, isDemoMode } from './demo'
+import { demoConfig, demoTexts, demoTree, type DemoConfig } from './demo'
 import type { AgentText, ProjectTree } from './types'
 
-export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache): Promise<ProjectTree> {
+export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, refreshLooks: boolean): Promise<ProjectTree> {
   const [projects, workspaces] = await Promise.all([
     orca.host.call('project.list', {}),
     orca.host.call('workspace.list', { includeStatus: true })
   ])
-  const known = looks()
+  const known = looks(refreshLooks)
   const nodes = buildTree(projects.projects, workspaces.workspaces, homedir() || null, known ?? new Map())
   return known ? { nodes } : { nodes, looksPending: true as const }
 }
@@ -35,6 +37,11 @@ function requireId(value: unknown, name: string): string {
   return value
 }
 
+/** A new name, trimmed; a blank one is refused. */
+function requireName(value: unknown): string {
+  return requireId(typeof value === 'string' ? value.trim() : '', 'name')
+}
+
 /** Agent ids are what `orca agent launch --agent` takes: short lower-case words. */
 function requireAgent(value: unknown): string {
   const agent = requireId(value, 'agent')
@@ -46,7 +53,7 @@ function requireAgent(value: unknown): string {
  * The title and last reply of each workspace's latest agent, by workspace id. The CLI lists chats and terminal agents alike and is asked first;
  * without it, one `agents.list` per workspace gives the terminal agents (a workspace whose list fails is left out).
  */
-export async function loadTitles(orca: OrcaWorkerApi, fetchAgents: () => Promise<CliAgent[] | null> = fetchCliAgents): Promise<Record<string, AgentText>> {
+export async function loadTitles(orca: OrcaWorkerApi, fetchAgents: () => Promise<CliAgent[] | null>): Promise<Record<string, AgentText>> {
   const [{ workspaces }, cli] = await Promise.all([orca.host.call('workspace.list', {}), fetchAgents()])
   const byPath = cli ? latestByPath(await resolveAgentPaths(cli)) : null
   const found = await Promise.all(
@@ -61,17 +68,35 @@ export async function loadTitles(orca: OrcaWorkerApi, fetchAgents: () => Promise
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  const looks = createLooksCache(undefined, () => orca.panels.post('tree.changed', {}))
-  orca.panels.handle('tree.load', () => {
-    const cfg = demoConfig()
-    return cfg ? demoTree(Date.now(), cfg) : loadTree(orca, looks)
-  })
+  activateWith(orca, orcaLink(), demoConfig)
+}
+
+/** `activate` with its link to Orca and the demo switch passed in, for tests. */
+export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => DemoConfig | null): void {
+  const looks = createLooksCache(link.projectLooks, () => orca.panels.post('tree.changed', {}))
+  const tree = (refreshLooks: boolean) => {
+    const cfg = demo()
+    return cfg ? demoTree(Date.now(), cfg) : loadTree(orca, looks, refreshLooks)
+  }
+  orca.panels.handle('tree.load', () => tree(true))
+  // The panel asks this on a timer, so it must not start the CLI that reads the icons.
+  orca.panels.handle('tree.status', () => tree(false))
 
   orca.panels.handle('font.face', ({ alias, index }) =>
     readFontFace(requireId(alias, 'alias'), Number.isInteger(index) && index >= 0 ? index : 0)
   )
-  orca.panels.handle('agents.text', () => (isDemoMode() ? demoTexts() : loadTitles(orca)))
-  orca.panels.handle('agents.panes', () => (isDemoMode() ? null : fetchCliPaneKeys()))
+  orca.panels.handle('agents.text', async () => {
+    if (demo()) return { texts: demoTexts(), agents: [] }
+    const list = link.agentList()
+    const [texts, stdout] = await Promise.all([loadTitles(orca, () => list.then((answer) => (answer === null ? null : parseCliAgents(answer)))), list])
+    return { texts, agents: parseTabAgents(stdout ?? '') }
+  })
+  orca.panels.handle('agents.panes', () => (demo() ? null : fetchCliPaneKeys()))
+  orca.panels.handle('tabs.load', async () => {
+    if (demo()) return {}
+    const { workspaces } = await orca.host.call('workspace.list', {})
+    return loadTabs(link, workspaces.filter((workspace) => workspace.projectId))
+  })
   orca.panels.handle('agents.installed', () => fetchInstalledAgents())
   orca.panels.handle('theme.get', () => readSidebarLooks())
 
@@ -80,9 +105,32 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { opened: true as const }
   })
 
+  orca.panels.handle('tab.open', async ({ workspaceId, tab }) => {
+    // The tab call alone does not switch the workspace.
+    await orca.host.call('workspace.open', { workspaceId: requireId(workspaceId, 'workspaceId') })
+    await showTab(link, tab)
+    return { opened: true as const }
+  })
+
+  orca.panels.handle('tab.rename', async ({ tab, name }) => {
+    await renameTab(link, tab, requireName(name))
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('tab.activity', ({ tab }) => tabActivity(link, tab))
+
+  /** Closes under way. A row keeps its cross until the next tab read, so a double click asks twice; the second would fail on a tab already gone. */
+  const closing = new Map<string, Promise<void>>()
+  orca.panels.handle('tab.close', async ({ tab }) => {
+    const key = `${tab.worktree} ${tab.id}`
+    const close = closing.get(key) ?? closeTab(link, tab).finally(() => closing.delete(key))
+    closing.set(key, close)
+    await close
+    return { ok: true as const }
+  })
+
   orca.panels.handle('workspace.rename', async ({ workspaceId, name }) => {
-    const trimmed = typeof name === 'string' ? name.trim() : ''
-    if (trimmed.length === 0) throw invalidParams('name is required')
+    const trimmed = requireName(name)
     return orca.host.call('workspace.rename', { workspaceId: requireId(workspaceId, 'workspaceId'), name: trimmed })
   })
 

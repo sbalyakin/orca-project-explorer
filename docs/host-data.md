@@ -24,8 +24,12 @@ Render and tree-building timings: `timing.md`.
 ## Agent status
 
 - `workspace.list` `status.state` is `working | permission | done | active | inactive`. Orca's sidebar also has `monitoring` (a yellow `Activity` glyph: the main agent finished its turn, a timer or background task still runs); the plugin API folds it into `working` (checked 2026-11-18, `orca agent list` does too).
+- No plugin event was found for an already open workspace being marked read (seen 2026-12-22, Orca 1.4.317): the panel kept the blue dot while `orca worktree list --json` gave `isUnread: false`. So a visible panel re-reads the marks every 5 s (`STATUS_POLL_MS`), with `Tabs` on or off.
+  - It asks `tree.status`, not `tree.load`, because each `tree.load` starts `orca project list` for the icons. It also skips the agent texts, live panes and sidebar looks.
+  - A failed timed read is silent; the next tick asks again. The rules are `treeReader` in `tree-reader.ts`. Not checked on the live panel.
+  - It keeps the worker awake while the panel is visible. Not run in demo mode, whose times follow the clock.
 - Only `agent.status.changed` leaks the difference: combined `state: working` while `mainAgent.state` is `done` (checked live 2026-11-18, agent waiting on a timer). `panel/monitoring.ts` keeps one entry per `paneKey` and marks a `working` workspace `monitoring` when every pane it has heard from only waits.
-  - The map lives in the panel, so after a panel reload a waiting agent shows the spinner until its next event.
+  - The map lives in the panel, so after a panel reload a waiting agent shows the spinner until its next event; with `Tabs` on, a chat's comes from the tab list (`tabs.md`).
   - `prunePanes` drops a pane only for a workspace seen in the previous tree and gone from this one, so an event that beats `tree.load` is kept.
   - Known and accepted (2026-11-18): a workspace that appears and vanishes between two loads leaves one pane entry until the panel closes; it never shows, since `applyMonitoring` reads only workspaces in the tree.
 - Orca's red `Failed` card badge (`sidebar.cardSlot.failed`, tooltip `Last turn failed`, Lucide `CircleX` in `text-destructive`; read from Orca 1.4.311's `app.asar`, 2026-12-16). Not checked on a live failure or pane close.

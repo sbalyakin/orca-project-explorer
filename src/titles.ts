@@ -41,20 +41,23 @@ export function oneLine(message: string): string {
 /** One agent as the CLI lists it: the workspace folder it works in, what it says, and when it last changed. */
 export type CliAgent = AgentText & { path: string; updatedAt: number; kind?: string }
 
+/** The rows of an `orca agent list --json` answer, or null for unreadable output. */
+export function agentRows(stdout: string): Record<string, unknown>[] | null {
+  try {
+    const rows = (JSON.parse(stdout) as { result?: { agents?: unknown } }).result?.agents
+    return Array.isArray(rows) ? (rows as Record<string, unknown>[]) : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * The agents of `orca agent list --json` that have a title, a reply, or are native chats (counted in tooltips).
  * The CLI's `worktreeId` is `<repo id>::<path>`, and the path is what ties a row to a workspace.
  */
 export function parseCliAgents(stdout: string): CliAgent[] {
-  let rows: unknown
-  try {
-    rows = (JSON.parse(stdout) as { result?: { agents?: unknown } }).result?.agents
-  } catch {
-    return []
-  }
-  if (!Array.isArray(rows)) return []
   const agents: CliAgent[] = []
-  for (const row of rows as Record<string, unknown>[]) {
+  for (const row of agentRows(stdout) ?? []) {
     const id = typeof row.worktreeId === 'string' ? row.worktreeId : ''
     const cut = id.indexOf('::')
     const kind = typeof row.kind === 'string' ? row.kind : undefined
@@ -135,14 +138,8 @@ const MAX_BUFFER = 64 * 1024 * 1024
  * so a pane closed or put to sleep is gone from it (no `agent.status.changed` says so).
  */
 export function parseCliPaneKeys(stdout: string): string[] | null {
-  let rows: unknown
-  try {
-    rows = (JSON.parse(stdout) as { result?: { agents?: unknown } }).result?.agents
-  } catch {
-    return null
-  }
-  if (!Array.isArray(rows)) return null
-  return (rows as Record<string, unknown>[]).flatMap((row) => (typeof row.paneKey === 'string' ? [row.paneKey] : []))
+  const rows = agentRows(stdout)
+  return rows && rows.flatMap((row) => (typeof row.paneKey === 'string' ? [row.paneKey] : []))
 }
 
 function runAgentList<T>(parse: (stdout: string) => T): Promise<T | null> {
@@ -155,9 +152,9 @@ function runAgentList<T>(parse: (stdout: string) => T): Promise<T | null> {
   })
 }
 
-/** The agents with a title or reply the CLI knows; null when the CLI is missing or fails, so the caller can fall back. */
-export function fetchCliAgents(): Promise<CliAgent[] | null> {
-  return runAgentList(parseCliAgents)
+/** The raw answer of `orca agent list --json`; null when the CLI is missing or fails, so the caller can fall back. */
+export function readAgentList(): Promise<string | null> {
+  return runAgentList((stdout) => stdout)
 }
 
 /** See `parseCliPaneKeys`; null when the CLI is missing, fails or answers something unreadable. */

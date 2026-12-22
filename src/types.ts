@@ -50,7 +50,7 @@ export type WorkspaceNode = {
   /** The parent project's name, set on a favorited worktree so it stays identifiable outside its project. */
   projectLabel?: string
   attention: Attention
-  /** True when Orca's unread dot is set (tracked separately so `permission` does not hide it). */
+  /** True when Orca's unread flag is set; it makes the name bold, whatever `attention` shows. */
   unread?: true
   /** Orca's `lastActivityAt` (ms since the epoch); absent when Orca has none. */
   activeAt?: number
@@ -142,6 +142,55 @@ export type FontFace = { weight: string; mime: string; data: string }
 
 /** What a workspace's latest agent says of itself: its title, and its last reply. */
 export type AgentText = { title?: string; message?: string; messageAt?: number; chats?: number }
+
+/** What an agent in a tab does; `waiting` means it needs the person. */
+export type AgentState = 'working' | 'waiting' | 'done'
+
+/** One agent of `orca agent list`, for its tab's row: a terminal joins it by `paneKey`, a chat by `sessionId`. */
+export type TabAgent = { paneKey: string; sessionId?: string; state: AgentState; updatedAt?: number; message?: string }
+
+/** `other` is a tab type this plugin does not know. */
+export type TabKind = 'chat' | 'terminal' | 'browser' | 'file' | 'other'
+
+/** One tab of a workspace, as Orca's tab bar shows it (a split terminal is one tab). */
+export type WorkspaceTab = {
+  kind: TabKind
+  /** The tab id Orca's calls take; a terminal's parent tab id. */
+  id: string
+  /** Orca's own name for the tab's workspace; it differs from `WorkspaceNode.workspaceId`. */
+  worktree: string
+  title: string
+  /** The tab Orca shows when this workspace is open. */
+  active?: true
+  pinned?: true
+  /** A chat's agent and session. */
+  agent?: string
+  sessionId?: string
+  /** A chat forked from another chat. */
+  forked?: true
+  /** A chat's own state and last activity; a terminal's come from its `TabAgent`. */
+  state?: AgentState
+  activeAt?: number
+  /** A working chat whose own turn is over: only its background work still runs. */
+  monitoring?: true
+  /** An agent in the tab finished a turn the user has not looked at. */
+  unread?: true
+  /** Orca's key for the agent: of a chat, or of a terminal's shown pane. */
+  paneKey?: string
+  /** A terminal's shown pane, and its CLI handle (absent until Orca has started it). */
+  leafId?: string
+  terminal?: string
+  /** Set when Orca saw something running in a pane: the programs it could name, maybe none. */
+  running?: string[]
+  /** A browser tab's site icon, as a `data:image/` URI. */
+  favicon?: string
+}
+
+/** What runs in a terminal tab's panes. `idle` only when Orca proved every pane empty; `running` only when it saw work in one, so a failed check is neither. */
+export type TerminalActivity = { idle: boolean; running: boolean; programs: string[] }
+
+/** Open tabs by workspace id; a workspace without tabs is left out. */
+export type WorkspaceTabs = Record<string, WorkspaceTab[]>
 
 /** An agent CLI Orca knows on this host, from `orca agent installed --json`. */
 export type InstalledAgent = { id: string; name: string }

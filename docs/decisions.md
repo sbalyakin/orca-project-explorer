@@ -2,9 +2,9 @@
 
 ## Decisions
 
-- Own plugin, not a fork of `woodfishhhh/better-project-tree`. Same tree behaviour (folder grouping, filter, refresh, collapse and expand, status dots), own right-click menu. The left sidebar toggle button and the toolbar refresh button were dropped at the user's request (2026-11-17); the tree reloads on events and when the panel is looked at. The user removed better-project-tree from Orca (2026-11-17).
+- Own plugin, not a fork of `woodfishhhh/better-project-tree`. Same tree behaviour (folder grouping, filter, refresh, collapse and expand, status dots), own right-click menu. The left sidebar toggle button and the toolbar refresh button were dropped at the user's request (2026-11-17); the tree reloads on events and when the panel is looked at, and its marks also every 5 s (2026-12-22, see `host-data.md`). The user removed better-project-tree from Orca (2026-11-17).
 - The menu lives in the right-sidebar HTML panel because the platform has no hook in the left list (see `platform.md`).
-- Folder layout: the first folder under `~` is the root (`~/Space`), then every folder down to the project; a project outside `~` hangs off its parent folder. Folders first, then projects, via `Intl.Collator`. Attention precedence: permission > unread > working.
+- Folder layout: the first folder under `~` is the root (`~/Space`), then every folder down to the project; a project outside `~` hangs off its parent folder. Folders first, then projects, via `Intl.Collator`. A row's own mark: permission > failed > working > unread, as on Orca's card; a result not yet read then shows only as the bold name (user request 2026-12-22, replaces unread > working). Between rows a folded folder sums `unread` over `working`, also as Orca.
 - Launch through the `orca` CLI so model, effort, prompt and surface fit in one call.
 - Menu fidelity to Orca beats extra features: the flyout has no refresh button and no workspace subtitle, because Orca's has neither. Background refresh keeps lists fresh. One exception, when the flyout covers the menu: no hover-open and a back arrow (see `menu.md`, 2026-11-17).
 - Row states, the project-with-worktrees row, full row rebuilds and error lifetime are in `tree.md`.
@@ -12,7 +12,7 @@
 ## Rejected
 
 - Hook or settings hack to choose model and effort: unnecessary, `orca agent launch` takes them.
-- Remote favicons (Google): no network inside a plugin.
+- Loading remote favicons (Google) over the network from the panel: it has no network. Orca's ready images (data URIs) work, and browser tab rows use them (`tabs.md`, `faviconUrl`).
 - Fast toggle: no CLI flag.
 - Projects on other hosts (paired Orca servers, SSH), dropped 2026-12-17 at the user's request after two days in the tree (`2399791`, `dfc1183`): the plugin read servers through `orca repo list` / `orca worktree list --environment <id>` and split `Projects` into host sections with a `Hosts` filter. Dropped because nothing could open a server workspace from the panel:
   - `workspace.open` knows only this runtime's ids; `orca worktree activate --help` says `Folder workspaces cannot be activated from the CLI yet; open them from the Orca sidebar.`

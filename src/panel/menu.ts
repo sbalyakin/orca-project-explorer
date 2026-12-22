@@ -3,7 +3,7 @@
 // draw outside its frame, so both live inside the panel and are kept in view.
 import { agentFlyoutWidth, fitFlyoutWidth, FLYOUT_EDGE, flyoutCovers as coversMenu, flyoutLeft, flyoutTop } from './flyout'
 import { GROUP_COLORS, NEUTRAL_GROUP_COLOR, normalizeGroupColor } from './group-color'
-import { icon } from './icons'
+import { icon, type IconName } from './icons'
 import { setTip } from './tooltip'
 
 export type AgentEntry = { id: string; label: string; glyph: () => Element }
@@ -259,17 +259,31 @@ export type GroupMenuOptions = {
 
 /** The menu of a user group row: Edit (name and colour), Ungroup all projects, Favorites, Hide/Unhide; no New tab or New workspace. */
 export function buildGroupMenu(options: GroupMenuOptions): HTMLElement {
-  const menu = el('div', 'menu')
-  menu.setAttribute('role', 'menu')
-  type Entry = readonly ['edit' | 'folderX' | 'star' | 'eye' | 'eye-off', string, () => void]
-  const top: Entry[] = [
+  const top: PlainEntry[] = [
     ['edit', 'Edit…', options.onEdit],
     ['folderX', 'Ungroup all projects', options.onUngroup]
   ]
-  const bottom: Entry[] = []
+  const bottom: PlainEntry[] = []
   if (options.favorite) bottom.push(['star', options.favorite.active ? 'Remove from Favorites' : 'Add to Favorites', options.favorite.onToggle])
   bottom.push([options.hidden.active ? 'eye' : 'eye-off', options.hidden.active ? 'Unhide' : 'Hide', options.hidden.onToggle])
-  const makeItem = ([name, text, onPress]: Entry): HTMLElement => {
+  return buildPlainMenu(top, bottom)
+}
+
+/** The menu of a tab row: only the actions Orca can do to that tab, at least one. */
+export function buildTabMenu(options: { onRename?: () => void; onClose?: () => void }): HTMLElement {
+  return buildPlainMenu([
+    ...(options.onRename ? [['edit', 'Rename', options.onRename] as const] : []),
+    ...(options.onClose ? [['close', 'Close', options.onClose] as const] : [])
+  ])
+}
+
+type PlainEntry = readonly [IconName, string, () => void]
+
+/** A menu of plain items, with a separator above `bottom`. */
+function buildPlainMenu(top: readonly PlainEntry[], bottom: readonly PlainEntry[] = []): HTMLElement {
+  const menu = el('div', 'menu')
+  menu.setAttribute('role', 'menu')
+  const makeItem = ([name, text, onPress]: PlainEntry): HTMLElement => {
     const item = el('button', 'menu-item')
     item.type = 'button'
     item.setAttribute('role', 'menuitem')
@@ -283,9 +297,12 @@ export function buildGroupMenu(options: GroupMenuOptions): HTMLElement {
   const bottomItems = bottom.map(makeItem)
   const items = [...topItems, ...bottomItems]
   items[0].dataset.autofocus = ''
-  const separator = el('div', 'menu-separator')
-  separator.setAttribute('role', 'separator')
-  menu.append(...topItems, separator, ...bottomItems)
+  menu.append(...topItems)
+  if (bottomItems.length > 0) {
+    const separator = el('div', 'menu-separator')
+    separator.setAttribute('role', 'separator')
+    menu.append(separator, ...bottomItems)
+  }
   menu.addEventListener('keydown', (event) => {
     const at = items.findIndex((item) => item === document.activeElement)
     const go = (target: HTMLElement | undefined): void => {
@@ -475,16 +492,35 @@ export function buildEditForm(options: EditFormOptions): HTMLElement {
 /** `failure` turns the popover into Orca's failed-delete prompt: the error text and a Force Delete button. */
 export type DeleteConfirmOptions = { name: string; failure?: string; onConfirm: () => void; onCancel: () => void }
 
-/** Confirmation popover before deleting a workspace; Cancel takes initial focus so Enter cannot delete by accident. */
-export function buildDeleteConfirm(options: DeleteConfirmOptions): HTMLElement {
+/** Confirmation popover before deleting a workspace. */
+export function buildDeleteConfirm({ name, failure, onConfirm, onCancel }: DeleteConfirmOptions): HTMLElement {
+  return buildConfirm({
+    ariaLabel: `Delete ${name}`,
+    title: failure === undefined ? `Delete “${name}”?` : `Failed to delete workspace “${name}”`,
+    note: failure ?? 'Removes a Git worktree from git and disk (branch kept), or removes a folder workspace from Orca, and stops its sessions.',
+    noteClass: failure === undefined ? 'confirm-text' : 'confirm-text confirm-failure',
+    confirmLabel: failure === undefined ? 'Delete' : 'Force Delete',
+    onConfirm,
+    onCancel
+  })
+}
+
+/** Confirmation popover before closing a tab whose process or turn would stop. */
+export function buildCloseConfirm({ name, note, onConfirm, onCancel }: { name: string; note: string; onConfirm: () => void; onCancel: () => void }): HTMLElement {
+  return buildConfirm({ ariaLabel: `Close ${name}`, title: `Close “${name}”?`, note, noteClass: 'confirm-text', confirmLabel: 'Close', onConfirm, onCancel })
+}
+
+type ConfirmOptions = { ariaLabel: string; title: string; note: string; noteClass: string; confirmLabel: string; onConfirm: () => void; onCancel: () => void }
+
+/** Cancel takes initial focus so Enter cannot confirm by accident. */
+function buildConfirm(options: ConfirmOptions): HTMLElement {
   const root = el('div', 'edit-form')
   root.setAttribute('role', 'alertdialog')
-  root.setAttribute('aria-label', `Delete ${options.name}`)
+  root.setAttribute('aria-label', options.ariaLabel)
   const title = el('div', 'options-title')
-  title.textContent = options.failure === undefined ? `Delete “${options.name}”?` : `Failed to delete workspace “${options.name}”`
-  const note = el('div', options.failure === undefined ? 'confirm-text' : 'confirm-text confirm-failure')
-  note.textContent =
-    options.failure ?? 'Removes a Git worktree from git and disk (branch kept), or removes a folder workspace from Orca, and stops its sessions.'
+  title.textContent = options.title
+  const note = el('div', options.noteClass)
+  note.textContent = options.note
   const actions = el('div', 'confirm-actions')
   const cancel = el('button', 'btn')
   cancel.type = 'button'
@@ -493,7 +529,7 @@ export function buildDeleteConfirm(options: DeleteConfirmOptions): HTMLElement {
   cancel.addEventListener('click', options.onCancel)
   const confirm = el('button', 'btn destructive')
   confirm.type = 'button'
-  confirm.textContent = options.failure === undefined ? 'Delete' : 'Force Delete'
+  confirm.textContent = options.confirmLabel
   confirm.addEventListener('click', options.onConfirm)
   actions.append(cancel, confirm)
   root.append(title, note, actions)

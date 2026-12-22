@@ -1,14 +1,16 @@
 // Draws rows into the tree element. Text only ever goes in through textContent.
-import { isOpenable, isProjectFolder, type AgentText, type Attention } from '../types'
+import { isOpenable, isProjectFolder, type AgentText, type Attention, type TabKind, type TreeNode, type WorkspaceNode } from '../types'
 import { longAge, shortAge } from './age'
+import { agentLabel } from './agents'
 import { detailFor, type DetailMode, type FolderMark, type GuideMode } from './display'
 import { classifyDraggable, dragContainer } from './drag-drop'
 import { canonicalKey } from './favorites'
 import { groupPaint } from './group-color'
 import { hasRowActions, isHiddenCopy } from './hidden'
-import { icon, projectIcon } from './icons'
+import { agentIcon, browserIcon, icon, projectIcon, terminalIcon, type IconName } from './icons'
 import { rowLayout } from './layout'
-import { latestActiveAt, matchRowKeys, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
+import { isCurrentRow, latestActiveAt, matchRowKeys, isUnreadRow, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
+import { runningText, type RowNode, type TabNode } from './tab-rows'
 import { setRichTip, setTip } from './tooltip'
 
 export type ViewState = RowMarks & {
@@ -35,23 +37,81 @@ export type ViewState = RowMarks & {
   titles: ReadonlyMap<string, AgentText>
 }
 
-function glyphName(row: Row): 'folder' | 'folderOpen' | 'group' | 'repo' | 'branch' | 'home' {
-  if (row.node.kind === 'group') return row.node.userGroup ? 'group' : row.expanded ? 'folderOpen' : 'folder'
-  if (row.node.primary) return 'home'
-  return row.node.linked ? 'branch' : 'repo'
+function glyphName(node: TreeNode, expanded: boolean): 'folder' | 'folderOpen' | 'group' | 'repo' | 'branch' | 'home' {
+  if (node.kind === 'group') return node.userGroup ? 'group' : expanded ? 'folderOpen' : 'folder'
+  if (node.primary) return 'home'
+  return node.linked ? 'branch' : 'repo'
 }
 
-function buildRowTooltip(row: Row, titles: ViewState['titles']): HTMLElement {
-  const { node } = row
+const TAB_ICONS: Record<Exclude<TabKind, 'terminal' | 'browser'>, IconName> = { chat: 'chat', file: 'file', other: 'appWindow' }
+
+/** The mark before a row's name. */
+function glyphFor(node: RowNode, expanded: boolean): Element {
+  if (node.kind === 'tab') {
+    const { kind, agent, favicon } = node.tab
+    if (kind === 'terminal') return terminalIcon()
+    if (kind === 'browser') return browserIcon(favicon)
+    return kind === 'chat' && agent ? agentIcon(agent, agentLabel(agent)) : icon(TAB_ICONS[kind])
+  }
+  return node.kind === 'workspace' && (!node.linked || node.projectLabel !== undefined) ? projectIcon(node.icon, node.color) : icon(glyphName(node, expanded))
+}
+
+/** The full title, which the row may cut off, and the agent's last reply. */
+function buildTabTooltip(node: TabNode): HTMLElement {
+  const card = document.createElement('div')
+  card.className = 'tip-card tip-tab'
+  const head = document.createElement('div')
+  head.className = 'tip-head'
+  const glyph = document.createElement('span')
+  glyph.className = 'glyph'
+  glyph.appendChild(glyphFor(node, false))
+  const name = document.createElement('span')
+  name.className = 'tip-name'
+  name.textContent = node.label
+  head.append(glyph, name)
+  card.appendChild(head)
+  if (node.running) {
+    const running = document.createElement('div')
+    running.className = 'tip-message'
+    running.textContent = runningText(node.running)
+    card.appendChild(running)
+  }
+  if (node.message) appendReply(card, undefined, node.message, node.activeAt)
+  return card
+}
+
+/** The bottom of a tooltip: what the agent said last, and when. */
+function appendReply(card: HTMLElement, titleText: string | undefined, messageText: string, at: number | undefined): void {
+  const sep = document.createElement('div')
+  sep.className = 'tip-sep'
+  card.appendChild(sep)
+  if (titleText) {
+    const title = document.createElement('div')
+    title.className = 'tip-title'
+    title.textContent = titleText
+    card.appendChild(title)
+  }
+  const message = document.createElement('div')
+  message.className = 'tip-message'
+  message.textContent = messageText
+  card.appendChild(message)
+  if (at) {
+    const time = document.createElement('div')
+    time.className = 'tip-time'
+    time.textContent = longAge(at, Date.now())
+    card.appendChild(time)
+  }
+}
+
+function buildRowTooltip(node: WorkspaceNode, titles: ViewState['titles']): HTMLElement {
   const card = document.createElement('div')
   card.className = 'tip-card'
-  if (node.kind !== 'workspace') return card
 
   const head = document.createElement('div')
   head.className = 'tip-head'
   const glyph = document.createElement('span')
   glyph.className = 'glyph'
-  glyph.appendChild(!node.linked || node.projectLabel !== undefined ? projectIcon(node.icon, node.color) : icon(glyphName(row)))
+  glyph.appendChild(glyphFor(node, false))
   const name = document.createElement('span')
   name.className = 'tip-name'
   name.textContent = node.label
@@ -102,28 +162,7 @@ function buildRowTooltip(row: Row, titles: ViewState['titles']): HTMLElement {
     card.appendChild(folder)
   }
 
-  if (text?.message) {
-    const sep = document.createElement('div')
-    sep.className = 'tip-sep'
-    card.appendChild(sep)
-    if (text.title) {
-      const title = document.createElement('div')
-      title.className = 'tip-title'
-      title.textContent = text.title
-      card.appendChild(title)
-    }
-    const message = document.createElement('div')
-    message.className = 'tip-message'
-    message.textContent = text.message
-    card.appendChild(message)
-    if (text.messageAt) {
-      const time = document.createElement('div')
-      time.className = 'tip-time'
-      time.textContent = longAge(text.messageAt, Date.now())
-      card.appendChild(time)
-    }
-  }
-
+  if (text?.message) appendReply(card, text.title, text.message, text.messageAt)
   return card
 }
 
@@ -136,7 +175,7 @@ function setRowMarks(el: Element, { node }: Row, state: RowMarks): void {
   el.setAttribute('aria-selected', String(selected))
   el.classList.toggle('selected', selected)
   el.classList.toggle('menu-target', node.key === state.menuKey)
-  el.classList.toggle('current', isOpenable(node) && node.workspaceId === state.currentWorkspaceId)
+  el.classList.toggle(node.kind === 'tab' ? 'current-tab' : 'current', isCurrentRow(node, state.currentWorkspaceId))
 }
 
 export function refreshRowMarks(container: HTMLElement, rows: readonly Row[], before: RowMarks, after: RowMarks): void {
@@ -158,7 +197,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     el.classList.add('user-group')
     el.dataset.userGroup = 'true'
   }
-  const dragMeta = classifyDraggable(node, row.depth, {
+  const dragMeta = node.kind === 'tab' ? null : classifyDraggable(node, row.depth, {
     manualReorder: state.draggable,
     favoritesEnabled: state.favoritesDraggable,
     hiddenEnabled: state.hiddenDraggable,
@@ -177,9 +216,9 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   el.setAttribute('aria-level', String(row.depth + 1))
   setRowMarks(el, row, state)
   if (row.expandable) el.setAttribute('aria-expanded', String(row.expanded))
-  // A failed turn hides the unread dot, not the bold name Orca keeps for an unread result.
-  if (row.attention === 'unread' || (row.attention === 'failed' && row.node.kind === 'workspace' && row.node.unread)) el.classList.add('unread')
-  const layout = rowLayout(row.depth, state.flat)
+  if (isUnreadRow(row)) el.classList.add('unread')
+  // The block of tabs starts level with its workspace's own icon.
+  const layout = rowLayout(node.kind === 'tab' ? row.depth - 1 : row.depth, state.flat)
   el.style.paddingLeft = `${layout.pad}px`
   el.style.setProperty('--row-pad', `${layout.pad}px`)
   if (state.guides !== 'none') {
@@ -191,10 +230,16 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
       el.appendChild(guide)
     }
   }
+  if (node.kind === 'tab') {
+    const panel = document.createElement('span')
+    panel.className = 'tab-panel'
+    el.appendChild(panel)
+  }
   const description = rowDescription(row)
   // A reused row must not keep a previous tree alive via the view state.
   const { titles } = state
-  if (isOpenable(node)) setRichTip(el, () => buildRowTooltip(row, titles))
+  if (node.kind === 'tab') setRichTip(el, () => buildTabTooltip(node))
+  else if (isOpenable(node)) setRichTip(el, () => buildRowTooltip(node, titles))
   else setTip(el, description)
   el.setAttribute('aria-label', description)
 
@@ -206,7 +251,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   if (row.expandable && showArrow) twistie.appendChild(icon('chevron'))
   const glyph = document.createElement('span')
   glyph.className = 'glyph'
-  glyph.appendChild(node.kind === 'workspace' && (!node.linked || node.projectLabel !== undefined) ? projectIcon(node.icon, node.color) : icon(glyphName(row)))
+  glyph.appendChild(glyphFor(node, row.expanded))
   const label = document.createElement('span')
   label.className = 'label'
   label.textContent = node.label
@@ -233,8 +278,8 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     return el
   }
   // The status (a workspace's own, or what a folded row sums up) sits in the indent left of the row's first mark,
-  // out of the layout, so no row's text moves for it.
-  if (row.attention !== 'none') {
+  // out of the layout, so no row's text moves for it. A tab's takes the place of its age instead, below.
+  if (row.attention !== 'none' && node.kind !== 'tab') {
     const status = document.createElement('span')
     status.className = 'status'
     status.style.left = `${layout.status.left}px`
@@ -244,11 +289,13 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   }
   // A folder drops the cells it does not show; a user group and a workspace never have an arrow cell.
   el.append(...(isFolder && showArrow ? [twistie] : []), ...(showGlyph ? [glyph] : []))
-  if (isOpenable(node)) {
+  if (node.kind !== 'tab' && isOpenable(node)) {
     // Baseline-align name and detail together while the row itself stays vertically centred on its icon.
     const text = document.createElement('span')
     text.className = 'row-text'
     text.appendChild(label)
+    // The row opens its workspace, so its tabs fold by this mark alone.
+    if (row.expandable) text.appendChild(foldMark('worktrees-mark tabs-fold', row.expanded))
     const baseDetail = detailFor(node, state.detailMode, state.titles)
     const detailText = node.projectLabel ? (baseDetail ? `${node.projectLabel} · ${baseDetail}` : node.projectLabel) : baseDetail
     if (detailText) {
@@ -263,35 +310,54 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     }
     el.appendChild(text)
   } else {
+    if (node.kind === 'tab' && node.tab.forked) {
+      // As on Orca's own tab: after the agent's icon, before the title.
+      const fork = icon('fork')
+      fork.classList.add('fork-mark')
+      el.appendChild(fork)
+    }
     el.appendChild(label)
     // A project with worktrees or a user group says so right after its name: a chevron down when open, right when folded.
-    if (isProjectFolder(node) || isUserGroup) {
-      const mark = document.createElement('span')
-      mark.className = 'worktrees-mark'
-      mark.appendChild(icon(row.expanded ? 'chevronDown' : 'chevron'))
-      el.appendChild(mark)
-    }
+    if (node.kind !== 'tab' && (isProjectFolder(node) || isUserGroup)) el.appendChild(foldMark('worktrees-mark', row.expanded))
     const spacer = document.createElement('span')
     spacer.className = 'spacer'
     el.appendChild(spacer)
   }
 
-  if (hasRowActions(node)) el.appendChild(actionSlot(node.key, isFav))
-  const activeAt = isUserGroup ? latestActiveAt(node) : isOpenable(node) ? node.activeAt : undefined
-  if (state.showTime && activeAt) {
+  // A tab's cross, status mark and age share one cell at the right, so hover swaps them and moves nothing.
+  const end = node.kind === 'tab' ? document.createElement('span') : el
+  if (node.kind === 'tab' ? node.close !== 'never' : hasRowActions(node)) end.appendChild(actionSlot(node, isFav))
+  const activeAt = node.kind === 'tab' ? node.activeAt : isUserGroup ? latestActiveAt(node) : isOpenable(node) ? node.activeAt : undefined
+  if (node.kind === 'tab' && (row.attention !== 'none' || node.running)) {
+    const status = document.createElement('span')
+    status.className = 'tab-status'
+    status.appendChild(row.attention !== 'none' ? createStatusMark(row.attention) : runningMark())
+    end.appendChild(status)
+  } else if (state.showTime && activeAt) {
     const age = document.createElement('span')
     age.className = 'age'
     age.dataset.at = String(activeAt)
     age.textContent = shortAge(activeAt, Date.now())
-    el.appendChild(age)
+    end.appendChild(age)
+  }
+  if (end !== el && end.hasChildNodes()) {
+    end.className = 'tab-end'
+    el.appendChild(end)
   }
   return el
 }
 
-function actionSlot(key: string, isFav: boolean): HTMLElement {
+function foldMark(className: string, expanded: boolean): HTMLElement {
+  const mark = document.createElement('span')
+  mark.className = className
+  mark.appendChild(icon(expanded ? 'chevronDown' : 'chevron'))
+  return mark
+}
+
+function actionSlot(node: RowNode, isFav: boolean): HTMLElement {
   const slot = document.createElement('span')
   slot.className = 'slot'
-  if (!isHiddenCopy(key)) {
+  if (node.kind !== 'tab' && !isHiddenCopy(node.key)) {
     const fav = document.createElement('button')
     fav.type = 'button'
     fav.className = isFav ? 'tool fav active' : 'tool fav'
@@ -302,14 +368,16 @@ function actionSlot(key: string, isFav: boolean): HTMLElement {
     fav.appendChild(icon('star'))
     slot.append(fav)
   }
-  const more = document.createElement('button')
-  more.type = 'button'
-  more.className = 'tool more'
-  setTip(more, 'More actions')
-  more.setAttribute('aria-label', 'More actions')
-  more.tabIndex = -1
-  more.appendChild(icon('more'))
-  slot.append(more)
+  // A tab closes right from its row; its menu opens by right click.
+  const [className, actionLabel, iconName] = node.kind === 'tab' ? (['tool tab-close', 'Close tab', 'close'] as const) : (['tool more', 'More actions', 'more'] as const)
+  const action = document.createElement('button')
+  action.type = 'button'
+  action.className = className
+  setTip(action, actionLabel)
+  action.setAttribute('aria-label', actionLabel)
+  action.tabIndex = -1
+  action.appendChild(icon(iconName))
+  slot.append(action)
   return slot
 }
 
@@ -341,6 +409,13 @@ export function createStatusMark(attention: Attention): Element {
   const dot = document.createElement('span')
   dot.className = `dot ${attention}`
   return dot
+}
+
+/** Something runs in a terminal without an agent. */
+function runningMark(): Element {
+  const mark = icon('running')
+  mark.classList.add('running-mark')
+  return mark
 }
 
 export function renderRows(container: HTMLElement, rows: readonly Row[], state: ViewState, idPrefix = 'row'): void {

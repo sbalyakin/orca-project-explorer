@@ -34,10 +34,6 @@ export function demoConfig(flagPath: string = DEFAULT_DEMO_FLAG): DemoConfig | n
   }
 }
 
-export function isDemoMode(flagPath: string = DEFAULT_DEMO_FLAG): boolean {
-  return demoConfig(flagPath) !== null
-}
-
 export function demoTree(now: number = Date.now(), cfg: DemoConfig = { favorites: true }): ProjectTree {
   return {
     demoFavorites: cfg.favorites ? ['demo:web-platform', 'demo:ai-copilot', 'demo:orca-project-explorer'] : [],

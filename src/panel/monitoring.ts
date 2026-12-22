@@ -4,7 +4,7 @@
 // the combined `state` stays `working` while a child or background task runs, but `mainAgent.state` is no
 // longer `working` (checked 2026-11-18: `state: working` + `mainAgent: { state: done }` while the agent waited on a timer).
 // The same event is the only trace of a failed turn: `mainAgent.outcome` (Orca 1.4.311), which `workspace.list` drops.
-import type { Attention, TreeNode, WorkspaceNode } from '../types'
+import type { Attention, TreeNode, WorkspaceNode, WorkspaceTabs } from '../types'
 
 /** The parts of an `agent.status.changed` payload this module reads. */
 export type AgentStatusEvent = {
@@ -35,6 +35,20 @@ export function recordPane(panes: PaneStates, event: AgentStatusEvent): void {
     panes.set(event.paneKey, { workspaceId: event.workspaceListId, monitoring })
   } else {
     panes.delete(event.paneKey)
+  }
+}
+
+/**
+ * Takes the state of every chat from the tab list, which also knows chats that sent no event since the panel opened.
+ * Only events tell of a failed turn, so that mark stays until the chat works again.
+ */
+export function recordChats(panes: PaneStates, tabs: WorkspaceTabs): void {
+  for (const [workspaceId, list] of Object.entries(tabs)) {
+    for (const { kind, paneKey, state, monitoring } of list) {
+      if (kind !== 'chat' || !paneKey) continue
+      if (state === 'working') panes.set(paneKey, { workspaceId, monitoring: monitoring === true })
+      else if (!panes.get(paneKey)?.failed) panes.delete(paneKey)
+    }
   }
 }
 

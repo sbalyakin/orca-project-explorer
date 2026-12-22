@@ -3,6 +3,7 @@ import { isOpenable, type Attention, type GroupNode, type TreeNode, type Workspa
 import { buildFavoritesSection, canonicalKey, excludeFavorites } from './favorites'
 import { groupKey, type UserGroup } from './groups'
 import { pathTo, projectsOf, strongestBelow } from './rows'
+import type { RowNode } from './tab-rows'
 
 export const HIDDEN_SECTION_KEY = 'section:hidden'
 export const HIDDEN_PREFIX = 'hidden:'
@@ -13,8 +14,9 @@ export function isHiddenCopy(key: string): boolean {
   return key.startsWith(HIDDEN_PREFIX)
 }
 
-/** Every workspace, even a hidden linked checkout, offers New tab. */
-export function hasRowActions(node: TreeNode): boolean {
+/** Every workspace, even a hidden linked checkout, offers New tab; a tab only what Orca can do to it. */
+export function hasRowActions(node: RowNode): boolean {
+  if (node.kind === 'tab') return node.canRename || node.close !== 'never'
   return node.kind === 'workspace' || node.userGroup === true
 }
 

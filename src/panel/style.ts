@@ -114,8 +114,34 @@ html.dark .row.current {
 .row.group { font-size: 13px; font-weight: 600; line-height: 16px; }
 /* Orca's workspace card title (WorktreeTitleInlineRename): text-[13px] leading-5, normal weight, semibold while unread. */
 .row.workspace .label { font-size: 13px; line-height: 20px; font-weight: 400; }
-.row.workspace.unread .label { font-weight: 600; }
+.row.workspace.unread .label, .row.tab.unread .label { font-weight: 600; }
+.tip-tab .agent-icon { width: 14px; height: 14px; }
 .guide { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
+/* A workspace's tabs read as one block under its name, not as tree rows: each row draws its slice of a shared backing
+   (.tab-panel), and hover and the active tab fill a pill inside it. The backing sits above the row's own background. */
+.row.tab { height: calc(var(--row-height) - 6px); isolation: isolate; }
+.row.tab, html.dark .row.tab { background: none; }
+.row.tab .label { font-size: 11px; line-height: 16px; color: color-mix(in srgb, var(--orca-foreground) 75%, transparent); }
+.row.tab.current-tab .label { color: var(--orca-foreground); }
+.row.tab .glyph { margin-left: 5px; }
+.row.tab .glyph svg, .row.tab .glyph .agent-icon { width: 12px; height: 12px; }
+.favicon { object-fit: contain; border-radius: 2px; }
+/* Tailwind's blue-500 in both themes, as Orca's globe. */
+.browser-globe { color: oklch(62.3% 0.214 259.815); }
+/* Orca's GitFork on a forked chat's tab. */
+.fork-mark { flex: none; width: 12px; height: 12px; color: var(--orca-muted-foreground); }
+.row.tab .tab-close { height: 16px; }
+.tab-panel { position: absolute; z-index: -1; top: 0; bottom: 0; left: var(--row-pad); right: 4px; background: color-mix(in srgb, var(--orca-foreground) 5%, transparent); }
+.tab-panel::after { content: ''; position: absolute; inset: 1px 2px; border-radius: 5px; }
+.row.tab:hover .tab-panel::after, .row.tab.menu-target .tab-panel::after { background: color-mix(in srgb, var(--orca-foreground) 5%, transparent); }
+.row.tab.current-tab .tab-panel::after { background: color-mix(in srgb, var(--orca-foreground) 10%, transparent); }
+/* The block's ends: rounded, with air around it that the tree guides still cross. */
+.row:not(.tab) + .row.tab { margin-top: 2px; }
+.row:not(.tab) + .row.tab .tab-panel { top: -1px; border-top-left-radius: 7px; border-top-right-radius: 7px; }
+.row:not(.tab) + .row.tab .guide { top: -2px; }
+.row.tab:not(:has(+ .row.tab)) { margin-bottom: 6px; }
+.row.tab:not(:has(+ .row.tab)) .tab-panel { bottom: -1px; border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }
+.row.tab:not(:has(+ .row.tab)) .guide { bottom: -6px; }
 .guide.visible { background: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
 .guide.subtle { background: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 .twistie, .glyph { display: grid; place-items: center; flex: none; width: 16px; height: 16px; }
@@ -141,8 +167,15 @@ html.dark .project-badge.project-letters { background: var(--mark-bg-dark); colo
 /* Orca's card time (WorktreeCardSlot): text-3xs (10px, checked against the user's screenshot 2026-11-19), min-w-[22px], right-aligned; colour as the text after the name (.detail); it ends 16px inside the card. */
 .age { flex: none; min-width: 22px; margin: 0 12px 0 4px; text-align: right; font-size: 10px; line-height: 14px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--orca-muted-foreground) 65%, transparent); } /* same colour as .detail */
 /* With an age the hover actions sit to its left instead of covering it, hidden until hovered so text reaches the right. */
-.row:has(.age) .slot { display: none; }
-.row:has(.age):hover .slot, .row:has(.age).menu-target .slot { display: flex; }
+.row:has(> .age) .slot { display: none; }
+.row:has(> .age):hover .slot, .row:has(> .age).menu-target .slot { display: flex; }
+/* The right end of a tab row, in the column of .age: its status mark or age, and on hover the cross in the same place. */
+.tab-end { display: grid; place-items: center end; flex: none; min-width: 22px; margin: 0 12px 0 4px; }
+.tab-end > * { grid-area: 1 / 1; margin: 0; }
+.tab-end > .slot { margin-right: -3px; } /* the cross's own padding, so the glyph ends where the age does */
+.tab-status { display: grid; }
+.tab-status .permission-mark { transform: none; }
+.row:hover .tab-end:has(.tab-close) > :not(.slot), .row.menu-target .tab-end:has(.tab-close) > :not(.slot) { visibility: hidden; }
 .slot { display: flex; align-items: center; gap: 2px; flex: none; }
 /* Orca's --agent-question (orange-600, orange-500 in dark; not passed to plugins) on its MessageCircleQuestion glyph. */
 .permission-mark { width: 12px; height: 12px; transform: translateX(2px); color: oklch(64.6% 0.222 41.116); }
@@ -150,6 +183,9 @@ html.dark .project-badge.project-letters { background: var(--mark-bg-dark); colo
 .failed-mark { width: 12px; height: 12px; color: var(--orca-destructive); }
 /* Orca's Activity glyph for a monitoring agent, in --agent-working-text like the spinner (--spin below). */
 .monitoring-mark { width: 12px; height: 12px; color: var(--spin); }
+/* Tailwind's green-600, green-500 in dark. */
+.running-mark { width: 11px; height: 11px; fill: currentColor; color: oklch(62.7% 0.194 149.214); }
+html.dark .running-mark { color: oklch(72.3% 0.219 149.579); }
 html.dark .permission-mark { color: oklch(70.5% 0.213 47.604); }
 .dot { width: 7px; height: 7px; border-radius: 50%; }
 /* Orca's --unread (blue-500, blue-400 in dark) is not passed to plugins. */
@@ -172,10 +208,13 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
 .section-count { flex: none; color: var(--orca-muted-foreground); font-weight: 400; }
 .worktrees-mark { display: grid; place-items: center; flex: none; color: var(--orca-muted-foreground); }
 .worktrees-mark svg { width: 13px; height: 13px; }
+/* The only part of a workspace row that folds its tabs, so it takes the row's height as its click area. */
+.tabs-fold { align-self: center; width: 18px; height: 20px; border-radius: 4px; }
+.tabs-fold:hover { color: var(--orca-foreground); background: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 .status { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; pointer-events: none; }
-.fav, .more { width: 20px; height: 20px; visibility: hidden; }
-.row:hover .fav, .row.menu-target .fav, .row:hover .more, .row.menu-target .more { visibility: visible; }
-.fav svg, .more svg { width: 14px; height: 14px; }
+.fav, .more, .tab-close { width: 20px; height: 20px; visibility: hidden; }
+.row:hover :is(.fav, .more, .tab-close), .row.menu-target :is(.fav, .more, .tab-close) { visibility: visible; }
+.fav svg, .more svg, .tab-close svg { width: 14px; height: 14px; }
 .fav.active svg { fill: currentColor; }
 /* Orca's tooltip (ui/tooltip.tsx): bg-foreground, text-background, rounded-md, text-xs, px-3 py-1.5, a 10px arrow. */
 .tooltip {
@@ -203,6 +242,8 @@ html.dark .tooltip.rich .tooltip-arrow { border-color: rgb(255 255 255 / .09); }
 .tip-card { display: flex; flex-direction: column; gap: 4px; }
 .tip-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .tip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; line-height: 18px; }
+.tip-tab .tip-head { align-items: flex-start; }
+.tip-tab .tip-name { white-space: normal; overflow-wrap: anywhere; }
 .tip-meta { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--orca-muted-foreground); font-size: 11px; line-height: 15px; }
 .tip-branch { display: inline-flex; align-items: center; gap: 3px; min-width: 0; flex: 0 1 auto; }
 .tip-branch svg { flex: none; width: 11px; height: 11px; }
