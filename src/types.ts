@@ -163,6 +163,8 @@ export type WorkspaceTab = {
   /** The tab Orca shows when this workspace is open. */
   active?: true
   pinned?: true
+  /** A file tab that compares versions; its title says which, as on Orca's tab. */
+  diff?: true
   /** A chat's agent and session. */
   agent?: string
   sessionId?: string

@@ -53,7 +53,8 @@ const PANEL_ICONS = {
   appWindow: 'AppWindow',
   running: 'Play',
   fork: 'GitFork',
-  pin: 'Pin'
+  pin: 'Pin',
+  diff: 'GitCompareArrows'
 } as const
 
 export type IconName = keyof typeof PANEL_ICONS

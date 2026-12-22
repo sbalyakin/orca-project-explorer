@@ -103,6 +103,12 @@ test('markdown is a file, an unknown type is kept as other, and a tab without a 
   ])
 })
 
+test('a diff tab is marked and named as on Orca\'s tab', async () => {
+  const file = (id: string, rest: object) => ({ type: 'file', id, title: 'a.ts', ...rest })
+  const tabs = await appTabs([file('e', { mode: 'edit' }), file('u', { mode: 'diff', diffSource: 'unstaged' }), file('c', { mode: 'diff', diffSource: 'commit' }), file('x', { mode: 'diff', diffSource: 'combined-all' })])
+  assert.deepEqual(tabs.map(({ title, diff }) => [title, diff]), [['a.ts', undefined], ['a.ts (diff)', true], ['a.ts (commit diff)', true], ['a.ts', true]])
+})
+
 test('a chat carries its agent, state and last activity; a new chat has neither state nor time', async () => {
   const status = (state: string, mainState: string) => ({ chatStatus: { state, mainAgent: { state: mainState, stateStartedAt: 1000 }, updatedAt: 5000 } })
   const tabs = [chat('done', status('done', 'done')), chat('busy', status('working', 'working')), chat('asks', status('blocked', 'blocked')), chat('new')]

@@ -51,6 +51,7 @@ function glyphFor(node: RowNode, expanded: boolean): Element {
     const { kind, agent, favicon } = node.tab
     if (kind === 'terminal') return terminalIcon()
     if (kind === 'browser') return browserIcon(favicon)
+    if (node.tab.diff) return icon('diff')
     return kind === 'chat' && agent ? agentIcon(agent, agentLabel(agent)) : icon(TAB_ICONS[kind])
   }
   return node.kind === 'workspace' && (!node.linked || node.projectLabel !== undefined) ? projectIcon(node.icon, node.color) : icon(glyphName(node, expanded))

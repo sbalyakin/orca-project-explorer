@@ -87,9 +87,18 @@ function faviconField({ faviconUrl }: Raw): Pick<WorkspaceTab, 'favicon'> {
   return typeof faviconUrl === 'string' && faviconUrl.startsWith('data:image/') ? { favicon: faviconUrl } : {}
 }
 
+/** What Orca's tab bar adds to the name of one file's diff. A combined diff has its own name. */
+const DIFF_SUFFIXES: Record<string, string | undefined> = { unstaged: 'diff', staged: 'diff', branch: 'branch diff', commit: 'commit diff' }
+
+function diffFields({ mode, diffSource }: Raw, title: string): Partial<WorkspaceTab> {
+  if (mode !== 'diff') return {}
+  const suffix = DIFF_SUFFIXES[text(diffSource)]
+  return { diff: true, ...(suffix && title ? { title: `${title} (${suffix})` } : {}) }
+}
+
 function plainTab(entry: Raw, id: string, worktree: string): WorkspaceTab {
   const kind = KINDS[text(entry.type)] ?? 'other'
-  return { kind, id, worktree, title: text(entry.title), ...(kind === 'chat' ? chatFields(entry) : {}), ...(kind === 'browser' ? faviconField(entry) : {}) }
+  return { kind, id, worktree, title: text(entry.title), ...(kind === 'chat' ? chatFields(entry) : {}), ...(kind === 'browser' ? faviconField(entry) : {}), ...(kind === 'file' ? diffFields(entry, text(entry.title)) : {}) }
 }
 
 async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null): Promise<WorkspaceTab[]> {
