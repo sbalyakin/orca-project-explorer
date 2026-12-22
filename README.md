@@ -51,7 +51,7 @@ The plugin collects no data and sends nothing anywhere. Its only network request
 
 ## Install
 
-Requires Orca `>=1.4.291`.
+Requires Orca `>=1.4.300`.
 
 Install from GitHub:
 
