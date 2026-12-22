@@ -38,7 +38,7 @@ PANEL_LUCIDE = [
     "SlidersHorizontal", "Plus", "Pencil", "MessageCircleQuestion", "Activity", "House", "ChevronDown", "Clock", "Bell", "BellOff", "Trash2",
     "ArrowUpDown", "ArrowUp", "ArrowDown", "ListX", "Star", "Eye", "EyeOff",
     "FolderPlus", "FolderInput", "FolderOutput", "FolderX", "CircleX",
-    "Globe", "FileText", "AppWindow", "Play", "GitFork",
+    "Globe", "FileText", "AppWindow", "Play", "GitFork", "Pin",
 ]
 
 # agent id -> (source file, component function). Ids Orca maps to the same component share one glyph.

@@ -131,8 +131,8 @@ html.dark .row.current {
 .favicon { object-fit: contain; border-radius: 2px; }
 /* Tailwind's blue-500 in both themes, as Orca's globe. */
 .browser-globe { color: oklch(62.3% 0.214 259.815); }
-/* Orca's GitFork on a forked chat's tab. */
-.fork-mark { flex: none; width: 12px; height: 12px; color: var(--orca-muted-foreground); }
+/* A pinned tab's pin and a forked chat's GitFork, as on Orca's tabs. */
+.tab-mark { flex: none; width: 12px; height: 12px; color: var(--orca-muted-foreground); }
 .row.tab .tab-close { height: 16px; }
 .tab-panel { position: absolute; z-index: -1; top: 0; bottom: 0; left: var(--row-pad); right: 4px; background: color-mix(in srgb, var(--orca-foreground) 5%, transparent); }
 .tab-panel::after { content: ''; position: absolute; inset: 1px 2px; border-radius: 5px; }

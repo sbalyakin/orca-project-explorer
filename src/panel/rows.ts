@@ -210,6 +210,7 @@ export function rowDescription(row: Row): string {
   const { node } = row
   const parts = [node.kind === 'workspace' && node.detail ? `${node.label} · ${node.detail}` : node.label]
   if (node.kind === 'workspace' && node.folder) parts.push(node.folder)
+  if (node.kind === 'tab' && node.tab.pinned) parts.push('Pinned')
   if (node.kind === 'tab' && node.tab.forked) parts.push('Forked chat')
   const status = attentionWords(row.attention)
   if (status) parts.push(node.kind === 'group' ? `${status} inside` : status)

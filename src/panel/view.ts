@@ -310,11 +310,14 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     }
     el.appendChild(text)
   } else {
-    if (node.kind === 'tab' && node.tab.forked) {
+    if (node.kind === 'tab') {
       // As on Orca's own tab: after the agent's icon, before the title.
-      const fork = icon('fork')
-      fork.classList.add('fork-mark')
-      el.appendChild(fork)
+      for (const name of [node.tab.pinned && 'pin', node.tab.forked && 'fork'] as const) {
+        if (!name) continue
+        const mark = icon(name)
+        mark.classList.add('tab-mark')
+        el.appendChild(mark)
+      }
     }
     el.appendChild(label)
     // A project with worktrees or a user group says so right after its name: a chevron down when open, right when folded.

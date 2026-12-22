@@ -52,7 +52,8 @@ const PANEL_ICONS = {
   file: 'FileText',
   appWindow: 'AppWindow',
   running: 'Play',
-  fork: 'GitFork'
+  fork: 'GitFork',
+  pin: 'Pin'
 } as const
 
 export type IconName = keyof typeof PANEL_ICONS

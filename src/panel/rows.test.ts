@@ -315,8 +315,8 @@ test('a terminal says what runs in it, unless an agent there has a mark or an ag
 })
 
 test('a forked chat is named as one, since its title is that of its source', () => {
-  const rows = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: [chatTab('a'), chatTab('b', { forked: true })] })).slice(1)
-  assert.deepEqual(rows.map(rowDescription), ['Chat a', 'Chat b · Forked chat'])
+  const rows = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: [chatTab('a'), chatTab('b', { forked: true }), chatTab('c', { pinned: true })] })).slice(1)
+  assert.deepEqual(rows.map(rowDescription), ['Chat a', 'Chat b · Forked chat', 'Chat c · Pinned'])
 })
 
 test('a tab row offers only what its kind allows, and asks before a close that could stop work', () => {
