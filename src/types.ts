@@ -152,6 +152,9 @@ export type TabAgent = { paneKey: string; sessionId?: string; state: AgentState;
 /** `other` is a tab type this plugin does not know. */
 export type TabKind = 'chat' | 'terminal' | 'browser' | 'file' | 'other'
 
+/** A file's state in git, in Orca's letters. */
+export type GitMark = 'M' | 'A' | 'D' | 'R' | 'U' | 'C'
+
 /** One tab of a workspace, as Orca's tab bar shows it (a split terminal is one tab). */
 export type WorkspaceTab = {
   kind: TabKind
@@ -165,6 +168,8 @@ export type WorkspaceTab = {
   pinned?: true
   /** A file tab that compares versions; its title says which, as on Orca's tab. */
   diff?: true
+  /** A file tab's file has changes. */
+  git?: GitMark
   /** A chat's agent and session. */
   agent?: string
   sessionId?: string

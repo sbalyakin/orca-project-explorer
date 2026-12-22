@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol'
 import { readSidebarLooks } from './apptheme'
+import { createGitStatus } from './gitstatus'
 import { createFileIcons } from './icontheme'
 import { createLooksCache, type LooksCache } from './appearance'
 import { fetchInstalledAgents } from './agents'
@@ -96,7 +97,7 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => De
   orca.panels.handle('tabs.load', async () => {
     if (demo()) return {}
     const { workspaces } = await orca.host.call('workspace.list', {})
-    return loadTabs(link, workspaces.filter((workspace) => workspace.projectId), createFileIcons())
+    return loadTabs(link, workspaces.filter((workspace) => workspace.projectId), createFileIcons(), createGitStatus())
   })
   orca.panels.handle('agents.installed', () => fetchInstalledAgents())
   orca.panels.handle('theme.get', () => readSidebarLooks())

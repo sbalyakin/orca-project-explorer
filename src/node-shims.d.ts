@@ -45,7 +45,7 @@ declare module 'node:child_process' {
     file: string,
     args: readonly string[],
     options: { timeout?: number; maxBuffer?: number; env?: Record<string, string | undefined>; cwd?: string },
-    callback: (error: (Error & { code?: number | string }) | null, stdout: string, stderr: string) => void
+    callback: (error: (Error & { code?: number | string; killed?: boolean }) | null, stdout: string, stderr: string) => void
   ): ChildProcess
 }
 declare module 'node:module' {

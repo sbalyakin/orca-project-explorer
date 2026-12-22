@@ -205,6 +205,8 @@ export function isUnreadRow({ node, attention }: Row): boolean {
   return attention !== 'none' && ((node.kind === 'tab' && node.tab.unread === true) || (node.kind === 'workspace' && node.unread === true))
 }
 
+const GIT_WORDS = { M: 'Modified', A: 'Added', D: 'Deleted', R: 'Renamed', U: 'Untracked', C: 'Copied' }
+
 /** What a row's tooltip and accessible name say: its label, branch and status, so the dot's colour is not the only sign. */
 export function rowDescription(row: Row): string {
   const { node } = row
@@ -212,6 +214,7 @@ export function rowDescription(row: Row): string {
   if (node.kind === 'workspace' && node.folder) parts.push(node.folder)
   if (node.kind === 'tab' && node.tab.pinned) parts.push('Pinned')
   if (node.kind === 'tab' && node.tab.forked) parts.push('Forked chat')
+  if (node.kind === 'tab' && node.tab.git) parts.push(GIT_WORDS[node.tab.git])
   const status = attentionWords(row.attention)
   if (status) parts.push(node.kind === 'group' ? `${status} inside` : status)
   if (node.kind === 'tab' && node.running) parts.push(runningText(node.running))

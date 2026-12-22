@@ -324,6 +324,14 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
       }
     }
     el.appendChild(label)
+    if (node.kind === 'tab' && node.tab.git) {
+      // The letter and the colour of the name, as on Orca's tab.
+      el.classList.add(`git-${node.tab.git}`)
+      const mark = document.createElement('span')
+      mark.className = 'git-mark'
+      mark.textContent = node.tab.git
+      el.appendChild(mark)
+    }
     // A project with worktrees or a user group says so right after its name: a chevron down when open, right when folded.
     if (node.kind !== 'tab' && (isProjectFolder(node) || isUserGroup)) el.appendChild(foldMark('worktrees-mark', row.expanded))
     const spacer = document.createElement('span')

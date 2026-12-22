@@ -131,6 +131,18 @@ html.dark .row.current {
 .favicon { object-fit: contain; border-radius: 2px; }
 /* Tailwind's blue-500 in both themes, as Orca's globe. */
 .browser-globe { color: oklch(62.3% 0.214 259.815); }
+/* Orca's --git-decoration-* colours. */
+.row.git-M { --git: #895503; }
+.row.git-A { --git: #587c0c; }
+.row.git-D { --git: #ad0707; }
+.row.git-U { --git: #007100; }
+.row.git-R, .row.git-C { --git: #007acc; }
+html.dark .row.git-M { --git: #e2c08d; }
+html.dark .row.git-A { --git: #81b88b; }
+html.dark .row.git-D { --git: #c74e39; }
+html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c991; }
+.row.tab[class*='git-'] .label { color: var(--git); }
+.git-mark { flex: none; margin-left: 4px; font-size: 10px; font-weight: 600; color: var(--git); }
 /* A pinned tab's pin and a forked chat's GitFork, as on Orca's tabs. */
 .tab-mark { flex: none; width: 12px; height: 12px; color: var(--orca-muted-foreground); }
 .row.tab .tab-close { height: 16px; }

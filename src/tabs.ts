@@ -1,5 +1,6 @@
 // The open tabs of each workspace, from Orca's internal `session.tabs.*` calls and the CLI. Undocumented calls:
 // docs/tabs.md and docs/tab-calls.md have the shapes and answers they were checked with.
+import type { GitStatus } from './gitstatus'
 import type { FileIcon } from './icontheme'
 import type { OrcaLink } from './orca-link'
 import { agentKey, agentRows, normalizePath, oneLine, workspaceSuffix } from './titles'
@@ -15,12 +16,14 @@ const KINDS: Record<string, TabKind | undefined> = { 'agent-session': 'chat', te
 /** Shown for a tab Orca gives no title yet. */
 const KIND_NAMES: Record<TabKind, string> = { chat: 'Chat', terminal: 'Terminal', browser: 'Browser', file: 'File', other: 'Tab' }
 
+/** The workspace's folder in `<repo id>::<path>[::workspace:<uuid>]`. */
+const rootOf = (worktree: string): string => worktree.slice(worktree.indexOf('::') + 2, worktree.length - workspaceSuffix(worktree).length)
+
 /** The key `agentKey` gives a workspace, from a snapshot's `<repo id>::<path>[::workspace:<uuid>]`; null for any other form. */
 async function snapshotKey(worktree: string): Promise<string | null> {
   const cut = worktree.indexOf('::')
   if (cut < 0) return null
-  const suffix = workspaceSuffix(worktree)
-  return agentKey(normalizePath(worktree.slice(cut + 2, worktree.length - suffix.length)), suffix)
+  return agentKey(normalizePath(rootOf(worktree)), workspaceSuffix(worktree))
 }
 
 /** A terminal's entries, one per pane, as one tab: the active pane, else the first, stands for it. */
@@ -102,7 +105,7 @@ function plainTab(entry: Raw, id: string, worktree: string): WorkspaceTab {
   return { kind, id, worktree, title: text(entry.title), ...(kind === 'chat' ? chatFields(entry) : {}), ...(kind === 'browser' ? faviconField(entry) : {}), ...(kind === 'file' ? diffFields(entry, text(entry.title)) : {}) }
 }
 
-async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null, fileIcon?: FileIcon): Promise<WorkspaceTab[]> {
+async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null, fileIcon?: FileIcon, gitStatus?: GitStatus): Promise<WorkspaceTab[]> {
   const entries = new Map<string, Raw[]>()
   for (const entry of rows(snapshot.tabs)) {
     const id = text(entry.parentTabId) || text(entry.id)
@@ -121,8 +124,12 @@ async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, see
     const tab = panes[0].type === 'terminal' ? terminalTab(panes, id, worktree) : plainTab(panes[0], id, worktree)
     // A diff keeps Orca's compare mark, so only a plain file asks the icon theme.
     const image = tab.kind === 'file' && !tab.diff && text(panes[0].filePath) ? await fileIcon?.(text(panes[0].filePath)) : undefined
+    // A combined diff stands for many files, so it has no mark of one.
+    const path = tab.kind === 'file' && !text(panes[0].diffSource).startsWith('combined') ? text(panes[0].relativePath) : ''
+    const git = path ? await gitStatus?.(rootOf(worktree), path) : undefined
     return {
       ...tab,
+      ...(git ? { git } : {}),
       ...(image ? { fileIcon: image } : {}),
       ...(paneKey ? { paneKey } : {}),
       title: tab.title || KIND_NAMES[tab.kind],
@@ -231,15 +238,20 @@ export async function closeTab(link: OrcaLink, tab: WorkspaceTab): Promise<void>
 }
 
 /** Reads every open tab. Workspaces are matched as agent texts are: by real folder path plus `::workspace:` suffix. */
-export async function loadTabs(link: OrcaLink, workspaces: readonly { id: string; path: string }[], fileIcon?: FileIcon): Promise<WorkspaceTabs> {
+export async function loadTabs(link: OrcaLink, workspaces: readonly { id: string; path: string; projectId?: string | null; hostId: string | null }[], fileIcon?: FileIcon, gitStatus?: GitStatus): Promise<WorkspaceTabs> {
   const [answer, seen] = await Promise.all([link.runtime('session.tabs.listAll', {}), readTimes(link)])
   if (!isRaw(answer) || !Array.isArray(answer.snapshots)) throw new Error('Orca answered with an unknown tab list')
+  // By repo id and path: another host may use the same path, or the same repo id, and marks from this Mac are not its own.
+  const local = new Set(
+    await Promise.all(workspaces.filter(({ hostId }) => hostId === 'local').map(async ({ id, path, projectId }) => `${projectId}::${await agentKey(path, workspaceSuffix(id))}`))
+  )
   const byKey = new Map<string, WorkspaceTab[]>()
   const read = await Promise.all(
     rows(answer.snapshots).map(async (snapshot) => {
       const worktree = text(snapshot.worktree)
       const key = await snapshotKey(worktree)
-      return { key, tabs: key === null ? [] : await snapshotTabs(link, snapshot, worktree, seen, fileIcon) }
+      const isLocal = local.has(`${worktree.slice(0, worktree.indexOf('::'))}::${key}`)
+      return { key, tabs: key === null ? [] : await snapshotTabs(link, snapshot, worktree, seen, fileIcon, isLocal ? gitStatus : undefined) }
     })
   )
   for (const { key, tabs } of read) if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), ...tabs])

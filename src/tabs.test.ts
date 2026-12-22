@@ -1,6 +1,7 @@
 // The worker's tab requests, with the link to Orca replaced by recorded answers (shapes from Orca 1.4.317).
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { orcaLink, type OrcaLink } from './orca-link'
+import { loadTabs } from './tabs'
 import type { WorkspaceTab } from './types'
 import { activateWith } from './worker'
 
@@ -107,6 +108,29 @@ test('a diff tab is marked and named as on Orca\'s tab', async () => {
   const file = (id: string, rest: object) => ({ type: 'file', id, title: 'a.ts', ...rest })
   const tabs = await appTabs([file('e', { mode: 'edit' }), file('u', { mode: 'diff', diffSource: 'unstaged' }), file('c', { mode: 'diff', diffSource: 'commit' }), file('x', { mode: 'diff', diffSource: 'combined-all' })])
   assert.deepEqual(tabs.map(({ title, diff }) => [title, diff]), [['a.ts', undefined], ['a.ts (diff)', true], ['a.ts (commit diff)', true], ['a.ts', true]])
+})
+
+test('a file tab has the git mark of its file, by its path in the workspace; one on another host has none', async () => {
+  const asked: string[][] = []
+  const link: OrcaLink = {
+    runtime: async () => ({ snapshots: [{ worktree: 'r1::/Users/me/app', tabs: [
+      { type: 'file', id: 'f', title: 'a.ts', relativePath: 'src/a.ts' },
+      { type: 'file', id: 'all', title: 'All Changes', mode: 'diff', diffSource: 'combined-all', relativePath: 'All Changes' }
+    ] }, { worktree: 'r2::/Users/me/app', tabs: [{ type: 'file', id: 'r', title: 'b.ts', relativePath: 'b.ts' }] }, { worktree: 'r1::/Volumes/x/app', tabs: [{ type: 'file', id: 's', title: 'c.ts', relativePath: 'c.ts' }] }] }),
+    cli: async () => {},
+    agentList: async () => '',
+    projectLooks: async () => new Map()
+  }
+  // One remote folder has the same path as the local one, the other the same repo id.
+  const listed = [
+    { id: 'w', projectId: 'r1', path: '/Users/me/app', hostId: 'local' },
+    { id: 'ssh', projectId: 'r2', path: '/Users/me/app', hostId: 'ssh:mac' },
+    { id: 'same-id', projectId: 'r1', path: '/Volumes/x/app', hostId: 'ssh:mac' }
+  ]
+  const found = await loadTabs(link, listed, undefined, async (root, path) => (asked.push([root, path]), 'M'))
+  assert.deepEqual(found.ssh.map((tab) => [tab.id, tab.git]), [['f', 'M'], ['all', undefined], ['r', undefined]])
+  assert.deepEqual(found['same-id'].map((tab) => [tab.id, tab.git]), [['s', undefined]])
+  assert.deepEqual(asked, [['/Users/me/app', 'src/a.ts']])
 })
 
 test('a chat carries its agent, state and last activity; a new chat has neither state nor time', async () => {
