@@ -309,6 +309,11 @@ test('a terminal says what runs in it, unless an agent there has a mark or an ag
   assert.deepEqual(rows.map(rowDescription), ['Terminal t1 · Running: Python', 'Terminal t2 · Running in background', 'Terminal t3', 'Terminal t4'])
 })
 
+test('a forked chat is named as one, since its title is that of its source', () => {
+  const rows = visibleRows([ws('q', 'plain')], new Set(), '', tabsView({ q: [chatTab('a'), chatTab('b', { forked: true })] })).slice(1)
+  assert.deepEqual(rows.map(rowDescription), ['Chat a', 'Chat b · Forked chat'])
+})
+
 test('a tab row offers only what its kind allows, and asks before a close that could stop work', () => {
   const other = (kind: WorkspaceTab['kind'], rest?: Partial<WorkspaceTab>): WorkspaceTab => ({ kind, id: kind, worktree: 'r::/x', title: kind, ...rest })
   const offers = (tab: WorkspaceTab) => {

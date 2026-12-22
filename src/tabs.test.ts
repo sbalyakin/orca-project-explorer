@@ -114,6 +114,10 @@ test('a chat carries its agent, state and last activity; a new chat has neither 
   assert.equal(found[0].agent, 'claude')
 })
 
+test('a chat forked from another says so', async () => {
+  assert.deepEqual((await appTabs([chat('a', { forked: true }), chat('b')])).map(({ forked }) => forked), [true, undefined])
+})
+
 test('the active tab comes from the snapshot, a split terminal by its parent; pinned tabs say so', async () => {
   const tabs = [chat('a', { isPinned: true, isActive: true }), pane('t1', 'l1', 'l1'), pane('t1', 'l2', 'l1')]
   const marks = async (activeTabId: string) => (await appTabs(tabs, { activeTabId })).map(({ id, active, pinned }) => [id, active, pinned])

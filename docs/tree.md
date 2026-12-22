@@ -27,6 +27,7 @@ How rows are drawn and what must be checked when the tree or a row changes. The 
   - The row height follows `Density` (`--row-height` minus 6 px).
   - Checked 2026-12-22 with `orca plugin shot`, light theme, guides off: the block, its ends, the status marks, the active tab's pill. Not checked: dark theme, guides, hover, a drop on a tab.
 - The open workspace's active tab gets a fill without the card border of `current`, so it does not read as a second open workspace.
+- A forked chat has Orca's `GitFork` mark between the agent's icon and the title, as on Orca's own tab (user request 2026-12-22).
 - Terminals (user decision 2026-12-22): the icon is always Orca's black tile (`GenericTerminalIcon`), in both themes; something running is a green play mark at the right, in the place of the status or age, and the tooltip names the program. Dropped: telling busy from idle by the icon (filled or outline, or coloured), since Orca's tab bar uses the tile for every terminal.
   - Only in a terminal without a known agent: the agent is itself a running program, and its status or age says more.
   - The mark needs proof of work, the close without a question needs proof of none; a failed check gives neither.

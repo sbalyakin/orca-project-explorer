@@ -42,7 +42,7 @@ function agentState(state: string): AgentState {
 function chatFields(entry: Raw): Partial<WorkspaceTab> {
   const agent = text(entry.agent)
   const sessionId = text(entry.sessionId)
-  const fields = { ...(agent ? { agent } : {}), ...(sessionId ? { sessionId } : {}) }
+  const fields = { ...(agent ? { agent } : {}), ...(sessionId ? { sessionId } : {}), ...(entry.forked === true ? { forked: true as const } : {}) }
   const status = entry.chatStatus
   if (!isRaw(status)) return fields
   const state = agentState(text(status.state))

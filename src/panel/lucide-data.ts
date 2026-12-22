@@ -66,4 +66,5 @@ export const LUCIDE: Record<string, readonly Shape[]> = {
   FileText: [['path', {"d": "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}], ['path', {"d": "M14 2v5a1 1 0 0 0 1 1h5"}], ['path', {"d": "M10 9H8"}], ['path', {"d": "M16 13H8"}], ['path', {"d": "M16 17H8"}]],
   AppWindow: [['rect', {"x": "2", "y": "4", "width": "20", "height": "16", "rx": "2"}], ['path', {"d": "M10 4v4"}], ['path', {"d": "M2 8h20"}], ['path', {"d": "M6 4v4"}]],
   Play: [['path', {"d": "M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"}]],
+  GitFork: [['circle', {"cx": "12", "cy": "18", "r": "3"}], ['circle', {"cx": "6", "cy": "6", "r": "3"}], ['circle', {"cx": "18", "cy": "6", "r": "3"}], ['path', {"d": "M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"}], ['path', {"d": "M12 12v3"}]],
 }

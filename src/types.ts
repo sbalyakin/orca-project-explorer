@@ -166,6 +166,8 @@ export type WorkspaceTab = {
   /** A chat's agent and session. */
   agent?: string
   sessionId?: string
+  /** A chat forked from another chat. */
+  forked?: true
   /** A chat's own state and last activity; a terminal's come from its `TabAgent`. */
   state?: AgentState
   activeAt?: number

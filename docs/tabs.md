@@ -13,6 +13,7 @@ Where the tab rows get their data and when it is read. The calls that open, rena
 `{}` gives `result.snapshots[]` of `{worktree, activeTabId, tabGroups[].tabOrder, tabs[]}`.
 
 - `worktree` is `<repo id>::<path>`, plus `::workspace:<uuid>` for a folder workspace. The tree's ids differ, so both sides are matched by `agentKey` (real path plus suffix), as agent texts are. A `folder:<uuid>` value also occurs (a workspace of no project) and is dropped.
+- `forked: true` on a chat forked from another; absent on the rest. The source chat is not named there.
 - Tab types: `agent-session` (chat), `terminal` and `browser` seen live; `file` and `markdown` only read in the bundle.
 - `tabOrder` holds a chat's or browser's `id`, but a terminal's `parentTabId`. A snapshot can come without `tabGroups`; then the order of `tabs` is used.
 - A split terminal is one entry per pane (`parentTabId`, `leafId`); `parentLayout.activeLeafId` names the pane that stands for the row.
