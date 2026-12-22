@@ -186,6 +186,8 @@ export type WorkspaceTab = {
   running?: string[]
   /** A browser tab's site icon, as a `data:image/` URI. */
   favicon?: string
+  /** A file tab's icon from the icon theme chosen in Orca, as a `data:image/` URI. */
+  fileIcon?: string
 }
 
 /** What runs in a terminal tab's panes. `idle` only when Orca proved every pane empty; `running` only when it saw work in one, so a failed check is neither. */

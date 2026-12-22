@@ -7,7 +7,8 @@ import { classifyDraggable, dragContainer } from './drag-drop'
 import { canonicalKey } from './favorites'
 import { groupPaint } from './group-color'
 import { hasRowActions, isHiddenCopy } from './hidden'
-import { agentIcon, browserIcon, icon, projectIcon, terminalIcon, type IconName } from './icons'
+import { agentIcon, browserIcon, icon, imageIcon, projectIcon, terminalIcon, type IconName } from './icons'
+import { fileTypeIcon } from './file-type-icons'
 import { rowLayout } from './layout'
 import { isCurrentRow, latestActiveAt, matchRowKeys, isUnreadRow, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
 import { runningText, type RowNode, type TabNode } from './tab-rows'
@@ -43,7 +44,7 @@ function glyphName(node: TreeNode, expanded: boolean): 'folder' | 'folderOpen' |
   return node.linked ? 'branch' : 'repo'
 }
 
-const TAB_ICONS: Record<Exclude<TabKind, 'terminal' | 'browser'>, IconName> = { chat: 'chat', file: 'file', other: 'appWindow' }
+const TAB_ICONS: Record<Exclude<TabKind, 'terminal' | 'browser' | 'file'>, IconName> = { chat: 'chat', other: 'appWindow' }
 
 /** The mark before a row's name. */
 function glyphFor(node: RowNode, expanded: boolean): Element {
@@ -52,6 +53,8 @@ function glyphFor(node: RowNode, expanded: boolean): Element {
     if (kind === 'terminal') return terminalIcon()
     if (kind === 'browser') return browserIcon(favicon)
     if (node.tab.diff) return icon('diff')
+    if (node.tab.fileIcon) return imageIcon(node.tab.fileIcon, icon(fileTypeIcon(node.tab.title)))
+    if (kind === 'file') return icon(fileTypeIcon(node.tab.title))
     return kind === 'chat' && agent ? agentIcon(agent, agentLabel(agent)) : icon(TAB_ICONS[kind])
   }
   return node.kind === 'workspace' && (!node.linked || node.projectLabel !== undefined) ? projectIcon(node.icon, node.color) : icon(glyphName(node, expanded))

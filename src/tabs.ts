@@ -1,5 +1,6 @@
 // The open tabs of each workspace, from Orca's internal `session.tabs.*` calls and the CLI. Undocumented calls:
 // docs/tabs.md and docs/tab-calls.md have the shapes and answers they were checked with.
+import type { FileIcon } from './icontheme'
 import type { OrcaLink } from './orca-link'
 import { agentKey, agentRows, normalizePath, oneLine, workspaceSuffix } from './titles'
 import type { AgentState, TabAgent, TabKind, TerminalActivity, WorkspaceTab, WorkspaceTabs } from './types'
@@ -101,7 +102,7 @@ function plainTab(entry: Raw, id: string, worktree: string): WorkspaceTab {
   return { kind, id, worktree, title: text(entry.title), ...(kind === 'chat' ? chatFields(entry) : {}), ...(kind === 'browser' ? faviconField(entry) : {}), ...(kind === 'file' ? diffFields(entry, text(entry.title)) : {}) }
 }
 
-async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null): Promise<WorkspaceTab[]> {
+async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null, fileIcon?: FileIcon): Promise<WorkspaceTab[]> {
   const entries = new Map<string, Raw[]>()
   for (const entry of rows(snapshot.tabs)) {
     const id = text(entry.parentTabId) || text(entry.id)
@@ -118,8 +119,11 @@ async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, see
     const { running, programs } = started.length > 0 ? await soon(panesActivity(link, started)) : UNKNOWN
     const paneKey = panes[0].type === 'agent-session' ? chatPaneKey(panes[0], snapshot) : ''
     const tab = panes[0].type === 'terminal' ? terminalTab(panes, id, worktree) : plainTab(panes[0], id, worktree)
+    // A diff keeps Orca's compare mark, so only a plain file asks the icon theme.
+    const image = tab.kind === 'file' && !tab.diff && text(panes[0].filePath) ? await fileIcon?.(text(panes[0].filePath)) : undefined
     return {
       ...tab,
+      ...(image ? { fileIcon: image } : {}),
       ...(paneKey ? { paneKey } : {}),
       title: tab.title || KIND_NAMES[tab.kind],
       // For a terminal `activeTabId` names a pane, `<parentTabId>::<leafId>`.
@@ -227,7 +231,7 @@ export async function closeTab(link: OrcaLink, tab: WorkspaceTab): Promise<void>
 }
 
 /** Reads every open tab. Workspaces are matched as agent texts are: by real folder path plus `::workspace:` suffix. */
-export async function loadTabs(link: OrcaLink, workspaces: readonly { id: string; path: string }[]): Promise<WorkspaceTabs> {
+export async function loadTabs(link: OrcaLink, workspaces: readonly { id: string; path: string }[], fileIcon?: FileIcon): Promise<WorkspaceTabs> {
   const [answer, seen] = await Promise.all([link.runtime('session.tabs.listAll', {}), readTimes(link)])
   if (!isRaw(answer) || !Array.isArray(answer.snapshots)) throw new Error('Orca answered with an unknown tab list')
   const byKey = new Map<string, WorkspaceTab[]>()
@@ -235,7 +239,7 @@ export async function loadTabs(link: OrcaLink, workspaces: readonly { id: string
     rows(answer.snapshots).map(async (snapshot) => {
       const worktree = text(snapshot.worktree)
       const key = await snapshotKey(worktree)
-      return { key, tabs: key === null ? [] : await snapshotTabs(link, snapshot, worktree, seen) }
+      return { key, tabs: key === null ? [] : await snapshotTabs(link, snapshot, worktree, seen, fileIcon) }
     })
   )
   for (const { key, tabs } of read) if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), ...tabs])

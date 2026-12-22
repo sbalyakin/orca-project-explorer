@@ -49,7 +49,26 @@ const PANEL_ICONS = {
   folderOutput: 'FolderOutput',
   folderX: 'FolderX',
   browser: 'Globe',
-  file: 'FileText',
+  fileText: 'FileText',
+  file: 'File',
+  fileArchive: 'FileArchive',
+  fileMusic: 'FileMusic',
+  file3d: 'FileAxis3d',
+  fileBox: 'FileBox',
+  fileImage: 'FileImage',
+  fileKey: 'FileKey',
+  fileCode: 'FileCode',
+  filePlay: 'FilePlay',
+  fileTerminal: 'FileTerminal',
+  fileSliders: 'FileSliders',
+  fileStyle: 'FileType',
+  fileSheet: 'FileSpreadsheet',
+  database: 'Database',
+  fileDiff: 'FileDiff',
+  fileBraces: 'FileBraces',
+  fileCog: 'FileCog',
+  fileChart: 'FileChartColumn',
+  fileLock: 'FileLock',
   appWindow: 'AppWindow',
   running: 'Play',
   fork: 'GitFork',
@@ -107,13 +126,18 @@ export function browserIcon(favicon: string | undefined): Element {
   const globe = icon('browser')
   globe.classList.add('browser-globe')
   if (!favicon) return globe
+  return imageIcon(favicon, globe)
+}
+
+/** A tab's own image in place of its mark: a site's favicon or a file's icon. */
+export function imageIcon(src: string, fallback: Element): HTMLImageElement {
   const image = document.createElement('img')
   // `agent-icon` gives it the size of the other tab icons, in the row and in the tooltip.
   image.className = 'agent-icon favicon'
   image.alt = ''
   image.draggable = false
-  image.addEventListener('error', () => image.replaceWith(globe), { once: true })
-  image.src = favicon
+  image.addEventListener('error', () => image.replaceWith(fallback), { once: true })
+  image.src = src
   return image
 }
 

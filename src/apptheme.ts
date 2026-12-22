@@ -18,7 +18,8 @@ const QUERY = `select json_object(
   'tintColor', json_extract(payload, '$.leftSidebarTintColor'),
   'tintOpacity', json_extract(payload, '$.leftSidebarTintOpacity'),
   'light', json_extract(payload, '$.pluginAppThemeLight'),
-  'dark', json_extract(payload, '$.pluginAppThemeDark')
+  'dark', json_extract(payload, '$.pluginAppThemeDark'),
+  'icons', json_extract(payload, '$.pluginIconTheme')
 ) from profile_state_documents where domain = 'settings'`
 
 /** Orca's own sidebar colours when no theme plugin is chosen (`main.css`, `:root` and `.dark`). */
@@ -40,6 +41,7 @@ export type ThemeSettings = {
   tintOpacity?: unknown
   light?: unknown
   dark?: unknown
+  icons?: unknown
 }
 
 /**
@@ -51,7 +53,7 @@ export type ReadThemeTokens = (slot: string) => Promise<Record<string, string> |
 
 /** A colour the panel may put into a style rule: hex only, never a function or a declaration. */
 const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
-const SLOT = /^plugin:([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/
+export const THEME_SLOT = /^plugin:([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/
 
 function hex(value: unknown): string | null {
   return typeof value === 'string' && HEX.test(value.trim()) ? value.trim() : null
@@ -71,7 +73,7 @@ async function fromSlot(slot: unknown, base: 'light' | 'dark', read: ReadThemeTo
   // Empty: no plugin theme, Orca's own colours. Anything else that is not a plugin theme (the
   // "match terminal" choice) depends on the terminal theme and is left to the estimate.
   if (slot === undefined || slot === null || slot === '') return BUILT_IN[base]
-  if (typeof slot !== 'string' || !SLOT.test(slot)) return null
+  if (typeof slot !== 'string' || !THEME_SLOT.test(slot)) return null
   const tokens = await read(slot)
   if (!tokens) return null
   // A theme that omits a token leaves Orca's built-in value in place.
@@ -111,6 +113,9 @@ function query(database: string): Promise<ThemeSettings | null> {
   })
 }
 
+/** The settings Orca has now; rejects when the database cannot be read. */
+export const readSettings = (database: string = join(homedir(), PROFILE_DB)): Promise<ThemeSettings | null> => query(database)
+
 export type ReadJson = (path: string) => Promise<unknown>
 
 export const readJsonFile: ReadJson = async (path) => JSON.parse(await readFile(path, 'utf8'))
@@ -132,7 +137,7 @@ export async function findPluginRoot(pluginsDir: string, pluginKey: string, read
  */
 export function createThemeReader(pluginsDir: string = join(homedir(), PLUGINS_DIR), readJson: ReadJson = readJsonFile): ReadThemeTokens {
   return async (slot) => {
-    const match = SLOT.exec(slot)
+    const match = THEME_SLOT.exec(slot)
     if (!match) return null
     const [, pluginKey, themeId] = match
     const root = await findPluginRoot(pluginsDir, pluginKey, readJson)
