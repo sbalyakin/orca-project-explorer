@@ -314,9 +314,9 @@ test('a terminal says what runs in it, unless an agent there has a mark or an ag
   assert.deepEqual(rows.map(rowDescription), ['Terminal t1 · Running: Python', 'Terminal t2 · Running in background', 'Terminal t3', 'Terminal t4'])
 })
 
-test('a forked chat is named as one, since its title is that of its source', () => {
-  const rows = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: [chatTab('a'), chatTab('b', { forked: true }), chatTab('c', { pinned: true })] })).slice(1)
-  assert.deepEqual(rows.map(rowDescription), ['Chat a', 'Chat b · Forked chat', 'Chat c · Pinned'])
+test('a tab says what its marks mean: forked, pinned, git state, unsaved', () => {
+  const rows = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: [chatTab('a'), chatTab('b', { forked: true }), chatTab('c', { pinned: true }), { ...chatTab('d'), kind: 'file', title: 'a.ts', git: 'M', unsaved: true }] })).slice(1)
+  assert.deepEqual(rows.map(rowDescription), ['Chat a', 'Chat b · Forked chat', 'Chat c · Pinned', 'a.ts · Modified · Unsaved'])
 })
 
 test('a tab row offers only what its kind allows, and asks before a close that could stop work', () => {

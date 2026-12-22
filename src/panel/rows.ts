@@ -215,6 +215,7 @@ export function rowDescription(row: Row): string {
   if (node.kind === 'tab' && node.tab.pinned) parts.push('Pinned')
   if (node.kind === 'tab' && node.tab.forked) parts.push('Forked chat')
   if (node.kind === 'tab' && node.tab.git) parts.push(GIT_WORDS[node.tab.git])
+  if (node.kind === 'tab' && node.tab.unsaved) parts.push('Unsaved')
   const status = attentionWords(row.attention)
   if (status) parts.push(node.kind === 'group' ? `${status} inside` : status)
   if (node.kind === 'tab' && node.running) parts.push(runningText(node.running))

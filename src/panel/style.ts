@@ -202,6 +202,8 @@ html.dark .project-badge.project-letters { background: var(--mark-bg-dark); colo
 .running-mark { width: 11px; height: 11px; fill: currentColor; color: oklch(62.7% 0.194 149.214); }
 html.dark .running-mark { color: oklch(72.3% 0.219 149.579); }
 html.dark .permission-mark { color: oklch(70.5% 0.213 47.604); }
+/* Orca's dot on a file tab with unsaved edits. */
+.unsaved-dot { width: 6px; height: 6px; border-radius: 50%; background: color-mix(in srgb, var(--orca-foreground) 60%, transparent); }
 .dot { width: 7px; height: 7px; border-radius: 50%; }
 /* Orca's --unread (blue-500, blue-400 in dark) is not passed to plugins. */
 .dot.unread { background: oklch(62.3% 0.214 259.815); }

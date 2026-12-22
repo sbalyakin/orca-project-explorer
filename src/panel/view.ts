@@ -348,6 +348,10 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     status.className = 'tab-status'
     status.appendChild(row.attention !== 'none' ? createStatusMark(row.attention) : runningMark())
     end.appendChild(status)
+  } else if (node.kind === 'tab' && node.tab.unsaved) {
+    const dot = document.createElement('span')
+    dot.className = 'unsaved-dot'
+    end.appendChild(dot)
   } else if (state.showTime && activeAt) {
     const age = document.createElement('span')
     age.className = 'age'

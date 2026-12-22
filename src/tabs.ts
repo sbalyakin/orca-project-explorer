@@ -130,6 +130,7 @@ async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, see
     return {
       ...tab,
       ...(git ? { git } : {}),
+      ...(tab.kind === 'file' && panes[0].isDirty === true ? { unsaved: true as const } : {}),
       ...(image ? { fileIcon: image } : {}),
       ...(paneKey ? { paneKey } : {}),
       title: tab.title || KIND_NAMES[tab.kind],

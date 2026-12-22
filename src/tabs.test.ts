@@ -104,6 +104,11 @@ test('markdown is a file, an unknown type is kept as other, and a tab without a 
   ])
 })
 
+test('a file with edits not saved yet is marked', async () => {
+  const tabs = [{ type: 'markdown', id: 'm', title: 'README.md', isDirty: true }, { type: 'file', id: 'f', title: 'a.ts', isDirty: false }]
+  assert.deepEqual((await appTabs(tabs)).map(({ unsaved }) => unsaved), [true, undefined])
+})
+
 test('a diff tab is marked and named as on Orca\'s tab', async () => {
   const file = (id: string, rest: object) => ({ type: 'file', id, title: 'a.ts', ...rest })
   const tabs = await appTabs([file('e', { mode: 'edit' }), file('u', { mode: 'diff', diffSource: 'unstaged' }), file('c', { mode: 'diff', diffSource: 'commit' }), file('x', { mode: 'diff', diffSource: 'combined-all' })])

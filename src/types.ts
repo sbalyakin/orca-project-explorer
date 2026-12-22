@@ -170,6 +170,8 @@ export type WorkspaceTab = {
   diff?: true
   /** A file tab's file has changes. */
   git?: GitMark
+  /** A file tab with edits not yet saved to disk. */
+  unsaved?: true
   /** A chat's agent and session. */
   agent?: string
   sessionId?: string
