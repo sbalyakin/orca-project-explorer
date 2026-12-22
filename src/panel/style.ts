@@ -224,14 +224,17 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
 .row.rebuilt .tabs-fold { transition: none; }
 .tabs-fold:hover { color: var(--orca-foreground); 
   background: linear-gradient(color-mix(in srgb, var(--orca-foreground) 8%, transparent) 0 0), linear-gradient(var(--row-tint), var(--row-tint)) var(--panel-bg); }
-/* On a hovered row cut text fades out instead of ending in an ellipsis, as on Orca's card. .detail fills the row, so its last
-   24px are the row's end; the name fades only where it reaches the end (100cqw), or the button lying there. */
+/* Cut text fades out instead of ending in an ellipsis, as on Orca's card. A self scroll timeline is active only while the
+   text overflows, so --cut is set on cut text alone, with no measuring in JS. */
+@keyframes cut-text { from, to { --cut: 24px; } }
+.row :is(.label, .detail) {
+  text-overflow: clip; mask-image: linear-gradient(to right, #000 calc(100% - var(--cut, 0px)), transparent);
+  animation: cut-text linear; animation-timeline: scroll(self inline);
+}
+/* The text after the name also fades in from under the button, which ends 20px into it (the text starts 4px after the name). */
+.row:is(:hover, .menu-target) .tabs-fold + .detail { mask-image: linear-gradient(to right, transparent 20px, #000 44px, #000 calc(100% - var(--cut, 0px)), transparent); }
+/* A name that reaches the button lying at the row's end (100cqw is .row-text) fades out before it. */
 .row-text { container-type: inline-size; }
-.row:is(:hover, .menu-target) :is(.row-text > .label, .detail) { text-overflow: clip; }
-.row:is(:hover, .menu-target) .detail { mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
-/* And it fades in from under the button, which ends 20px into the text (the text starts 4px after the name). */
-.row:is(:hover, .menu-target) .tabs-fold + .detail { mask-image: linear-gradient(to right, transparent 20px, #000 44px, #000 calc(100% - 24px), transparent); }
-.row:is(:hover, .menu-target) .row-text > .label { mask-image: linear-gradient(to right, #000 calc(100cqw - 24px), transparent 100cqw); }
 .row:is(:hover, .menu-target) .row-text > .label:has(~ .tabs-fold) { mask-image: linear-gradient(to right, #000 calc(100cqw - 34px), transparent calc(100cqw - 18px)); }
 .status { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; pointer-events: none; }
 .fav, .more, .tab-close { width: 20px; height: 20px; visibility: hidden; }
