@@ -36,7 +36,6 @@ const PANEL_ICONS = {
   bell: 'Bell',
   bellOff: 'BellOff',
   trash: 'Trash2',
-  sort: 'ArrowUpDown',
   arrowUp: 'ArrowUp',
   arrowDown: 'ArrowDown',
   reset: 'ListX',

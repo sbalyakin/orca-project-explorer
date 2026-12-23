@@ -1,6 +1,6 @@
 # Display options
 
-The gear window's settings and what each does. Rows and the checks for a changed tree are in `tree.md`; the `Sort by` button is in `sorting.md`. Moved here from `menu.md` on 2026-11-19; facts keep their dates. Nothing here is checked on the live panel unless it says so.
+The settings of the gear window and of the `Project settings` window, and what each does. Rows and the checks for a changed tree are in `tree.md`; the `Sort by` list is in `sorting.md`. Moved here from `menu.md` on 2026-11-19; facts keep their dates. Nothing here is checked on the live panel unless it says so.
 
 ## Adding a setting
 
@@ -10,6 +10,7 @@ Add its key to `DisplayOptions`, a title to `SETTING_TITLES` (`display.ts`; the 
 
 The toolbar gear (to the right of the filter field, since options apply to both `Favorites` and `Projects`) opens a popover titled `Display options` (`src/panel/options-menu.ts`), drawn after Orca's "Workspace options". Not compared pixel by pixel. The user checked the `Title` mode live on 2026-11-18 and it works.
 
+- 2026-12-23, user request: `Group by`, `Folders` and `Tree guides` moved out of the gear into a `Project settings` popover (`buildProjectsMenu`) under a `SlidersHorizontal` button in the `Projects` header, shown only on header hover or keyboard focus; `Sort by` lives in the same window. `Tab` walks either window and closes it only when it would leave. Both popovers share `display:v1`.
 - Every setting is Orca's segmented control: `SidebarGroupByToggle.tsx` (`ToggleGroup` outline, `sm`, `h-6`, `text-[10px]`, selected `bg-foreground/10 font-semibold`) in a `px-2 pt-0.5 pb-1` box under a `MENU_LABEL_CLASS` label (`ui/menu-item.ts`, `text-2xs` = 11px per `assets/main.css`). Full names are the tooltip and `aria-label`. The window stays open after a pick, as Orca's does.
 - A submenu design (one row with a value and a flyout) was tried and replaced at the user's request, so `menu.ts` has no flyout extension for it.
 - Storage: `orca.storage` key `display:v1` (`parseDisplay`, `display.ts`); an unknown value gives the setting's default. Titles come from `SETTING_TITLES`.

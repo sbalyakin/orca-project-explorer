@@ -58,6 +58,8 @@ body {
 .header-title { color: color-mix(in oklab, var(--orca-muted-foreground) 80%, transparent); font-size: 12px; font-weight: 600; line-height: 16px; }
 .header-fold { margin-left: 4px; opacity: 0; transition: opacity .12s; }
 .header:hover .header-fold, .header-fold:focus-visible { opacity: 1; }
+.header-settings { opacity: 0; transition: opacity .12s; }
+.header:hover .header-settings, .header-settings:focus-visible { opacity: 1; }
 .header-actions { display: flex; gap: 2px; margin-left: auto; }
 .scroll { flex: 1; overflow: auto; }
 .projects-section { border-radius: 8px; }
@@ -423,7 +425,6 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
 /* Orca's "Workspace options" popover: a 16px title; the section label is MENU_LABEL_CLASS (px-2.5 pt-[5px] pb-[3px] text-2xs
    semibold muted); the segmented control is SidebarGroupByToggle (ToggleGroup outline, sm, h-6, text-[10px]) in a px-2 pt-0.5 pb-1 box. */
 .options-title { padding: 6px 8px 4px; font-size: 16px; font-weight: 600; line-height: 24px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-.options-subtitle { padding: 4px 10px 2px; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--orca-foreground); }
 .options-section { padding: 5px 10px 3px; color: var(--orca-muted-foreground); font-size: 11px; font-weight: 600; line-height: 16px; }
 .options-group {
   display: flex; width: calc(100% - 16px); height: 24px; margin: 2px 8px 4px; border-radius: calc(var(--orca-radius) * 0.8);

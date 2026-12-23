@@ -4,15 +4,19 @@ import { icon, type IconName } from './icons'
 import { closePopover } from './menu'
 import { setTip } from './tooltip'
 
-export type OptionsMenuOptions = {
+export type ProjectsMenuOptions = {
   group: GroupMode
   onGroup: (mode: GroupMode) => void
-  detail: DetailMode
-  onDetail: (mode: DetailMode) => void
   folders: FolderMark
   onFolders: (mark: FolderMark) => void
   guides: GuideMode
   onGuides: (mode: GuideMode) => void
+  sort: SortMenuOptions
+}
+
+export type OptionsMenuOptions = {
+  detail: DetailMode
+  onDetail: (mode: DetailMode) => void
   density: DensityMode
   onDensity: (mode: DensityMode) => void
   time: TimeMode
@@ -112,12 +116,37 @@ function toggleRow(title: string, tip: string, glyph: IconName, checked: boolean
   return button
 }
 
-export function buildOptionsMenu(options: OptionsMenuOptions): HTMLElement {
+function popover(name: string, ...children: HTMLElement[]): HTMLElement {
   const root = el('div', 'menu options')
   root.setAttribute('role', 'dialog')
-  root.setAttribute('aria-label', 'Display options')
+  root.setAttribute('aria-label', name)
   const title = el('div', 'options-title')
-  title.textContent = 'Display options'
+  title.textContent = name
+  root.append(title, ...children)
+  root.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab') return
+    // Tab walks the window's controls and closes it only when it would leave.
+    const stops = [...root.querySelectorAll('button')].filter((button) => button.tabIndex >= 0 && !button.disabled && button.offsetParent)
+    // Arrows can focus an item that is not a stop itself, so compare positions, not the end stops.
+    const active = document.activeElement as Element
+    const ahead = event.shiftKey ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING
+    if (!stops.some((stop) => stop.compareDocumentPosition(active) & ahead)) closePopover()
+  })
+  return root
+}
+
+export function buildOptionsMenu(options: OptionsMenuOptions): HTMLElement {
+  return popover(
+    'Display options',
+    ...segmented(SETTING_TITLES.density, DENSITY_MODES, DENSITY_LABELS, options.density, options.onDensity),
+    ...segmented(SETTING_TITLES.detail, DETAIL_MODES, DETAIL_LABELS, options.detail, options.onDetail),
+    toggleRow(SETTING_TITLES.time, 'Time since last activity', 'clock', options.time === 'show', (on) => options.onTime(on ? 'show' : 'hide')),
+    toggleRow(SETTING_TITLES.tabs, 'Open tabs under each workspace', 'appWindow', options.tabs === 'show', (on) => options.onTabs(on ? 'show' : 'hide'))
+  )
+}
+
+/** The window under the `Projects` header's settings button: grouping and sorting. */
+export function buildProjectsMenu(options: ProjectsMenuOptions): HTMLElement {
   // The folder marks and tree guides describe the folder tree, so they show only while it is drawn.
   const folderOptions = el('div', 'options-folder')
   folderOptions.hidden = options.group !== 'folder'
@@ -125,44 +154,36 @@ export function buildOptionsMenu(options: OptionsMenuOptions): HTMLElement {
     ...segmented(SETTING_TITLES.folders, FOLDER_MARKS, FOLDER_MARK_LABELS, options.folders, options.onFolders),
     ...segmented(SETTING_TITLES.guides, GUIDE_MODES, GUIDE_LABELS, options.guides, options.onGuides)
   )
+  // `Reset manual order` depends on the grouping, so the sort list is refreshed when that changes.
+  const sort = sortSection(options.sort)
   const separator = el('div', 'menu-separator')
   separator.setAttribute('role', 'separator')
-  const projectsHeading = el('div', 'options-subtitle')
-  projectsHeading.textContent = 'Projects'
-  root.append(
-    title,
-    ...segmented(SETTING_TITLES.density, DENSITY_MODES, DENSITY_LABELS, options.density, options.onDensity),
-    ...segmented(SETTING_TITLES.detail, DETAIL_MODES, DETAIL_LABELS, options.detail, options.onDetail),
-    toggleRow(SETTING_TITLES.time, 'Time since last activity', 'clock', options.time === 'show', (on) => options.onTime(on ? 'show' : 'hide')),
-    toggleRow(SETTING_TITLES.tabs, 'Open tabs under each workspace', 'appWindow', options.tabs === 'show', (on) => options.onTabs(on ? 'show' : 'hide')),
-    separator,
-    projectsHeading,
+  return popover(
+    'Project settings',
     ...segmented(SETTING_TITLES.group, GROUP_MODES, GROUP_LABELS, options.group, (mode) => {
       folderOptions.hidden = mode !== 'folder'
       options.onGroup(mode)
+      sort.sync()
     }),
-    folderOptions
+    folderOptions,
+    separator,
+    sort.element
   )
-  root.addEventListener('keydown', (event) => {
-    if (event.key === 'Tab') closePopover()
-  })
-  return root
 }
 
 export type SortMenuOptions = {
   sort: SortMode
   dir: SortDirection
-  canReset: boolean
+  canReset: () => boolean
   onPick: (sort: SortMode, dir: SortDirection) => void
   onReset: () => void
 }
 
-/** Compact menu under the header's sort button: picking an inactive mode applies its default order; clicking the active one reverses it. */
-export function buildSortMenu(options: SortMenuOptions): HTMLElement {
+/** The `Sort by` list: picking an inactive mode applies its default order; clicking the active one reverses it. */
+function sortSection(options: SortMenuOptions): { element: HTMLElement; sync: () => void } {
   let currentSort = options.sort
   let currentDir = options.dir
-  let canReset = options.canReset
-  const root = el('div', 'menu')
+  const root = el('div', 'options-sort')
   root.setAttribute('role', 'menu')
   root.setAttribute('aria-label', 'Sort by')
   const heading = el('div', 'options-section')
@@ -206,10 +227,8 @@ export function buildSortMenu(options: SortMenuOptions): HTMLElement {
   resetLabel.textContent = 'Reset manual order'
   resetButton.append(resetIcon, resetLabel)
   resetButton.addEventListener('click', () => {
-    if (!canReset) return
-    canReset = false
-    sync()
     options.onReset()
+    sync()
   })
   root.append(resetSeparator, resetButton)
 
@@ -221,12 +240,9 @@ export function buildSortMenu(options: SortMenuOptions): HTMLElement {
       radio.classList.toggle('on', active)
       button.replaceChildren(...(active && hasSortDirection(mode) ? [radio, label, icon(currentDir === 'asc' ? 'arrowUp' : 'arrowDown')] : [radio, label]))
     }
-    resetButton.disabled = !canReset
+    resetButton.disabled = !options.canReset()
   }
   sync()
-  const active = items.find(({ mode }) => mode === currentSort)
-  if (active) active.button.dataset.autofocus = ''
-
   root.addEventListener('keydown', (event) => {
     const focusable = [...items.map(({ button }) => button), ...(resetButton.disabled ? [] : [resetButton])]
     const at = focusable.findIndex((button) => button === document.activeElement)
@@ -236,7 +252,6 @@ export function buildSortMenu(options: SortMenuOptions): HTMLElement {
     }
     if (event.key === 'ArrowDown') go(at + 1)
     else if (event.key === 'ArrowUp') go(at - 1)
-    else if (event.key === 'Tab') closePopover()
   })
-  return root
+  return { element: root, sync }
 }

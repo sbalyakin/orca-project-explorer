@@ -10,7 +10,7 @@ import { readPluginFontCache, restorePluginFont, syncPluginFont } from './fontlo
 import { retry } from './retry'
 import { buildLauncher, type LauncherChoice } from './launcher'
 import { buildCloseConfirm, buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRowMenu, buildTabMenu, buildUnsavedConfirm, closePopover, openPopover, type Popover } from './menu'
-import { buildOptionsMenu, buildSortMenu } from './options-menu'
+import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { groupTree } from './grouping'
 import { NEUTRAL_GROUP_COLOR } from './group-color'
@@ -220,20 +220,19 @@ headerTitle.textContent = 'Projects'
 foldButton.classList.add('header-fold')
 const headerActions = document.createElement('div')
 headerActions.className = 'header-actions'
-// Sort opens the sort menu; `+` opens the create menu.
-for (const [name, label] of [['sort', 'Sort'], ['add', 'Create…']] as const) {
+// The settings button shows only while the pointer is over the header; `+` opens the create menu.
+for (const [name, label, popup, open] of [
+  ['settings', 'Project settings', 'dialog', showProjectSettings],
+  ['add', 'Create…', 'menu', showAddMenu]
+] as const) {
   const button = document.createElement('button')
-  button.className = 'tool'
+  button.className = name === 'settings' ? 'tool header-settings' : 'tool'
   button.type = 'button'
   button.setAttribute('aria-label', label)
-  button.setAttribute('aria-haspopup', 'menu')
+  button.setAttribute('aria-haspopup', popup)
   setTip(button, label)
   button.appendChild(icon(name))
-  if (name === 'add') {
-    button.addEventListener('click', () => showAddMenu(button))
-  } else {
-    button.addEventListener('click', () => showSortMenu(button))
-  }
+  button.addEventListener('click', () => open(button))
   headerActions.appendChild(button)
 }
 header.append(headerTitle, foldButton, headerActions)
@@ -1317,16 +1316,23 @@ function unhideProjectKey(key: string): void {
   saveHidden(next.hidden)
 }
 
-/** The sort menu under the header's sort button; stays open so clicking the active mode reverses direction. */
-function showSortMenu(anchor: HTMLElement): void {
+function showProjectSettings(anchor: HTMLElement): void {
   const box = anchor.getBoundingClientRect()
-  const bucket = manualOrderBucket(state.display.group)
-  const menu = buildSortMenu({
-    sort: state.display.sort,
-    dir: state.display.sortDir,
-    canReset: state.manualOrder[bucket].length > 0,
-    onPick: (sort, sortDir) => setDisplay({ sort, sortDir }),
-    onReset: () => setManualOrder({ ...state.manualOrder, [bucket]: [] })
+  const bucket = (): 'folder' | 'flat' => manualOrderBucket(state.display.group)
+  const menu = buildProjectsMenu({
+    group: state.display.group,
+    onGroup: (group) => setDisplay({ group }),
+    folders: state.display.folders,
+    onFolders: (folders) => setDisplay({ folders }),
+    guides: state.display.guides,
+    onGuides: (guides) => setDisplay({ guides }),
+    sort: {
+      sort: state.display.sort,
+      dir: state.display.sortDir,
+      canReset: () => state.manualOrder[bucket()].length > 0,
+      onPick: (sort, sortDir) => setDisplay({ sort, sortDir }),
+      onReset: () => setManualOrder({ ...state.manualOrder, [bucket()]: [] })
+    }
   })
   openRowMenu(null, box.right, box.bottom + 2, menu)
 }
@@ -1335,12 +1341,7 @@ function showSortMenu(anchor: HTMLElement): void {
 function showOptions(anchor: HTMLElement): void {
   const box = anchor.getBoundingClientRect()
   const menu = buildOptionsMenu({
-    group: state.display.group,
-    onGroup: (group) => setDisplay({ group }),
     detail: state.display.detail,
-    folders: state.display.folders,
-    guides: state.display.guides,
-    onGuides: (guides) => setDisplay({ guides }),
     density: state.display.density,
     onDensity: (density) => setDisplay({ density }),
     time: state.display.time,
@@ -1356,7 +1357,6 @@ function showOptions(anchor: HTMLElement): void {
         remarkTree()
       }
     },
-    onFolders: (folders) => setDisplay({ folders }),
     onDetail: (detail) => {
       setDisplay({ detail })
       if (needsAgentText(detail)) loadTitles(true)

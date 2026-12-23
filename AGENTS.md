@@ -19,7 +19,7 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/tabs.md` | Changing where tab rows get their data, `tabs.load` or its polling; the tabs vanished after an Orca update |
 | `docs/tab-calls.md` | Changing how a tab is opened, renamed or closed, or how a running terminal is told from an idle one |
 | `docs/display-options.md` | Changing the Display options window or one of its settings: group by, text after the name, folder marks, tree guides, density, tabs |
-| `docs/sorting.md` | Changing the `Sort by` button, a sort mode or the manual drag order |
+| `docs/sorting.md` | Changing the `Sort by` list, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |
 | `docs/menu.md` | Changing the menu, the flyout, icons, or comparing with Orca's own menu |
 | `docs/launching.md` | Changing agent launch, model probes, the model cache, reasoning levels, or after an agent CLI update |
