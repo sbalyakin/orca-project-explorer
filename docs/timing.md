@@ -8,3 +8,18 @@ Render and tree-building measurements. Moved out of `host-data.md` on 2026-12-16
 - Matching by position missed a common case: folding one project at the top shifted every row below it. Matching snapshots across the section cut a first-folder toggle from ~1.8 to ~0.14 ms at 30 projects and ~17 to ~0.48 ms at 300. Last-folder control at 300: ~0.4 ms both ways. Checked 2026-12-14 in the same browser setup: three open folders with 1, N−2 and 1 projects, alternating fold/unfold, click handler plus layout, median of 7 batches. Compare with a fresh render, including positional IDs and `aria-activedescendant`.
 
 - Synthetic Node 26.14.0 measurements against `7c96a0a` (checked 2026-12-14, medians of 11 batches, same outputs). `applyMonitoring` on 100 projects with 10 active panes: ~35 → 2.4 µs. `assignMarks` on 1,000 icon-less projects with random two-word names: ~17 → 1.5 ms; on 30: ~80 → 31 µs. Repeated initials leave fewer distinct letters to copy in the old version, so numbered names like `project-1` understate that cost. Neither timing includes Orca calls or rendering; `assignMarks` runs on the background refresh.
+
+- The name wave is a mask the compositor moves, in 15 steps a second together with the spinner (user's choice 2026-12-23). It replaced a gradient painted through the text (`background-clip: text`), which repaints on every update; the table's `linear` and `steps` rows are that gradient. CPU instructions of all browser processes, with `linear` at 60 Hz as 100% (checked 2026-12-23, `chrome-headless-shell` with Metal on an M4 Max, real panel CSS on a stand-in page, two passes within 3%, a 72px wave in 1.6 s; not measured in Orca or at 120 Hz):
+
+  | Variant | 3 rows | 10 rows | 30 rows |
+  |---|---|---|---|
+  | `linear` | 100% | 100% | 100% |
+  | `steps(48)`, 30 a second | 64% | 59% | 55% |
+  | `steps(24)`, 15 a second | 43% | 38% | 33% |
+  | Moving mask on the compositor, 60 / 30 / 15 a second | 66 / 51 / 46% | 75 / 53 / 49% | 83 / 58 / 51% |
+  | Spinner only | 13% | 8% | 6% |
+
+  - In this table the spinner turns smoothly, and then the mask gains nothing at the same rate. WebGL was rejected unmeasured: it needs its own text drawing and a script call per frame.
+  - Compare instructions (`proc_pid_rusage`), not CPU time: the same variant gave 13% and 38% of a core in two passes.
+  - Turning the spinner in 15 steps a second too saves only 14-17% of wave plus spinner (3-10 rows, about 0.01 W of CPU, checked 2026-12-23) while the text is repainted; the ring then jumps 22° at a time.
+  - With the spinner also at 15 steps a second, on the same ticks, the mask wins, so both stay on one clock: 100 / 270 / 790 M instructions a second at 3 / 10 / 30 rows, against 217 / 480 / 1220 for the painted wave with a smooth spinner, 180 / 410 / 1045 for that wave with a stepped one, and 227 / 645 / 1845 for the mask with a smooth spinner, 2.3 times more (checked 2026-12-23, 96px wave, same setup). Any smooth animation in the same page takes the gain away; whether Orca's own spinners outside the panel do so is not checked.

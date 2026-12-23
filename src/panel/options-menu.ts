@@ -22,6 +22,8 @@ export type OptionsMenuOptions = {
   onDensity: (mode: DensityMode) => void
   time: TimeMode
   onTime: (mode: TimeMode) => void
+  wave: TimeMode
+  onWave: (mode: TimeMode) => void
   tabs: TabsMode
   onTabs: (mode: TabsMode) => void
   tabParts: Pick<DisplayOptions, TabPart>
@@ -160,6 +162,7 @@ export function buildOptionsMenu(options: OptionsMenuOptions): HTMLElement {
     ...segmented(SETTING_TITLES.density, DENSITY_MODES, DENSITY_LABELS, options.density, options.onDensity),
     ...segmented(SETTING_TITLES.detail, DETAIL_MODES, DETAIL_LABELS, options.detail, options.onDetail),
     toggleRow(SETTING_TITLES.time, 'Time since last activity', 'clock', options.time === 'show', (on) => options.onTime(on ? 'show' : 'hide')),
+    toggleRow(SETTING_TITLES.wave, 'Wave over the name while its agent works', 'sparkles', options.wave === 'show', (on) => options.onWave(on ? 'show' : 'hide')),
     separator(),
     toggleRow(SETTING_TITLES.tabs, 'Open tabs under each workspace', 'appWindow', options.tabs === 'show', (on) => {
       tabParts.hidden = !on

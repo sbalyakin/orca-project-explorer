@@ -33,6 +33,7 @@ const PANEL_ICONS = {
   monitoring: 'Activity',
   failed: 'CircleX',
   clock: 'Clock',
+  sparkles: 'Sparkles',
   bell: 'Bell',
   bellOff: 'BellOff',
   trash: 'Trash2',

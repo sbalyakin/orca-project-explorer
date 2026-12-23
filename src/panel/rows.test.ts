@@ -106,7 +106,7 @@ test('switching workspaces alone updates both workspaces but not the folding par
 
 const view = {
   selectedKey: null, currentWorkspaceId: null, menuKey: null, detailMode: 'branch', folderMark: 'arrows',
-  guides: 'none', showTime: true, showTabIcons: true, draggable: false, favoritesDraggable: true,
+  guides: 'none', showTime: true, showWave: true, showTabIcons: true, draggable: false, favoritesDraggable: true,
   hiddenDraggable: true, titles: new Map(), favorites: new Set<string>()
 } as const
 
@@ -148,7 +148,7 @@ test('row reuse accounts for marks, tooltip data, layout and dragging', () => {
   const [row] = visibleRows([node], new Set(), '')
   const key = rowRenderKey(row, view, false)
   for (const change of [
-    { selectedKey: node.key }, { currentWorkspaceId: 'b' }, { menuKey: node.key }, { groupsDraggable: true }, { guides: 'visible' }
+    { selectedKey: node.key }, { currentWorkspaceId: 'b' }, { menuKey: node.key }, { groupsDraggable: true }, { guides: 'visible' }, { showWave: false }
   ] as const) {
     assert.notEqual(rowRenderKey(row, { ...view, ...change }, false), key)
   }

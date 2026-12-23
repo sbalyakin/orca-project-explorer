@@ -53,7 +53,7 @@ export function rowRenderKey(row: Row, state: ViewState, isFavorite: boolean): s
     node.kind === 'tab' ? null : detailFor(node, state.detailMode, state.titles), isFavorite,
     node.key === state.selectedKey, node.key === state.menuKey, isCurrentRow(node, state.currentWorkspaceId),
     isInCurrentCard(node, state.currentWorkspaceId),
-    state.folderMark, state.guides, state.showTime, state.showTabIcons, state.draggable,
+    state.folderMark, state.guides, state.showTime, state.showWave, state.showTabIcons, state.draggable,
     state.favoritesDraggable, state.hiddenDraggable, state.groupsDraggable
   ])
 }

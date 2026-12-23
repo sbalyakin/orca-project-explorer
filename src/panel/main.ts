@@ -395,6 +395,7 @@ function render(scrollToSelected = false): void {
     folderMark: display.folders,
     guides: 'none',
     showTime: display.time === 'show',
+    showWave: display.wave === 'show',
     showTabIcons: display.tabIcons === 'show',
     draggable: false,
     favorites: favoritesSet,
@@ -429,6 +430,7 @@ function render(scrollToSelected = false): void {
       folderMark: display.folders,
       guides: display.group === 'folder' ? display.guides : 'none',
       showTime: display.time === 'show',
+      showWave: display.wave === 'show',
       showTabIcons: display.tabIcons === 'show',
       draggable: dragOpts.manualReorder,
       favorites: favoritesSet,
@@ -1243,6 +1245,8 @@ function showOptions(anchor: HTMLElement): void {
     onDensity: (density) => setDisplay({ density }),
     time: state.display.time,
     onTime: (time) => setDisplay({ time }),
+    wave: state.display.wave,
+    onWave: (wave) => setDisplay({ wave }),
     tabs: state.display.tabs,
     onTabs: (tabs) => {
       setDisplay({ tabs })
@@ -1856,12 +1860,13 @@ document.addEventListener('visibilitychange', () => {
     reloadOnLook()
   }
 })
-// A CSS animation starts when its element enters the DOM, so spinners on rows built at different times turn out of
-// phase. Pinning every spinner to the timeline origin makes them all turn together, also after a row is moved.
+// A CSS animation starts when its element enters the DOM, so spinners and name waves on rows built at different times run out
+// of phase. Pinning them all to the timeline origin makes them run together, also after a row is moved.
+const PINNED_ANIMATIONS = new Set(['spin', 'wave', 'wave-text'])
 document.addEventListener('animationstart', (event) => {
-  if (event.animationName !== 'spin') return
+  if (!PINNED_ANIMATIONS.has(event.animationName)) return
   for (const animation of (event.target as Element).getAnimations()) {
-    if (animation instanceof CSSAnimation && animation.animationName === 'spin') animation.startTime = 0
+    if (animation instanceof CSSAnimation && animation.animationName === event.animationName) animation.startTime = 0
   }
 })
 document.documentElement.addEventListener('pointerenter', reloadOnLook)

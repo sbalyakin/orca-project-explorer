@@ -108,6 +108,12 @@ test('parseDisplay reads the density and defaults to comfort', () => {
   assert.equal(parseDisplay(null).density, 'comfort')
 })
 
+test('parseDisplay reads the activity animation setting and defaults to show', () => {
+  assert.equal(parseDisplay({ wave: 'hide' }).wave, 'hide')
+  assert.equal(parseDisplay({ wave: 'x' }).wave, 'show')
+  assert.equal(parseDisplay({ time: 'hide' }).wave, 'show')
+})
+
 test('parseDisplay reads the time setting and defaults to show', () => {
   assert.equal(parseDisplay({ time: 'hide' }).time, 'hide')
   assert.equal(parseDisplay({ time: 'x' }).time, 'show')

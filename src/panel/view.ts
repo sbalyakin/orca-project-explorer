@@ -23,6 +23,8 @@ export type ViewState = RowMarks & {
   guides: GuideMode
   /** The age at the right of a workspace row (`Display options`, `Time`). */
   showTime: boolean
+  /** The wave over a working row's name (`Display options`, `Activity animation`). */
+  showWave: boolean
   /** The icon before a tab's title (`Display options`, `Tab icons`); hidden, it leaves no cell. */
   showTabIcons: boolean
   /** True in `Sort by: Manual` when no filter is active: project rows can be dragged within their container. */
@@ -282,6 +284,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     el.append(label, count, chevron, rest)
     return el
   }
+  if (state.showWave && row.attention === 'working') label.replaceChildren(waveText(node.label))
   // A folder drops the cells it does not show; a user group and a workspace never have an arrow cell.
   el.append(...(isFolder && showArrow ? [twistie] : []), ...(showGlyph ? [glyph] : []))
   if (node.kind !== 'tab' && isOpenable(node)) {
@@ -356,6 +359,19 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     el.appendChild(end)
   }
   return el
+}
+
+/** The name of a working row, in the layers its wave needs (`.wave` in style.ts). */
+function waveText(text: string): HTMLElement {
+  const [clip, wave, still] = ['wave-clip', 'wave', 'wave-text'].map((className) => {
+    const layer = document.createElement('span')
+    layer.className = className
+    return layer
+  })
+  still.textContent = text
+  wave.appendChild(still)
+  clip.appendChild(wave)
+  return clip
 }
 
 function foldMark(className: string, expanded: boolean): HTMLElement {

@@ -101,6 +101,7 @@ export type DisplayOptions = {
   guides: GuideMode
   density: DensityMode
   time: TimeMode
+  wave: TimeMode
   tabs: TabsMode
   tabIcons: TabsMode
   terminalTabs: TabsMode
@@ -116,6 +117,7 @@ export const SETTING_TITLES: Record<Exclude<keyof DisplayOptions, 'sort' | 'sort
   guides: 'Tree guides',
   density: 'Density',
   time: 'Activity time',
+  wave: 'Activity animation',
   tabs: 'Tabs',
   tabIcons: 'Tab icons',
   terminalTabs: 'Terminal tabs',
@@ -132,6 +134,7 @@ export const DEFAULT_DISPLAY: DisplayOptions = {
   guides: DEFAULT_GUIDES,
   density: DEFAULT_DENSITY,
   time: DEFAULT_TIME,
+  wave: DEFAULT_TIME,
   tabs: DEFAULT_TABS,
   tabIcons: DEFAULT_TABS,
   terminalTabs: DEFAULT_TABS,
@@ -153,6 +156,7 @@ export function parseDisplay(stored: unknown): DisplayOptions {
     guides: GUIDE_MODES.find((mode) => mode === saved.guides) ?? DEFAULT_GUIDES,
     density: DENSITY_MODES.find((mode) => mode === saved.density) ?? DEFAULT_DENSITY,
     time: TIME_MODES.find((mode) => mode === saved.time) ?? DEFAULT_TIME,
+    wave: TIME_MODES.find((mode) => mode === saved.wave) ?? DEFAULT_TIME,
     tabs: shown(saved.tabs),
     tabIcons: shown(saved.tabIcons),
     terminalTabs: shown(saved.terminalTabs),

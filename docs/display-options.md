@@ -63,6 +63,10 @@ Segments `None`, `Branch` (default), `Title`, `Message`. Text for a workspace ro
 
 `show` (default) / `hide` (`TimeMode`, 2026-11-19, user request): drawn as a switch row (`role="switch"`, like Orca's Filters) rather than segments. Toggles the age at the right of a workspace row (`now`, `5m`, `1d`; see `tree.md`). `hide` draws no `.age`, so the `…` slot is back in the row's flow. Not checked on the live panel.
 
+### `Activity animation`
+
+`show` (default) / `hide` (`wave`, 2026-12-23, user request): a switch row like `Activity time`. The wave over the name of a row whose agent works (`tree.md`, `timing.md`). Off, the spinner stays and still turns in 15 steps a second.
+
 ### `Tabs`
 
 `show` (default since 2026-12-22, user request; `hide` before) / `hide` (`TabsMode`): a switch row like `Activity time`. `show` lists each workspace's open tabs under its row (`tab-rows.md`; data and polling in `tabs.md`). `hide` sends no `tabs.load` at all. The whole display object is saved at once, so anyone who changed any option while the default was `hide` keeps `hide`. The ages on tab rows follow `Activity time`. Not checked on the live panel.
