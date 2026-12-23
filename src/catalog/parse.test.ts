@@ -49,12 +49,12 @@ test('parseOrcaModels maps models with and without efforts and falls back blank 
   ])
 })
 
-test('parseOrcaModels returns an empty list on ok: false or non-JSON without throwing', () => {
+test('parseOrcaModels returns an empty list on ok: false and throws on non-JSON', () => {
   const unsupported = JSON.stringify({
     id: 'req-2',
     ok: false,
     error: { message: 'Agent opencode2 does not support --model at launch.' }
   })
   assert.deepEqual(parseOrcaModels(unsupported), [])
-  assert.deepEqual(parseOrcaModels('not json'), [])
+  assert.throws(() => parseOrcaModels('not json'), /unreadable/)
 })

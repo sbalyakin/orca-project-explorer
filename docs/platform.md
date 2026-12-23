@@ -14,7 +14,7 @@ Facts about Orca's plugin system that the code does not show. The installed Orca
 - A component panel (`ui: components`) does not fit: its `Tree` has no right-click.
 - A plugin cannot open a browser tab (no method).
 - No network from a plugin: requests outside the plugin's own files fail, so the panel cannot load remote favicons over the network. Images Orca hands over ready, as data URIs, work (`tabs.md`, `faviconUrl`). Files ship with the plugin (limits: 2000 files, 50 MiB).
-- The model catalog Orca shows is internal (`agentSession.modelCatalog`). The plugin asks the agents' own CLIs instead (see `launching.md`).
+- The model catalog Orca shows is internal (`agentSession.modelCatalog`). The plugin runs `orca agent models` instead (see `launching.md`).
 
 ## Panel and worker
 

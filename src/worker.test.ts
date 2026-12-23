@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
+import { parseOrcaJsonError } from './catalog/run'
 import type { OrcaLink } from './orca-link'
 import type { AgentLaunch, ProjectTree } from './types'
 import * as main from './worker'
@@ -138,13 +139,82 @@ test('a model listing asks the CLI for the agent and answers its models', async 
   await worker.deactivate()
 })
 
+/** The link's answer for an `orca` command that ended this way; `error` is what Node reports for a bad exit. */
+function ended(stdout: string, stderr = '', error: Error | null = null): () => string {
+  return () => {
+    const failure = parseOrcaJsonError(stdout, stderr, error, 'no reason')
+    if (failure) throw failure
+    return stdout
+  }
+}
+
+const cannotList = JSON.stringify({ ok: false, error: { message: 'Agent copilot does not support --model at launch.' } })
+
 test('models of an agent that cannot list them come back empty and unsupported', async () => {
-  const { worker, calls } = await mountLinked(refuse)
+  const { worker, calls } = await mountLinked(ended(cannotList))
   const catalog = await worker.request('models.get', { agent: 'copilot' })
   assert.deepEqual(catalog, { agent: 'copilot', models: [], fetchedAt: 0, supported: false })
   await assert.rejects(() => worker.request('models.get', { agent: 'Bad Agent' }))
   assert.equal(calls.length, 1)
   await worker.deactivate()
+})
+
+test('ok: false from a command that exits with an error code is still an agent that cannot list models', async () => {
+  const { catalog, stored } = await refreshModels(ended(cannotList, 'exit 1', new Error('Command failed')))
+  assert.deepEqual(catalog, { agent: 'claude', models: [], fetchedAt: 0, supported: false })
+  assert.equal(stored, undefined)
+})
+
+const opus = { id: 'opus', label: 'Opus', efforts: [] }
+
+/** Refreshes the models of `claude`, with a good list of a moment ago in storage when `earlier`; answers the reply and what is stored after it. */
+async function refreshModels(answer: () => string, earlier = false) {
+  const list = { agent: 'claude', models: [opus], fetchedAt: 1000, supported: true }
+  const h = mockHost({ capabilities: ['storage:own'], storage: earlier ? { 'models-v3:claude': list } : {} })
+  const { worker, calls } = await mountLinked(answer, h)
+  const catalog = await worker.request('models.get', { agent: 'claude', refresh: true })
+  assert.equal(calls.length, 1)
+  await worker.deactivate()
+  return { catalog, stored: h.data().storage['models-v3:claude'], list }
+}
+
+function missingCommand(): string {
+  throw new Error('the orca command was not found')
+}
+
+test('without the orca command a model listing answers the reason and stores nothing', async () => {
+  const { catalog, stored } = await refreshModels(missingCommand)
+  assert.deepEqual(catalog, { agent: 'claude', models: [], fetchedAt: 0, supported: true, error: 'the orca command was not found' })
+  assert.equal(stored, undefined)
+})
+
+test('a failed listing after a good one answers the earlier models with the reason and leaves them stored', async () => {
+  const { catalog, stored, list } = await refreshModels(missingCommand, true)
+  assert.deepEqual(catalog, { ...list, error: 'the orca command was not found' })
+  assert.deepEqual(stored, list)
+})
+
+test('a model listing that times out answers the time limit as the reason', async () => {
+  const error = Object.assign(new Error('Command failed: orca agent models\n'), { killed: true, signal: 'SIGTERM', code: null })
+  const { catalog, stored } = await refreshModels(ended('', 'still waiting', error))
+  assert.deepEqual(catalog, { agent: 'claude', models: [], fetchedAt: 0, supported: true, error: 'timed out after 25 s' })
+  assert.equal(stored, undefined)
+})
+
+test('a model listing that crashes answers what it printed, else how it ended', async () => {
+  const crash = (signal: string | null, code: number | null) => Object.assign(new Error('Command failed: orca agent models\n'), { killed: false, signal, code })
+  assert.equal((await refreshModels(ended('', 'out of memory\n', crash('SIGABRT', null)))).catalog.error, 'out of memory')
+  assert.equal((await refreshModels(ended('', '', crash('SIGSEGV', null)))).catalog.error, 'the orca command ended with SIGSEGV')
+  assert.equal((await refreshModels(ended('', '', crash(null, 3)))).catalog.error, 'the orca command ended with exit code 3')
+})
+
+test('a model listing with unreadable output answers that as the reason', async () => {
+  const outputs = ['', 'not json', '{}', '{"ok":true}', '{"ok":true,"result":{"models":"opus"}}', '{"ok":true,"result":{"models":[{"name":"Opus"}]}}']
+  for (const output of outputs) {
+    const { catalog, stored, list } = await refreshModels(ended(output), true)
+    assert.deepEqual(catalog, { ...list, error: 'Orca gave an unreadable answer' }, output)
+    assert.deepEqual(stored, list)
+  }
 })
 
 test('an agent launch goes to the CLI with its options', async () => {

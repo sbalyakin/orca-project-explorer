@@ -45,8 +45,10 @@ declare module 'node:child_process' {
     file: string,
     args: readonly string[],
     options: { timeout?: number; maxBuffer?: number; env?: Record<string, string | undefined>; cwd?: string },
-    callback: (error: (Error & { code?: number | string; killed?: boolean }) | null, stdout: string, stderr: string) => void
+    callback: (error: ExecError | null, stdout: string, stderr: string) => void
   ): ChildProcess
+  /** `killed`: stopped by the time limit. `signal`: what ended the process, null when it exited with `code`. */
+  export type ExecError = Error & { code?: number | string | null; killed?: boolean; signal?: string | null }
 }
 declare module 'node:module' {
   export function createRequire(path: string): (id: string) => unknown

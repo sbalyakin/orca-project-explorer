@@ -28,11 +28,14 @@ export function childEnv(): Record<string, string | undefined> {
   return { ...process.env, PATH: searchDirs().join(':') }
 }
 
+/** Orca answered `ok: false`, whatever the exit code; any other failure gave no such answer. */
+export class OrcaRefusal extends Error {}
+
 /**
- * Checks the output of an `orca ... --json` call. Returns `null` on success, or the error message:
+ * Checks the output of an `orca ... --json` call. Returns `null` on success, or the error to reject with:
  * `orca` writes `{"ok":false,"error":{"message":...}}` to stdout even when stderr is empty.
  */
-export function parseOrcaJsonError(stdout: string, stderr: string, error: Error | null, fallback: string): string | null {
+export function parseOrcaJsonError(stdout: string, stderr: string, error: Error | null, fallback: string): Error | null {
   let reply: { ok?: unknown; error?: { message?: unknown } } | null = null
   try {
     reply = JSON.parse(stdout) as { ok?: unknown; error?: { message?: unknown } }
@@ -41,8 +44,9 @@ export function parseOrcaJsonError(stdout: string, stderr: string, error: Error 
   }
   const ok = !error && reply?.ok !== false
   if (ok) return null
-  if (typeof reply?.error?.message === 'string' && reply.error.message.trim()) return reply.error.message.trim()
-  return (stderr.trim() || error?.message.trim() || fallback).slice(-300)
+  const message = typeof reply?.error?.message === 'string' ? reply.error.message.trim() : ''
+  const text = message || (stderr.trim() || error?.message.trim() || fallback).slice(-300)
+  return reply?.ok === false ? new OrcaRefusal(text) : new Error(text, { cause: error })
 }
 
 /** Runs `orca <args>` and answers its output; rejects with Orca's message, or `fallback` when there is none. */
@@ -53,7 +57,7 @@ export function runOrca(args: string[], fallback: string, timeoutMs = TIMEOUT_MS
     execFile(cli, args, { timeout: timeoutMs, maxBuffer: MAX_BUFFER, env: childEnv() }, (error, stdout, stderr) => {
       const failure = parseOrcaJsonError(stdout, stderr, error, fallback)
       if (failure === null) resolve(stdout)
-      else reject(new Error(failure))
+      else reject(failure)
     })
   })
 }
