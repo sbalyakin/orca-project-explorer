@@ -2,8 +2,8 @@
 // agent in a workspace. Orca wraps this module in a page; there is no build step.
 import type {} from 'orca/frame'
 import '../protocol'
-import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTabs } from '../types'
-import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, pruneTitles, recordTitle, settingsWritable, type DisplayOptions, type SettingsLoad, type WorkspaceTexts } from './display'
+import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTabs } from '../types'
+import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, recordTitle, settingsWritable, type DisplayOptions, type SettingsLoad, type WorkspaceTexts } from './display'
 import { agentLabel, defaultAgents, parseStoredAgents } from './agents'
 import { agentIcon, icon, projectIcon, type IconName } from './icons'
 import { readPluginFontCache, restorePluginFont, syncPluginFont } from './fontload'
@@ -16,7 +16,8 @@ import { groupTree } from './grouping'
 import { NEUTRAL_GROUP_COLOR } from './group-color'
 import { dropBand, dropLineDepth, isProjectRow, projectsDragOptions, resolveDropAction, showsCreateGroupHint, type DragSection, type DragSource, type DropAction, type DropTargetInfo } from './drag-drop'
 import { rowLayout } from './layout'
-import { FAVORITES_SECTION_KEY, addFavorite, canonicalKey, isFavoriteCopy, isInFavoriteGroup, parseFavorites, pruneFavorites, removeFavorite, reorderFavorites, toggleFavorite } from './favorites'
+import { dropSettings } from './drop-settings'
+import { FAVORITES_SECTION_KEY, canonicalKey, isInFavoriteGroup, parseFavorites, toggleFavorite } from './favorites'
 import {
   GROUPS_STORAGE_KEY,
   createGroup,
@@ -24,11 +25,11 @@ import {
   groupIdFromKey,
   groupKey,
   groupOfProject,
+  hideWithGroups,
   isUserGroupKey,
   moveProjectToGroup,
   parseGroups,
   projectGroupMenu,
-  pruneGroups,
   removeProjectFromGroup,
   removeProjectFromGroupWithFavorites,
   replaceInManualOrder,
@@ -37,8 +38,8 @@ import {
   unhideWithGroups,
   type UserGroup
 } from './groups'
-import { HIDDEN_SECTION_KEY, hasRowActions, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, pruneHidden, resolveReveal, splitSections } from './hidden'
-import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, pruneManualOrder, reorderProjects, type ManualOrder } from './manual-order'
+import { HIDDEN_SECTION_KEY, hasRowActions, hiddenHeaderAttention, isHiddenCopy, parseCollapsed, parseHidden, resolveReveal, splitSections } from './hidden'
+import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, type ManualOrder } from './manual-order'
 import { allCollapsed, canRename, filterNodes, foldKey, keepLooks, navigate, projectOf, projectsOf, rowMarksOnly, setFolded, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
 import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordChats, recordPane, workspaceIds, type PaneStates } from './monitoring'
 import { lookFor, parseLooks } from './sidebar'
@@ -47,19 +48,14 @@ import { closeQuestion, hiddenTabKinds, NO_TABS, tabReader, terminalCloseNote, t
 import { shrinkImages } from './thumbs'
 import { installTooltips, setTip } from './tooltip'
 import { signatureOf, treeReader } from './tree-reader'
-import { createStatusMark, refreshAges, refreshRowMarks, renderMessage, renderRows } from './view'
+import { createStatusMark, refreshAges, refreshRowMarks, renderMessage, renderRows, type ViewState } from './view'
 
-const COLLAPSED_KEY = 'collapsed'
 /** Bump the version when `ProjectTree` changes shape, so an old cache is not drawn. */
 const TREE_KEY = 'tree:v2' // v1 had no primary child under a project with worktrees
 const SIDEBAR_KEY = 'sidebar:v1'
 /** The last titles and replies, so the title and message modes have text on the first frame. */
 const TEXTS_KEY = 'texts:v1'
 const INSTALLED_AGENTS_KEY = 'agents:v1'
-const DISPLAY_KEY = 'display:v1'
-const MANUAL_ORDER_KEY = 'manualOrder:v1'
-const FAVORITES_KEY = 'favorites:v1'
-const HIDDEN_KEY = 'hidden:v1'
 const RELOAD_DEBOUNCE_MS = 300
 const LOOK_RELOAD_MIN_MS = 5000
 
@@ -79,6 +75,17 @@ type State = RowMarks & {
   favorites: readonly string[]
   hidden: readonly string[]
   groups: readonly UserGroup[]
+}
+
+/** What the person arranges. Every action changes it through `saveSettings`; only `loadSettings` and `reveal` set it without saving. */
+type Settings = Pick<State, 'collapsed' | 'display' | 'manualOrder' | 'favorites' | 'hidden' | 'groups'>
+const SETTING_KEYS: Record<keyof Settings, string> = {
+  collapsed: 'collapsed',
+  display: 'display:v1',
+  manualOrder: 'manualOrder:v1',
+  favorites: 'favorites:v1',
+  hidden: 'hidden:v1',
+  groups: GROUPS_STORAGE_KEY
 }
 
 let state: State = {
@@ -143,7 +150,7 @@ function toolButton(name: IconName, label: string, onPress: () => void): HTMLBut
 
 /** One button for both directions; its label and icon name what a press will do (see `syncFoldButton`). */
 const foldButton = toolButton('collapseAll', 'Collapse all', () => {
-  setCollapsed(toggleAllCollapsed(projectsNodes(), state.collapsed, tabsView()))
+  saveSettings({ collapsed: toggleAllCollapsed(projectsNodes(), state.collapsed, tabsView()) })
 })
 
 /** The tree as drawn: the worker's folders, one list, or status sections, per the Group by and Sort by options. */
@@ -237,47 +244,38 @@ for (const [name, label, popup, open] of [
 }
 header.append(headerTitle, foldButton, headerActions)
 
-const favSectionEl = document.createElement('div')
-favSectionEl.className = 'fav-section'
-favSectionEl.hidden = true
-const favHeader = document.createElement('div')
-favHeader.className = 'header fav-header'
-const favTitle = document.createElement('span')
-favTitle.className = 'header-title'
-favTitle.textContent = 'Favorites'
-const favCount = document.createElement('span')
-favCount.className = 'section-count'
-const favChevron = document.createElement('span')
-favChevron.className = 'worktrees-mark'
-favHeader.append(favTitle, favCount, favChevron)
-favHeader.addEventListener('click', () => toggle(FAVORITES_SECTION_KEY, state.collapsed.has(FAVORITES_SECTION_KEY)))
-const favListEl = document.createElement('div')
-favListEl.className = 'tree fav-tree'
-favListEl.setAttribute('role', 'tree')
-favListEl.setAttribute('aria-label', 'Favorites')
-favSectionEl.append(favHeader, favListEl)
+/** The frame of `Favorites` or `Hidden`; `status`, if any, shows the strongest mark inside while the section is folded. */
+type SectionView = { key: string; prefix: 'fav' | 'hidden'; element: HTMLElement; count: HTMLElement; chevron: HTMLElement; status?: HTMLElement; list: HTMLElement }
 
-const hiddenSectionEl = document.createElement('div')
-hiddenSectionEl.className = 'hidden-section'
-hiddenSectionEl.hidden = true
-const hiddenHeader = document.createElement('div')
-hiddenHeader.className = 'header hidden-header'
-const hiddenTitle = document.createElement('span')
-hiddenTitle.className = 'header-title'
-hiddenTitle.textContent = 'Hidden'
-const hiddenCount = document.createElement('span')
-hiddenCount.className = 'section-count'
-const hiddenChevron = document.createElement('span')
-hiddenChevron.className = 'worktrees-mark'
+function createSection(key: string, prefix: SectionView['prefix'], label: string, status?: HTMLElement): SectionView {
+  const element = document.createElement('div')
+  element.className = `${prefix}-section`
+  element.hidden = true
+  const sectionHeader = document.createElement('div')
+  sectionHeader.className = `header ${prefix}-header`
+  const title = document.createElement('span')
+  title.className = 'header-title'
+  title.textContent = label
+  const count = document.createElement('span')
+  count.className = 'section-count'
+  const chevron = document.createElement('span')
+  chevron.className = 'worktrees-mark'
+  sectionHeader.append(title, count, chevron, ...(status ? [status] : []))
+  sectionHeader.addEventListener('click', () => toggle(key, state.collapsed.has(key)))
+  const list = document.createElement('div')
+  list.className = `tree ${prefix}-tree`
+  list.setAttribute('role', 'tree')
+  list.setAttribute('aria-label', label)
+  element.append(sectionHeader, list)
+  return { key, prefix, element, count, chevron, status, list }
+}
+
+const favView = createSection(FAVORITES_SECTION_KEY, 'fav', 'Favorites')
+const { element: favSectionEl, count: favCount, chevron: favChevron, list: favListEl } = favView
 const hiddenStatusEl = document.createElement('span')
 hiddenStatusEl.className = 'hidden-status'
-hiddenHeader.append(hiddenTitle, hiddenCount, hiddenChevron, hiddenStatusEl)
-hiddenHeader.addEventListener('click', () => toggle(HIDDEN_SECTION_KEY, state.collapsed.has(HIDDEN_SECTION_KEY)))
-const hiddenListEl = document.createElement('div')
-hiddenListEl.className = 'tree hidden-tree'
-hiddenListEl.setAttribute('role', 'tree')
-hiddenListEl.setAttribute('aria-label', 'Hidden')
-hiddenSectionEl.append(hiddenHeader, hiddenListEl)
+const hiddenView = createSection(HIDDEN_SECTION_KEY, 'hidden', 'Hidden', hiddenStatusEl)
+const { element: hiddenSectionEl, count: hiddenCount, chevron: hiddenChevron, list: hiddenListEl } = hiddenView
 
 const scrollEl = document.createElement('div')
 scrollEl.className = 'scroll'
@@ -298,6 +296,8 @@ function errorText(error: unknown): string {
 let footerOwner = 0
 /** The failed reload on screen, cleared by the next good one. */
 let loadErrorOwner: number | null = null
+/** The last failed deletion; it is on screen while `footerOwner` is the same. */
+let deleteErrorOwner: number | null = null
 
 function showFooter(text: string, isError: boolean): number {
   footerText.textContent = text
@@ -314,6 +314,11 @@ function clearFooter(owner = footerOwner): void {
 /** Shows a failure under the tree until it is dismissed or the next action starts; the tree itself stays as it was. */
 function flash(error: unknown): number {
   return showFooter(errorText(error), true)
+}
+
+/** Shows a failed read of the tree or the tabs, but never over the reason of a failed deletion; then answers null. */
+function flashRead(error: unknown): number | null {
+  return footerOwner === deleteErrorOwner ? null : flash(error)
 }
 
 /** Runs a host request, saying what is going on under the tree while it takes. */
@@ -384,81 +389,21 @@ function render(scrollToSelected = false): void {
   const hiddenDraggable = !filtering
   const { favSection, mainNodes, hiddenSection } = splitSections(state.tree.nodes, grouped, activeFavorites, state.hidden, state.groups)
   const tabs = tabsView()
-  const favNodes = favSection ?(filtering ? filterNodes(favSection.children, needle) : favSection.children) : []
-  let favRows: Row[] = []
-  if (favNodes.length > 0) {
-    favSectionEl.hidden = false
-    const favExpanded = filtering || !state.collapsed.has(FAVORITES_SECTION_KEY)
-    favCount.textContent = String(favNodes.length)
-    favChevron.replaceChildren(icon(favExpanded ? 'chevronDown' : 'chevron'))
-    favListEl.hidden = !favExpanded
-    if (favExpanded) {
-      favRows = visibleRows(favNodes, state.collapsed, needle, tabs)
-      renderRows(
-        favListEl,
-        favRows,
-        {
-          ...state,
-          detailMode: display.detail,
-          folderMark: display.folders,
-          guides: 'none',
-          showTime: display.time === 'show',
-          showTabIcons: display.tabIcons === 'show',
-          draggable: false,
-          favorites: favoritesSet,
-          favoritesDraggable,
-          hiddenDraggable,
-          titles
-        },
-        'fav-row'
-      )
-    } else {
-      favListEl.replaceChildren()
-    }
-  } else {
-    favSectionEl.hidden = true
-    favListEl.replaceChildren()
+  const sectionState: ViewState = {
+    ...state,
+    detailMode: display.detail,
+    folderMark: display.folders,
+    guides: 'none',
+    showTime: display.time === 'show',
+    showTabIcons: display.tabIcons === 'show',
+    draggable: false,
+    favorites: favoritesSet,
+    favoritesDraggable,
+    hiddenDraggable,
+    titles
   }
-
-  const hiddenNodes = hiddenSection ? (filtering ? filterNodes(hiddenSection.children, needle) : hiddenSection.children) : []
-  let hiddenRows: Row[] = []
-  if (hiddenNodes.length > 0) {
-    hiddenSectionEl.hidden = false
-    const hiddenExpanded = filtering || !state.collapsed.has(HIDDEN_SECTION_KEY)
-    hiddenCount.textContent = String(hiddenNodes.length)
-    hiddenChevron.replaceChildren(icon(hiddenExpanded ? 'chevronDown' : 'chevron'))
-    const headerAttention = hiddenHeaderAttention(hiddenSection, !hiddenExpanded)
-    if (headerAttention !== 'none') hiddenStatusEl.replaceChildren(createStatusMark(headerAttention))
-    else hiddenStatusEl.replaceChildren()
-    hiddenListEl.hidden = !hiddenExpanded
-    if (hiddenExpanded) {
-      hiddenRows = visibleRows(hiddenNodes, state.collapsed, needle, tabs)
-      renderRows(
-        hiddenListEl,
-        hiddenRows,
-        {
-          ...state,
-          detailMode: display.detail,
-          folderMark: display.folders,
-          guides: 'none',
-          showTime: display.time === 'show',
-          showTabIcons: display.tabIcons === 'show',
-          draggable: false,
-          favorites: favoritesSet,
-          favoritesDraggable,
-          hiddenDraggable,
-          titles
-        },
-        'hidden-row'
-      )
-    } else {
-      hiddenListEl.replaceChildren()
-    }
-  } else {
-    hiddenSectionEl.hidden = true
-    hiddenStatusEl.replaceChildren()
-    hiddenListEl.replaceChildren()
-  }
+  const favRows = drawSection(favView, favSection, needle, tabs, sectionState)
+  const hiddenRows = drawSection(hiddenView, hiddenSection, needle, tabs, sectionState)
 
   syncFoldButton(mainNodes)
   const treeRows = visibleRows(mainNodes, state.collapsed, state.filter, tabs)
@@ -496,6 +441,32 @@ function render(scrollToSelected = false): void {
   syncSelection(scrollToSelected)
 }
 
+/** Draws `Favorites` or `Hidden` and returns its visible rows; a section without rows is not shown. */
+function drawSection(view: SectionView, section: GroupNode | null, needle: string, tabs: TabsView, viewState: ViewState): Row[] {
+  const { element, count, chevron, status, list } = view
+  const filtering = needle !== ''
+  const nodes = section ? (filtering ? filterNodes(section.children, needle) : section.children) : []
+  element.hidden = nodes.length === 0
+  if (nodes.length === 0) {
+    status?.replaceChildren()
+    list.replaceChildren()
+    return []
+  }
+  const expanded = filtering || !state.collapsed.has(view.key)
+  count.textContent = String(nodes.length)
+  chevron.replaceChildren(icon(expanded ? 'chevronDown' : 'chevron'))
+  const attention = hiddenHeaderAttention(section, !expanded)
+  status?.replaceChildren(...(attention !== 'none' ? [createStatusMark(attention)] : []))
+  list.hidden = !expanded
+  if (!expanded) {
+    list.replaceChildren()
+    return []
+  }
+  const shown = visibleRows(nodes, state.collapsed, needle, tabs)
+  renderRows(list, shown, viewState, `${view.prefix}-row`)
+  return shown
+}
+
 function syncSelection(scrollToSelected: boolean): void {
   const selected = scrollEl.querySelector('.row.selected')
   if (!selected) {
@@ -523,17 +494,26 @@ function setState(next: Partial<State>, scrollToSelected = false): void {
   }
 }
 
-function setCollapsed(collapsed: ReadonlySet<string>): void {
-  setState({ collapsed })
-  orca.storage.set(COLLAPSED_KEY, [...collapsed]).catch(flash)
+/** The one way for an action to change settings: draws all of `patch` at once and writes exactly its keys, so pass only what changes. */
+function saveSettings(patch: Partial<Settings>): void {
+  if (!settingsWritable(state.settings)) return
+  setState(patch)
+  for (const name of Object.keys(patch) as (keyof Settings)[]) {
+    const value = state[name]
+    // A set cannot be stored, and the lists are read-only here: both go as plain arrays.
+    orca.storage.set(SETTING_KEYS[name], Symbol.iterator in value ? [...value] : value).catch(flash)
+  }
 }
 
 /** `key` is a row's `foldKey`, or a section's own key. */
 function toggle(key: string, expanded: boolean): void {
-  setCollapsed(setFolded(state.collapsed, [key], !expanded))
+  saveSettings({ collapsed: setFolded(state.collapsed, [key], !expanded) })
 }
 
-/** Selects Orca's focused workspace and opens the folders above it, as an editor reveals a file. */
+/**
+ * Selects Orca's focused workspace and opens the folders above it, as an editor reveals a file. The opening is not
+ * saved by itself: it follows Orca's focus, not a choice to unfold, and it also runs before the settings are read.
+ */
 function reveal(workspaceId: string | null): void {
   pendingReveal = null
   if (!state.tree || !workspaceId) return setState({ currentWorkspaceId: workspaceId })
@@ -677,7 +657,7 @@ const { request: loadTabs, poll: pollTabs, open: showTabWhile } = tabReader({
     if (JSON.stringify([...panes]) !== before && !remarkTree()) render()
   },
   draw: (tabs) => setState({ tabs }),
-  tell: (error) => flash(`Could not read tabs: ${errorText(error)}`),
+  tell: (error) => flashRead(`Could not read tabs: ${errorText(error)}`),
   clear: clearFooter
 })
 
@@ -698,20 +678,7 @@ const { request: loadTree, poll: pollTree } = treeReader({
     const ids = workspaceIds(loaded.nodes)
     prunePanes(panes, knownWorkspaceIds, ids)
     knownWorkspaceIds = ids
-    pruneTitles(titles, ids)
-    if (!loaded.demoFavorites && settingsWritable(state.settings)) {
-      const presentProjectKeys = new Set(projectsOf(loaded.nodes).map((project) => project.key))
-      const prunedGroups = pruneGroups(state.groups, presentProjectKeys)
-      const activeGroups = prunedGroups ?? state.groups
-      if (prunedGroups) saveGroups(prunedGroups)
-      const validGroupKeys = new Set(activeGroups.map((group) => groupKey(group.id)))
-      const prunedOrder = pruneManualOrder(state.manualOrder, new Set([...presentProjectKeys, ...validGroupKeys]))
-      if (prunedOrder) setManualOrder(prunedOrder)
-      const prunedFavorites = pruneFavorites(state.favorites, loaded.nodes, validGroupKeys)
-      if (prunedFavorites) setFavorites(prunedFavorites)
-      const prunedHidden = pruneHidden(state.hidden, loaded.nodes, validGroupKeys)
-      if (prunedHidden) saveHidden(prunedHidden)
-    }
+    // Saved settings and texts keep what is missing here: an absent project may come back (docs/decisions.md).
     const tree = { ...loaded, nodes: applyMonitoring(loaded.nodes, panes) }
     if (loadErrorOwner !== null) clearFooter(loadErrorOwner)
     // A worker just started has no icons yet; keep the ones on screen until `tree.changed`.
@@ -733,7 +700,7 @@ const { request: loadTree, poll: pollTree } = treeReader({
     if (!timed && !pendingReveal && state.currentWorkspaceId && !state.selectedKey) reveal(state.currentWorkspaceId)
   },
   fail: (error) => {
-    if (state.tree) loadErrorOwner = flash(error)
+    if (state.tree) loadErrorOwner = flashRead(error)
     else setState({ error: errorText(error) })
   }
 })
@@ -824,7 +791,8 @@ function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y
     ? projectGroupMenu(
         state.groups.filter((group) => !state.hidden.includes(groupKey(group.id))),
         node.key,
-        activeDisplay().group
+        activeDisplay().group,
+        new Set(projectsOf(state.tree?.nodes ?? []).map((project) => project.key))
       )
     : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
   let submenuCloseTimer = 0
@@ -1122,9 +1090,9 @@ function showEditDetails(node: WorkspaceNode, x: number, y: number): void {
 }
 
 /**
- * Confirmation popover before deleting a linked worktree or non-root folder workspace. When a plain delete is refused
+ * Confirmation popover before deleting a linked worktree or non-root folder workspace. When a delete is refused
  * over changed files it opens again with the file list and Force Delete, as Orca's own toast does; Orca offers force
- * only for refusals it recognises, so any other error (timeout, not found) is just shown under the tree.
+ * only for refusals it recognises, so any other error (timeout, not found) is shown under the tree, which is reread.
  */
 function showDeleteConfirm(node: WorkspaceNode, x: number, y: number, failure?: string): void {
   const dialog = buildDeleteConfirm({
@@ -1135,17 +1103,17 @@ function showDeleteConfirm(node: WorkspaceNode, x: number, y: number, failure?: 
       popover.close()
       const force = failure !== undefined
       const owner = showFooter('Deleting…', false)
-      orca.plugin.request('workspace.delete', { workspaceId: node.workspaceId, force }).then(
+      orca.plugin.request('workspace.delete', { workspaceId: node.workspaceId, force }, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS }).then(
         () => {
           clearFooter(owner)
           reloadSoon()
         },
         (error: unknown) => {
           const text = errorText(error)
-          if (force || !text.includes(CHANGED_FILES_NOTE)) {
-            flash(error)
-            // A failed --force may still have removed part of the workspace.
-            if (force) reloadSoon()
+          if (!text.includes(CHANGED_FILES_NOTE)) {
+            deleteErrorOwner = flash(error)
+            // The deletion may still have removed all or part of the workspace.
+            reloadSoon()
             return
           }
           clearFooter(owner)
@@ -1179,20 +1147,7 @@ function showAddMenu(anchor: HTMLElement): void {
 
 /** Applies a display choice and saves it. */
 function setDisplay(patch: Partial<DisplayOptions>): void {
-  const display = { ...state.display, ...patch }
-  setState({ display })
-  orca.storage.set(DISPLAY_KEY, display).catch(flash)
-}
-
-/** Saves the manual project order for the current or updated buckets. */
-function setManualOrder(manualOrder: ManualOrder): void {
-  setState({ manualOrder })
-  orca.storage.set(MANUAL_ORDER_KEY, manualOrder).catch(flash)
-}
-
-function saveGroups(groups: readonly UserGroup[]): void {
-  setState({ groups })
-  orca.storage.set(GROUPS_STORAGE_KEY, [...groups]).catch(flash)
+  saveSettings({ display: { ...state.display, ...patch } })
 }
 
 function createGroupForProject(projectKey: string, name: string, color: string, secondProjectKey?: string): void {
@@ -1201,57 +1156,31 @@ function createGroupForProject(projectKey: string, name: string, color: string, 
   if (!created) return
   let nextFavorites = syncGroupKeys(state.favorites, created.groups, projectKey)
   if (secondProjectKey) nextFavorites = syncGroupKeys(nextFavorites, created.groups, secondProjectKey)
-  const favoritesChanged = nextFavorites.length !== state.favorites.length
+  const patch: Partial<Settings> = { groups: created.groups }
+  if (nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
   if (state.display.sort === 'manual' && state.display.group === 'none') {
     const visibleTopKeys = projectsNodes().map((node) => node.key)
     const replaced = replaceInManualOrder(state.manualOrder.flat, visibleTopKeys, canonicalKey(projectKey), groupKey(created.group.id))
     const nextFlat = secondProjectKey ? replaced.filter((key) => key !== canonicalKey(secondProjectKey)) : replaced
-    const nextManualOrder = { ...state.manualOrder, flat: nextFlat }
-    setState({
-      groups: created.groups,
-      manualOrder: nextManualOrder,
-      ...(favoritesChanged ? { favorites: nextFavorites } : {})
-    })
-    orca.storage.set(GROUPS_STORAGE_KEY, created.groups).catch(flash)
-    orca.storage.set(MANUAL_ORDER_KEY, nextManualOrder).catch(flash)
-    if (favoritesChanged) orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    return
+    patch.manualOrder = { ...state.manualOrder, flat: nextFlat }
   }
-  if (favoritesChanged) {
-    setState({ groups: created.groups, favorites: nextFavorites })
-    orca.storage.set(GROUPS_STORAGE_KEY, created.groups).catch(flash)
-    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    return
-  }
-  saveGroups(created.groups)
+  saveSettings(patch)
 }
 
 function moveProjectToGroupId(projectKey: string, groupId: string): void {
   const nextGroups = moveProjectToGroup(state.groups, projectKey, groupId)
   const nextFavorites = syncGroupKeys(state.favorites, nextGroups, projectKey)
-  if (nextFavorites.length !== state.favorites.length) {
-    setState({ groups: nextGroups, favorites: nextFavorites })
-    orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
-    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    return
-  }
-  saveGroups(nextGroups)
+  saveSettings({ groups: nextGroups, ...(nextFavorites.length !== state.favorites.length ? { favorites: nextFavorites } : {}) })
 }
 
 function removeProjectFromGroupKey(projectKey: string): void {
   const next = removeProjectFromGroupWithFavorites(state.groups, state.favorites, projectKey)
-  if (next.favoritesChanged) {
-    setState({ groups: next.groups, favorites: next.favorites })
-    orca.storage.set(GROUPS_STORAGE_KEY, next.groups).catch(flash)
-    orca.storage.set(FAVORITES_KEY, next.favorites).catch(flash)
-    return
-  }
-  saveGroups(next.groups)
+  saveSettings({ groups: next.groups, ...(next.favoritesChanged ? { favorites: next.favorites } : {}) })
 }
 
 function editGroupId(groupId: string, name: string, color: string): void {
   const next = editGroup(state.groups, groupId, name, color)
-  if (next) saveGroups(next)
+  if (next) saveSettings({ groups: next })
 }
 
 function ungroupId(groupId: string): void {
@@ -1259,16 +1188,7 @@ function ungroupId(groupId: string): void {
     { groups: state.groups, favorites: state.favorites, hidden: state.hidden, manualOrder: state.manualOrder },
     groupId
   )
-  setState({ groups: next.groups, favorites: next.favorites, hidden: next.hidden, manualOrder: next.manualOrder })
-  orca.storage.set(GROUPS_STORAGE_KEY, next.groups).catch(flash)
-  orca.storage.set(FAVORITES_KEY, next.favorites).catch(flash)
-  orca.storage.set(HIDDEN_KEY, next.hidden).catch(flash)
-  orca.storage.set(MANUAL_ORDER_KEY, next.manualOrder).catch(flash)
-}
-
-function setFavorites(favorites: readonly string[]): void {
-  setState({ favorites })
-  orca.storage.set(FAVORITES_KEY, [...favorites]).catch(flash)
+  saveSettings({ groups: next.groups, favorites: next.favorites, hidden: next.hidden, manualOrder: next.manualOrder })
 }
 
 function toggleFavoriteKey(key: string): void {
@@ -1278,45 +1198,19 @@ function toggleFavoriteKey(key: string): void {
   const toggledFavorites = toggleFavorite(state.favorites, key)
   if (adding && !isUserGroupKey(canonical) && groupOfProject(state.groups, canonical)) {
     const nextGroups = removeProjectFromGroup(state.groups, canonical)
-    const nextFavorites = syncGroupKeys(toggledFavorites, nextGroups)
-    setState({ favorites: nextFavorites, groups: nextGroups })
-    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
+    saveSettings({ favorites: syncGroupKeys(toggledFavorites, nextGroups), groups: nextGroups })
     return
   }
-  setFavorites(toggledFavorites)
-}
-
-function saveHidden(hidden: readonly string[]): void {
-  setState({ hidden })
-  orca.storage.set(HIDDEN_KEY, [...hidden]).catch(flash)
+  saveSettings({ favorites: toggledFavorites })
 }
 
 function hideProjectKey(key: string): void {
-  const next = hideProject(state.hidden, state.favorites, state.tree?.nodes ?? [], key, state.groups)
-  const canonical = canonicalKey(key)
-  const leavingGroup = !isUserGroupKey(canonical) && Boolean(groupOfProject(state.groups, canonical))
-  const nextGroups = leavingGroup ? removeProjectFromGroup(state.groups, canonical) : state.groups
-  const nextFavorites = leavingGroup ? syncGroupKeys(next.favorites, nextGroups) : next.favorites
-  if (nextFavorites.length !== state.favorites.length || leavingGroup) {
-    setState({ hidden: next.hidden, favorites: nextFavorites, groups: nextGroups })
-    orca.storage.set(HIDDEN_KEY, next.hidden).catch(flash)
-    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    if (leavingGroup) orca.storage.set(GROUPS_STORAGE_KEY, [...nextGroups]).catch(flash)
-  } else {
-    saveHidden(next.hidden)
-  }
+  saveSettings(hideWithGroups(state.hidden, state.favorites, state.groups, state.tree?.nodes ?? [], key))
 }
 
 function unhideProjectKey(key: string): void {
   const next = unhideWithGroups(state.hidden, state.groups, key)
-  if (next.groupsChanged) {
-    setState({ hidden: next.hidden, groups: next.groups })
-    orca.storage.set(HIDDEN_KEY, next.hidden).catch(flash)
-    orca.storage.set(GROUPS_STORAGE_KEY, next.groups).catch(flash)
-    return
-  }
-  saveHidden(next.hidden)
+  saveSettings({ hidden: next.hidden, ...(next.groupsChanged ? { groups: next.groups } : {}) })
 }
 
 function showProjectSettings(anchor: HTMLElement): void {
@@ -1334,7 +1228,7 @@ function showProjectSettings(anchor: HTMLElement): void {
       dir: state.display.sortDir,
       canReset: () => state.manualOrder[bucket()].length > 0,
       onPick: (sort, sortDir) => setDisplay({ sort, sortDir }),
-      onReset: () => setManualOrder({ ...state.manualOrder, [bucket()]: [] })
+      onReset: () => saveSettings({ manualOrder: { ...state.manualOrder, [bucket()]: [] } })
     }
   })
   openRowMenu(null, box.right, box.bottom + 2, menu)
@@ -1861,34 +1755,6 @@ function drop(clientX: number, clientY: number): void {
   const activeAction = pendingDrop?.action ?? null
   clearDrag(!activeAction || activeAction.kind === 'none')
   if (!activeAction || activeAction.kind === 'none') return
-  if (activeAction.kind === 'add-favorite') {
-    const nextFavorites = addFavorite(state.favorites, activeAction.key, activeAction.targetKey, activeAction.position)
-    if (!isUserGroupKey(activeAction.key) && groupOfProject(state.groups, activeAction.key)) {
-      const nextGroups = removeProjectFromGroup(state.groups, activeAction.key)
-      setState({ favorites: nextFavorites, groups: nextGroups })
-      orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-      orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
-      return
-    }
-    setFavorites(nextFavorites)
-    return
-  }
-  if (activeAction.kind === 'remove-favorite') {
-    setFavorites(removeFavorite(state.favorites, activeAction.key))
-    return
-  }
-  if (activeAction.kind === 'reorder-favorites') {
-    setFavorites(reorderFavorites(state.favorites, activeAction.draggedKey, activeAction.targetKey, activeAction.position))
-    return
-  }
-  if (activeAction.kind === 'hide-project') {
-    hideProjectKey(activeAction.key)
-    return
-  }
-  if (activeAction.kind === 'unhide-project') {
-    unhideProjectKey(activeAction.key)
-    return
-  }
   if (activeAction.kind === 'create-group') {
     const targetRow = rowFor(activeAction.targetKey)
     if (targetRow && targetRow.node.kind === 'workspace') {
@@ -1896,92 +1762,8 @@ function drop(clientX: number, clientY: number): void {
     }
     return
   }
-  if (activeAction.kind === 'add-to-group') {
-    const groupId = groupIdFromKey(activeAction.groupKey)
-    if (groupId) {
-      // A group in Favorites shows group.projects in stored order, so keep the drop spot even when Sort by is not Manual.
-      const placement =
-        activeAction.position && (activeDrag.canReorder || state.favorites.includes(activeAction.groupKey))
-          ? { position: activeAction.position, targetKey: activeAction.targetKey }
-          : undefined
-      const nextGroups = moveProjectToGroup(state.groups, activeAction.projectKey, groupId, placement)
-      const nextFavorites = syncGroupKeys(state.favorites, nextGroups, activeAction.projectKey)
-      let nextManualOrder = state.manualOrder
-      if (activeDrag.canReorder && activeAction.position) {
-        const groupChildren = rows
-          .filter(
-            (row) =>
-              isProjectRow(row.node) &&
-              !isFavoriteCopy(row.node.key) &&
-              !isHiddenCopy(row.node.key) &&
-              (row.parentKey ?? '') === activeAction.groupKey
-          )
-          .map((row) => row.node.key)
-        const targetKey = activeAction.targetKey ?? groupChildren[0]
-        const position = activeAction.targetKey ? activeAction.position : 'before'
-        if (targetKey && groupChildren.includes(targetKey)) {
-          const containerKeys = groupChildren.includes(activeAction.projectKey)
-            ? groupChildren
-            : [...groupChildren, activeAction.projectKey]
-          nextManualOrder = {
-            ...state.manualOrder,
-            flat: reorderProjects(state.manualOrder.flat, containerKeys, activeAction.projectKey, targetKey, position)
-          }
-        }
-      }
-      const patch: Partial<State> = { groups: nextGroups }
-      if (nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
-      if (nextManualOrder !== state.manualOrder) patch.manualOrder = nextManualOrder
-      setState(patch)
-      orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
-      if (patch.favorites) orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-      if (patch.manualOrder) orca.storage.set(MANUAL_ORDER_KEY, nextManualOrder).catch(flash)
-    }
-    return
-  }
-  if (activeAction.kind === 'remove-from-group') {
-    const nextGroups = removeProjectFromGroup(state.groups, activeAction.projectKey)
-    const nextFavorites = syncGroupKeys(state.favorites, nextGroups)
-    let nextManualOrder = state.manualOrder
-    if (activeDrag.canReorder && activeAction.targetKey && activeAction.position) {
-      const topKeys = rows
-        .filter(
-          (row) =>
-            (isProjectRow(row.node) || (row.node.kind === 'group' && Boolean(row.node.userGroup))) &&
-            !isFavoriteCopy(row.node.key) &&
-            !isHiddenCopy(row.node.key) &&
-            (row.parentKey ?? '') === ''
-        )
-        .map((row) => row.node.key)
-      if (topKeys.includes(activeAction.targetKey)) {
-        const containerKeys = topKeys.includes(activeAction.projectKey) ? topKeys : [...topKeys, activeAction.projectKey]
-        nextManualOrder = {
-          ...state.manualOrder,
-          flat: reorderProjects(state.manualOrder.flat, containerKeys, activeAction.projectKey, activeAction.targetKey, activeAction.position)
-        }
-      }
-    }
-    const patch: Partial<State> = { groups: nextGroups }
-    if (nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
-    if (nextManualOrder !== state.manualOrder) patch.manualOrder = nextManualOrder
-    setState(patch)
-    orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
-    if (patch.favorites) orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    if (patch.manualOrder) orca.storage.set(MANUAL_ORDER_KEY, nextManualOrder).catch(flash)
-    return
-  }
-  const bucket = manualOrderBucket(state.display.group)
-  const visibleContainerKeys = rows
-    .filter(
-      (row) =>
-        ((row.node.kind === 'workspace' && !row.node.linked) || (row.node.kind === 'group' && Boolean(row.node.userGroup))) &&
-        !isFavoriteCopy(row.node.key) &&
-        !isHiddenCopy(row.node.key) &&
-        (row.parentKey ?? '') === activeDrag.container
-    )
-    .map((row) => row.node.key)
-  const nextBucket = reorderProjects(state.manualOrder[bucket], visibleContainerKeys, activeAction.draggedKey, activeAction.targetKey, activeAction.position)
-  setManualOrder({ ...state.manualOrder, [bucket]: nextBucket })
+  const { container, canReorder } = activeDrag
+  saveSettings(dropSettings(state, activeAction, { container, canReorder, nodes: state.tree?.nodes ?? [] }, rows))
 }
 
 
@@ -2143,20 +1925,19 @@ function cachedTree(stored: unknown): Partial<State> {
 /** Reads the saved settings; Orca may refuse reads for a while after a burst of reloads, so each one is retried. */
 async function loadSettings(): Promise<void> {
   setState({ settings: 'loading' })
-  let loadedEarly = false
   const read = (key: string) => retry(() => orca.storage.get(key))
   try {
     const [stored, tree, sidebar, pluginFont, display, texts, manualOrder, storedFavorites, storedHidden, storedGroups, storedAgents] = await Promise.all([
-      read(COLLAPSED_KEY),
+      read(SETTING_KEYS.collapsed),
       read(TREE_KEY),
       read(SIDEBAR_KEY),
       retry(readPluginFontCache),
-      read(DISPLAY_KEY),
+      read(SETTING_KEYS.display),
       read(TEXTS_KEY),
-      read(MANUAL_ORDER_KEY),
-      read(FAVORITES_KEY),
-      read(HIDDEN_KEY),
-      read(GROUPS_STORAGE_KEY),
+      read(SETTING_KEYS.manualOrder),
+      read(SETTING_KEYS.favorites),
+      read(SETTING_KEYS.hidden),
+      read(SETTING_KEYS.groups),
       read(INSTALLED_AGENTS_KEY)
     ])
     // Before the cached tree is drawn: a later change of font would reflow every row.
@@ -2165,7 +1946,7 @@ async function loadSettings(): Promise<void> {
     sidebarLooks = parseLooks(sidebar)
     applySidebar()
     const cachedAgents = parseStoredAgents(storedAgents)
-    loadedEarly = state.tree !== null
+    const loadedEarly = state.tree !== null
     setState({
       collapsed: parseCollapsed(stored),
       display: parseDisplay(display),
@@ -2183,10 +1964,7 @@ async function loadSettings(): Promise<void> {
     if (state.currentWorkspaceId && (loadedEarly || !state.selectedKey)) reveal(state.currentWorkspaceId)
   } catch (error: unknown) {
     setState({ settings: { failed: errorText(error) } })
-    return
   }
-  // A load that finished while the settings were unknown skipped pruning; run it again.
-  if (loadedEarly) reloadSoon()
 }
 
 async function start(): Promise<void> {

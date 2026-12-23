@@ -1,4 +1,4 @@
-// Favorites section: pure state helpers, cloning, pruning and drag-and-drop reordering. No DOM.
+// Favorites section: pure state helpers, cloning and drag-and-drop reordering. No DOM.
 import type { GroupNode, ProjectIcon, TreeNode, WorkspaceNode } from '../types'
 import { GROUP_PREFIX, groupKey, type UserGroup } from './groups'
 
@@ -67,26 +67,6 @@ export function removeFavorite(favorites: readonly string[], key: string): strin
   const canonical = canonicalKey(key)
   if (!favorites.includes(canonical)) return [...favorites]
   return favorites.filter((item) => item !== canonical)
-}
-
-function collectWorkspaceKeys(nodes: readonly TreeNode[], out: Set<string>): void {
-  for (const node of nodes) {
-    if (node.kind === 'workspace') out.add(node.key)
-    collectWorkspaceKeys(node.children, out)
-  }
-}
-
-/** Drops keys that no longer exist in the tree (or in `validGroupKeys`). Returns null when nothing changed. */
-export function pruneFavorites(
-  favorites: readonly string[],
-  nodes: readonly TreeNode[],
-  validGroupKeys?: ReadonlySet<string>
-): string[] | null {
-  if (favorites.length === 0) return null
-  const valid = new Set<string>()
-  collectWorkspaceKeys(nodes, valid)
-  const kept = favorites.filter((key) => valid.has(key) || (validGroupKeys?.has(key) ?? false))
-  return kept.length === favorites.length ? null : kept
 }
 
 /** Moves a dragged favorite before or after a target favorite. */
@@ -189,10 +169,18 @@ export function excludeFavorites(
   favorites: ReadonlySet<string>,
   userGroups: readonly UserGroup[] = []
 ): TreeNode[] {
-  if (favorites.size === 0) return [...nodes]
-  const excluded = new Set(favorites)
+  return excludeKeys(nodes, favorites, userGroups, true)
+}
+
+/**
+ * Removes the rows with these keys, and the projects of the user groups among them, from the tree. A folder that becomes
+ * empty goes too, and one left with a single folder is joined with it. `worktrees`: also look inside projects.
+ */
+export function excludeKeys(nodes: readonly TreeNode[], keys: ReadonlySet<string>, userGroups: readonly UserGroup[], worktrees: boolean): TreeNode[] {
+  if (keys.size === 0) return [...nodes]
+  const excluded = new Set(keys)
   for (const group of userGroups) {
-    if (favorites.has(groupKey(group.id))) {
+    if (keys.has(groupKey(group.id))) {
       for (const projectKey of group.projects) excluded.add(projectKey)
     }
   }
@@ -201,7 +189,7 @@ export function excludeFavorites(
     for (const node of list) {
       if (node.kind === 'workspace') {
         if (excluded.has(node.key)) continue
-        if (node.children.length > 0) {
+        if (worktrees && node.children.length > 0) {
           const children = walk(node.children)
           kept.push({ ...node, children })
         } else {

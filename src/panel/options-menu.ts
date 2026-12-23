@@ -1,5 +1,6 @@
 // The "Display options" window under the gear: drawn like Orca's "Workspace options" popover.
 import { DENSITY_LABELS, DENSITY_MODES, DETAIL_LABELS, DETAIL_MODES, FOLDER_MARKS, FOLDER_MARK_LABELS, GROUP_LABELS, GROUP_MODES, GUIDE_LABELS, GUIDE_MODES, SETTING_TITLES, SORT_LABELS, SORT_MODES, defaultSortDirection, hasSortDirection, type DensityMode, type DetailMode, type DisplayOptions, type FolderMark, type GroupMode, type GuideMode, type SortDirection, type SortMode, type TabsMode, type TimeMode } from './display'
+import { el } from './dom'
 import { icon, type IconName } from './icons'
 import { closePopover } from './menu'
 import { setTip } from './tooltip'
@@ -35,12 +36,6 @@ const TAB_PARTS = [
   ['fileTabs', 'Files and diffs', 'file']
 ] as const
 type TabPart = (typeof TAB_PARTS)[number][0]
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  node.className = className
-  return node
-}
 
 type Labels<T extends string> = Record<T, { short: string; full: string }>
 

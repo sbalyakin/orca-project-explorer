@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import type { TreeNode } from '../types'
-import { detailFor, parseDisplay, parseTexts, pruneTitles, recordTitle, settingsWritable, type WorkspaceTexts } from './display'
+import { detailFor, parseDisplay, parseTexts, recordTitle, settingsWritable, type WorkspaceTexts } from './display'
 
 test('settings may be saved only after they were read', () => {
   assert.equal(settingsWritable('loading'), false)
@@ -51,7 +51,7 @@ test('a folder shows nothing', () => {
   assert.equal(detailFor(folder, 'branch', new Map()), undefined)
 })
 
-test('the latest title wins, an empty one is ignored, gone workspaces are dropped', () => {
+test('the latest title wins and an empty one is ignored', () => {
   const titles: WorkspaceTexts = new Map()
   recordTitle(titles, { workspaceListId: 'a', title: 'one' })
   recordTitle(titles, { workspaceListId: 'a', title: ' two ' })
@@ -59,8 +59,6 @@ test('the latest title wins, an empty one is ignored, gone workspaces are droppe
   recordTitle(titles, { workspaceListId: 'b', title: 'x' })
   recordTitle(titles, { title: 'no workspace' })
   assert.deepEqual([...titles], [['a', { title: 'two' }], ['b', { title: 'x' }]])
-  pruneTitles(titles, new Set(['a']))
-  assert.deepEqual([...titles.keys()], ['a'])
 })
 
 test('status events report only real title changes and keep the last message', () => {

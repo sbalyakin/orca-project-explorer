@@ -6,14 +6,15 @@ import './protocol'
 import { readSidebarLooks } from './apptheme'
 import { createGitStatus } from './gitstatus'
 import { createFileIcons } from './icontheme'
-import { createLooksCache, type LooksCache } from './appearance'
+import { createLooksCache, fetchLooks, type LooksCache } from './appearance'
 import { fetchInstalledAgents } from './agents'
 import { buildTree } from './tree'
 import { createCatalogs } from './catalog/catalogs'
+import { probeModels } from './catalog/probe'
 import { launchAgent } from './launch'
 import { orcaLink, type OrcaLink } from './orca-link'
 import { closeTab, loadTabs, parseTabAgents, renameTab, showTab, tabActivity } from './tabs'
-import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
+import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
 import { deleteWorkspace, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
@@ -75,7 +76,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
 /** `activate` with its link to Orca and the demo switch passed in, for tests. */
 export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => DemoConfig | null): void {
-  const looks = createLooksCache(link.projectLooks, () => orca.panels.post('tree.changed', {}))
+  const looks = createLooksCache(() => fetchLooks(link), () => orca.panels.post('tree.changed', {}))
   const tree = (refreshLooks: boolean) => {
     const cfg = demo()
     return cfg ? demoTree(Date.now(), cfg) : loadTree(orca, looks, refreshLooks)
@@ -89,17 +90,17 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => De
   )
   orca.panels.handle('agents.text', async () => {
     if (demo()) return { texts: demoTexts(), agents: [] }
-    const list = link.agentList()
+    const list = readAgentList(link)
     const [texts, stdout] = await Promise.all([loadTitles(orca, () => list.then((answer) => (answer === null ? null : parseCliAgents(answer)))), list])
     return { texts, agents: parseTabAgents(stdout ?? '') }
   })
-  orca.panels.handle('agents.panes', () => (demo() ? null : fetchCliPaneKeys()))
+  orca.panels.handle('agents.panes', () => (demo() ? null : fetchCliPaneKeys(link)))
   orca.panels.handle('tabs.load', async () => {
     if (demo()) return {}
     const { workspaces } = await orca.host.call('workspace.list', {})
     return loadTabs(link, workspaces.filter((workspace) => workspace.projectId), createFileIcons(), createGitStatus())
   })
-  orca.panels.handle('agents.installed', () => fetchInstalledAgents())
+  orca.panels.handle('agents.installed', () => fetchInstalledAgents(link))
   orca.panels.handle('theme.get', () => readSidebarLooks())
 
   orca.panels.handle('workspace.open', async ({ workspaceId }) => {
@@ -137,12 +138,12 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => De
 
   orca.panels.handle('workspace.setUnread', async ({ workspaceId, unread }) => {
     if (typeof unread !== 'boolean') throw invalidParams('unread must be a boolean')
-    await setWorkspaceUnread(requireId(workspaceId, 'workspaceId'), unread)
+    await setWorkspaceUnread(link, requireId(workspaceId, 'workspaceId'), unread)
     return { ok: true as const }
   })
 
   orca.panels.handle('workspace.delete', async ({ workspaceId, force }) => {
-    await deleteWorkspace(requireId(workspaceId, 'workspaceId'), force === true)
+    await deleteWorkspace(link, requireId(workspaceId, 'workspaceId'), force === true)
     return { ok: true as const }
   })
 
@@ -156,16 +157,16 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => De
 
   orca.panels.handle('agent.launch', async (launch) => {
     const surface = launch.surface === 'terminal' || launch.surface === 'chat' ? { surface: launch.surface } : {}
-    await launchAgent({ ...launch, ...surface, workspaceId: requireId(launch.workspaceId, 'workspaceId'), agent: requireAgent(launch.agent) })
+    await launchAgent(link, { ...launch, ...surface, workspaceId: requireId(launch.workspaceId, 'workspaceId'), agent: requireAgent(launch.agent) })
     return { launched: true as const }
   })
 
   orca.panels.handle('worktree.new', async ({ workspaceId }) => {
     if (workspaceId !== undefined) await orca.host.call('workspace.open', { workspaceId: requireId(workspaceId, 'workspaceId') })
-    await openNewWorktreeDialog()
+    await openNewWorktreeDialog(link)
     return { opened: true as const }
   })
 
-  const catalogs = createCatalogs(orca)
+  const catalogs = createCatalogs(orca, Date.now, (agent) => probeModels(link, agent))
   orca.panels.handle('models.get', ({ agent, refresh }) => catalogs.get(requireAgent(agent), refresh === true))
 }

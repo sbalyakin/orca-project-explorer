@@ -42,11 +42,7 @@ export function sanitizeLetters(text: unknown): string | null {
   return chars.length > 0 ? chars.slice(0, 2).join('') : null
 }
 
-/** Orca's `F`: the first candidate monogram for `name` not in `taken` (case-insensitive), else the first one, else `?`. */
-export function generateLetters(name: string, taken: Iterable<string> = []): string {
-  return pickLetters(name, new Set(Array.from(taken, (text) => text.toUpperCase())))
-}
-
+/** Orca's `F`: the first candidate monogram for `name` not in `used` (uppercase), else the first one, else `?`. */
 function pickLetters(name: string, used: ReadonlySet<string>): string {
   const words = nameWords(name)
   if (words.length === 0) return '?'

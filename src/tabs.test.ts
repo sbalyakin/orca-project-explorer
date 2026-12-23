@@ -34,12 +34,8 @@ async function mount(answers: { snapshots?: unknown; runtime?: Record<string, un
     cli: async (args) => {
       order.push(['cli', ...args])
       if (answers.cliError) throw new Error(answers.cliError)
-    },
-    agentList: async () => {
-      order.push(['agentList'])
-      return answers.agentList ?? null
-    },
-    projectLooks: async () => new Map()
+      return answers.agentList ?? ''
+    }
   }
   const host = mockHost({
     capabilities: ['workspace:read', 'workspace:write', 'agent:read', 'storage:own'],
@@ -122,9 +118,7 @@ test('a file tab has the git mark of its file, by its path in the workspace; one
       { type: 'file', id: 'f', title: 'a.ts', relativePath: 'src/a.ts' },
       { type: 'file', id: 'all', title: 'All Changes', mode: 'diff', diffSource: 'combined-all', relativePath: 'All Changes' }
     ] }, { worktree: 'r2::/Users/me/app', tabs: [{ type: 'file', id: 'r', title: 'b.ts', relativePath: 'b.ts' }] }, { worktree: 'r1::/Volumes/x/app', tabs: [{ type: 'file', id: 's', title: 'c.ts', relativePath: 'c.ts' }] }] }),
-    cli: async () => {},
-    agentList: async () => '',
-    projectLooks: async () => new Map()
+    cli: async () => ''
   }
   // One remote folder has the same path as the local one, the other the same repo id.
   const listed = [
@@ -281,12 +275,26 @@ test('a chat and a terminal are renamed through the CLI with a trimmed name; a b
   await worker.request('tab.rename', { tab: chatTab, name: '  Release ' })
   await worker.request('tab.rename', { tab: terminalTab, name: 'build\n' })
   assert.deepEqual(order, [
-    ['cli', 'chat', 'rename', '--session', 's1', '--name', 'Release', '--json'],
-    ['cli', 'terminal', 'rename', '--terminal', 'term_1', '--title', 'build', '--json']
+    ['cli', 'chat', 'rename', '--session', 's1', '--name=Release', '--json'],
+    ['cli', 'terminal', 'rename', '--terminal', 'term_1', '--title=build', '--json']
   ])
   await assert.rejects(() => worker.request('tab.rename', { tab: chatTab, name: '  ' }), /name is required/)
   await assert.rejects(() => worker.request('tab.rename', { tab: browserTab, name: 'x' }), /cannot be renamed/)
   assert.equal(order.length, 2)
+  await worker.deactivate()
+})
+
+test('a chat name that starts with -- goes whole in one argument', async () => {
+  const { worker, order } = await mount({})
+  await worker.request('tab.rename', { tab: chatTab, name: '--help me' })
+  assert.deepEqual(order, [['cli', 'chat', 'rename', '--session', 's1', '--name=--help me', '--json']])
+  await worker.deactivate()
+})
+
+test('a terminal name that starts with -- goes whole in one argument', async () => {
+  const { worker, order } = await mount({})
+  await worker.request('tab.rename', { tab: terminalTab, name: '--help me' })
+  assert.deepEqual(order, [['cli', 'terminal', 'rename', '--terminal', 'term_1', '--title=--help me', '--json']])
   await worker.deactivate()
 })
 
@@ -474,7 +482,6 @@ test('one read of the agent list gives the workspace texts and every agent for i
     ]
   })
   await worker.request('tabs.load')
-  assert.equal(order.filter(([call]) => call === 'agentList').length, 1)
-  assert.equal(order.filter(([call]) => call === 'cli').length, 0)
+  assert.deepEqual(order.filter(([call]) => call === 'cli'), [['cli', 'agent', 'list', '--json']])
   await worker.deactivate()
 })

@@ -14,7 +14,7 @@ Facts about Orca's plugin system that the code does not show. The installed Orca
 - A component panel (`ui: components`) does not fit: its `Tree` has no right-click.
 - A plugin cannot open a browser tab (no method).
 - No network from a plugin: requests outside the plugin's own files fail, so the panel cannot load remote favicons over the network. Images Orca hands over ready, as data URIs, work (`tabs.md`, `faviconUrl`). Files ship with the plugin (limits: 2000 files, 50 MiB).
-- The model catalog Orca shows is internal (`agentSession.modelCatalog`). The plugin asks the agents' own CLIs instead (see `launching.md`).
+- The model catalog Orca shows is internal (`agentSession.modelCatalog`). The plugin runs `orca agent models` instead (see `launching.md`).
 
 ## Panel and worker
 
@@ -26,7 +26,7 @@ Facts about Orca's plugin system that the code does not show. The installed Orca
 - Orca stops an idle worker after 5 minutes (`PLUGIN_WORKER_IDLE_REAP_MS`). A cold `tree.load` measured 1.2-1.9 s while it waited for looks, 0.8 s since it does not (worker start alone; checked 2026-11-17); a warm one about 20 ms; modules load in about 90 ms. So the panel draws the last tree from `orca.storage` key `tree:v1` first (shown at about 105 ms, checked 2026-11-17). Panel `orca.storage` is served by Orca's main process, not the worker.
 - Panel request limit (Orca 1.4.311, read in `app.asar` 2026-12-16): `maxMessages:120, perMs:1e4`, so 120 requests per 10 s per plugin. A refused call rejects with code `rate_limited`, text `too many panel requests`; an event subscription refused this way logs `[orca] cannot receive workspace.changed: too many panel requests` and is not retried.
   - A burst of reloads (an agent editing many files) hits it. On 2026-12-16 the panel then came up with default settings while `storage.json` still held them: one refused read made `start()`'s `Promise.all` drop all of them.
-  - Now `loadSettings()` in `main.ts` retries each read (`retry` in `src/panel/retry.ts`, about 12 s, past the window). Until the settings are read the panel shows `Loading settings…` instead of rows, the toolbar and header are `inert`, and `reload()` does not prune, so nothing can save defaults over the real values. If the reads still fail it shows `Could not load settings: …` and a `Reload settings` button.
+  - Now `loadSettings()` in `main.ts` retries each read (`retry` in `src/panel/retry.ts`, about 12 s, past the window). Until the settings are read the panel shows `Loading settings…` instead of rows, and the toolbar and header are `inert`, so nothing can save defaults over the real values. If the reads still fail it shows `Could not load settings: …` and a `Reload settings` button.
   - After a panel that looks reset, look at `plugins-data/local.project-explorer/storage.json` before assuming data loss.
 - `orca.storage` limits: 256 KiB per value, 5 MiB total (`plugin-host-api-storage-schemas.ts`). Uploaded project images came at up to 216 KB each (tree 503 KB), so the panel shrinks them to 48 px on a canvas (`thumbs.ts`) before drawing and caching; the cached tree is 40 KB (2026-11-17).
 - Timing the panel: `console.warn` from the frame shows in `orca plugin logs`; `orca plugin restart local.project-explorer` gives a cold worker; switching to another plugin's panel with `orca plugin open <key>` and back remounts ours.

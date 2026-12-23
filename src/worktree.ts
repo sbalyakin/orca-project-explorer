@@ -1,48 +1,15 @@
-// Shared `orca ... --json` CLI runner and workspace metadata commands that have no plugin host method.
-import { execFile } from 'node:child_process'
-import { childEnv, findCommand } from './catalog/run'
+// Workspace metadata commands of the `orca` CLI that have no plugin host method.
+import { endedError } from './catalog/run'
+import type { OrcaLink } from './orca-link'
 import { CHANGED_FILES_NOTE } from './types'
 
-const APP_CLI = '/Applications/Orca.app/Contents/Resources/bin/orca'
-const TIMEOUT_MS = 15_000
+/** Below `DELETE_REQUEST_TIMEOUT_MS`, so the panel still gets the worker's reason. */
+const DELETE_TIMEOUT_MS = 110_000
 
 /** Turns a `workspace.list` id into the `--worktree` selector `orca` accepts. */
 export function worktreeSelector(workspaceId: string): string {
   if (workspaceId.startsWith('identity:') || workspaceId.startsWith('folder:')) return workspaceId
   return `id:${workspaceId}`
-}
-
-/**
- * Checks the output of an `orca ... --json` call. Returns `null` on success, or the error message:
- * `orca` writes `{"ok":false,"error":{"message":...}}` to stdout even when stderr is empty.
- */
-export function parseOrcaJsonError(stdout: string, stderr: string, error: Error | null, fallback: string): string | null {
-  let reply: { ok?: unknown; error?: { message?: unknown } } | null = null
-  try {
-    reply = JSON.parse(stdout) as { ok?: unknown; error?: { message?: unknown } }
-  } catch {
-    // Non-JSON output counts as success when the process exited cleanly.
-  }
-  const ok = !error && reply?.ok !== false
-  if (ok) return null
-  if (typeof reply?.error?.message === 'string' && reply.error.message.trim()) return reply.error.message.trim()
-  return (stderr || error?.message || fallback).trim().slice(-300)
-}
-
-export function findOrcaCli(): string | null {
-  return findCommand(['orca'], [APP_CLI])
-}
-
-export function runOrcaJson(args: string[], options: { timeoutMs?: number; fallback: string }): Promise<void> {
-  const cli = findOrcaCli()
-  if (!cli) return Promise.reject(new Error('the orca command was not found'))
-  return new Promise((resolve, reject) => {
-    execFile(cli, args, { timeout: options.timeoutMs ?? TIMEOUT_MS, env: childEnv() }, (error, stdout, stderr) => {
-      const failure = parseOrcaJsonError(stdout, stderr, error, options.fallback)
-      if (failure === null) resolve()
-      else reject(new Error(failure))
-    })
-  })
 }
 
 export function setUnreadArgs(workspaceId: string, unread: boolean): string[] {
@@ -65,12 +32,13 @@ export function deleteFailureText(message: string): string {
   return isStatus ? `${CHANGED_FILES_NOTE}\n${lines.join('\n')}` : message
 }
 
-export function setWorkspaceUnread(workspaceId: string, unread: boolean): Promise<void> {
-  return runOrcaJson(setUnreadArgs(workspaceId, unread), { fallback: `Could not mark workspace ${unread ? 'unread' : 'read'}` })
+export async function setWorkspaceUnread(link: OrcaLink, workspaceId: string, unread: boolean): Promise<void> {
+  await link.cli(setUnreadArgs(workspaceId, unread), `Could not mark workspace ${unread ? 'unread' : 'read'}`)
 }
 
-export function deleteWorkspace(workspaceId: string, force: boolean): Promise<void> {
-  return runOrcaJson(deleteWorktreeArgs(workspaceId, force), { fallback: 'Could not delete workspace' }).catch((error: Error) => {
-    throw new Error(deleteFailureText(error.message))
+export async function deleteWorkspace(link: OrcaLink, workspaceId: string, force: boolean): Promise<void> {
+  await link.cli(deleteWorktreeArgs(workspaceId, force), 'Could not delete workspace', DELETE_TIMEOUT_MS).catch((error: Error) => {
+    const ended = endedError(error, DELETE_TIMEOUT_MS)
+    throw new Error(ended === error ? deleteFailureText(error.message) : `Could not delete workspace: ${ended.message}`)
   })
 }

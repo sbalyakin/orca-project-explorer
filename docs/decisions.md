@@ -19,6 +19,9 @@
   - `--focus` does not reach the desktop: `orca terminal create --environment <id> --worktree id:… --focus` answered `surface: visible`, but Orca on the Mac stayed on its workspace (checked 2026-12-17, Orca 1.4.311). An agent or terminal started from the menu ran out of sight.
   - Orca's own sidebar already lists server workspaces with the host name. Revisit only if `workspace.list` starts returning server rows or the CLI gains a way to open them here; the code is in git history.
 - Calling Orca's `project.setHidden` for hiding projects (2026-12-04): rejected in favour of plugin-local `hidden:v1` storage (`src/panel/hidden.ts`) so the manifest needs no extra permission and Orca's own sidebar is untouched.
+- Cleaning saved settings on tree load, dropped 2026-12-23: favorites, groups, `Hidden`, the manual order and agent texts lost every key missing from Orca's answer, so a project hidden in Orca and shown again, or one empty or partial answer, wiped what the user had arranged.
+  - Do not add it back, nor a delay, a count of misses or a "project was deleted" check: no Orca event tells a deleted project from an absent one.
+  - Accepted: keys of projects deleted for good stay in storage (under about 100 bytes each; a value may take 256 KiB). No removal by hand or by age.
 - User-made project groups (2026-12-09):
   - Folder icon for groups: initially rejected in favour of Lucide `LayoutGrid`, reversed at the user's request on 2026-12-10 (groups use Lucide `Folder`).
   - Creating a group by dropping a project onto another project: initially rejected, reversed at the user's request on 2026-12-10 (middle band of an ungrouped project row in `Projects`, `Group by: None`, opens the `New group` name field).

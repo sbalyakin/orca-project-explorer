@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { deleteFailureText, deleteWorktreeArgs, parseOrcaJsonError, setUnreadArgs, worktreeSelector } from './worktree'
+import { deleteFailureText, deleteWorktreeArgs, setUnreadArgs, worktreeSelector } from './worktree'
 
 test('worktreeSelector keeps identity: and folder: ids and prefixes raw ids with id:', () => {
   assert.equal(worktreeSelector('identity:wt2:local:abc'), 'identity:wt2:local:abc')
@@ -34,12 +34,4 @@ test('deleteFailureText rewords the changed-files refusal and passes other error
   assert.equal(deleteFailureText('Failed to delete worktree at /x. fatal: locked'), 'Failed to delete worktree at /x. fatal: locked')
   assert.match(deleteFailureText('Failed to delete worktree at /x. M  staged.ts\nMM both.ts\n T link.ts'), /^It has changed files/)
   assert.equal(deleteFailureText('boom'), 'boom')
-})
-
-test('parseOrcaJsonError extracts error.message from stdout even on exit 0 or empty stderr', () => {
-  const jsonErr = JSON.stringify({ ok: false, error: { message: 'Worktree has uncommitted changes' } })
-  assert.equal(parseOrcaJsonError(jsonErr, '', new Error('Command failed'), 'fallback'), 'Worktree has uncommitted changes')
-  assert.equal(parseOrcaJsonError(jsonErr, '', null, 'fallback'), 'Worktree has uncommitted changes')
-  assert.equal(parseOrcaJsonError('{"ok":true}', '', null, 'fallback'), null)
-  assert.equal(parseOrcaJsonError('', 'some stderr', new Error('Command failed'), 'fallback'), 'some stderr')
 })

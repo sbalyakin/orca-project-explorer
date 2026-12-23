@@ -53,11 +53,6 @@ export type TimeMode = (typeof TIME_MODES)[number]
 
 export const DEFAULT_TIME: TimeMode = 'show'
 
-export const TIME_LABELS: Record<TimeMode, { short: string; full: string }> = {
-  show: { short: 'Show', full: 'Show time since last activity' },
-  hide: { short: 'Hide', full: 'Hide time since last activity' }
-}
-
 export const TABS_MODES = ['hide', 'show'] as const
 export type TabsMode = (typeof TABS_MODES)[number]
 
@@ -187,11 +182,6 @@ export function recordTitle(texts: WorkspaceTexts, event: TitleEvent): boolean {
   if (!id || !title || texts.get(id)?.title === title) return false
   texts.set(id, { ...texts.get(id), title })
   return true
-}
-
-/** Forgets workspaces that are no longer in the tree. */
-export function pruneTitles(texts: WorkspaceTexts, present: ReadonlySet<string>): void {
-  for (const id of texts.keys()) if (!present.has(id)) texts.delete(id)
 }
 
 /** The text after a row's name; only a workspace has one. */

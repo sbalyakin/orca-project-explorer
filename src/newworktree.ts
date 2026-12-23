@@ -1,17 +1,14 @@
 // Opens Orca's own "Create worktree" window. The plugin host has no method for it (only `workspace.create`,
 // which has no UI), so the worker sends the window's shortcut (action `workspace.create`, default Mod+N)
 // through `orca computer hotkey`. The shortcut is read from Orca's `~/.orca/keybindings.json`, so a rebind works.
-import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { childEnv, findCommand } from './catalog/run'
+import type { OrcaLink } from './orca-link'
 
 const TIMEOUT_MS = 20_000
-const APP_CLI = '/Applications/Orca.app/Contents/Resources/bin/orca'
 const ORCA_BUNDLE_ID = 'com.stablyai.orca'
-const KEYBINDINGS = join(homedir(), '.orca', 'keybindings.json')
-// The plugin is macOS-only (the CLI path above, `orca computer`), so the platform section is fixed.
+// The plugin is macOS-only (the CLI path in `catalog/run.ts`, `orca computer`), so the platform section is fixed.
 const PLATFORM = 'darwin'
 const ACTION = 'workspace.create'
 const DEFAULT_CHORD = 'CmdOrCtrl+N'
@@ -65,7 +62,7 @@ export function newWorktreeArgs(chord: string): string[] {
 async function readChord(): Promise<string | null> {
   let text: string
   try {
-    text = await readFile(KEYBINDINGS, 'utf8')
+    text = await readFile(join(homedir(), '.orca', 'keybindings.json'), 'utf8')
   } catch {
     return DEFAULT_CHORD // no file: Orca's defaults
   }
@@ -76,22 +73,8 @@ async function readChord(): Promise<string | null> {
   }
 }
 
-export async function openNewWorktreeDialog(): Promise<void> {
-  const cli = findCommand(['orca'], [APP_CLI])
-  if (!cli) throw new Error('the orca command was not found')
+export async function openNewWorktreeDialog(link: OrcaLink): Promise<void> {
   const chord = await readChord()
   if (!chord) throw new Error('"Create worktree" has no shortcut in Orca, or one the plugin cannot press')
-  return new Promise((resolve, reject) => {
-    execFile(cli, newWorktreeArgs(chord), { timeout: TIMEOUT_MS, env: childEnv() }, (error, stdout, stderr) => {
-      let message = error ? (stderr || error.message).trim().slice(-300) : ''
-      try {
-        const reply = JSON.parse(stdout) as { ok?: unknown; error?: { message?: unknown } }
-        if (reply.ok === false) message = typeof reply.error?.message === 'string' ? reply.error.message : 'the shortcut was refused'
-      } catch {
-        // Output that is not JSON counts as success when the process exited cleanly.
-      }
-      if (message) reject(new Error(message))
-      else resolve()
-    })
-  })
+  await link.cli(newWorktreeArgs(chord), 'the shortcut was refused', TIMEOUT_MS)
 }

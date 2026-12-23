@@ -12,17 +12,18 @@ function uniqueById(models: AgentModel[]): AgentModel[] {
   return models.filter((model) => !seen.has(model.id) && seen.add(model.id))
 }
 
-/** Parses the JSON printed by `orca agent models --agent <id> --json`. Returns `[]` on invalid or `ok: false` replies. */
+const UNREADABLE = 'Orca gave an unreadable answer'
+
+/** Parses the JSON printed by `orca agent models --agent <id> --json`; throws on an answer it cannot read. */
 export function parseOrcaModels(text: string): AgentModel[] {
   let reply: unknown
   try {
     reply = JSON.parse(text)
   } catch {
-    return []
+    throw new Error(UNREADABLE)
   }
-  if (!isObject(reply) || reply.ok !== true) return []
-  const result = reply.result
-  if (!isObject(result) || !Array.isArray(result.models)) return []
+  const result = isObject(reply) && reply.ok === true ? reply.result : null
+  if (!isObject(result) || !Array.isArray(result.models)) throw new Error(UNREADABLE)
   const models: AgentModel[] = []
   for (const row of result.models) {
     if (!isObject(row) || typeof row.id !== 'string' || !row.id) continue
@@ -37,5 +38,6 @@ export function parseOrcaModels(text: string): AgentModel[] {
     if (row.isDefault === true) model.isDefault = true
     models.push(model)
   }
+  if (result.models.length > 0 && models.length === 0) throw new Error(UNREADABLE)
   return uniqueById(models)
 }

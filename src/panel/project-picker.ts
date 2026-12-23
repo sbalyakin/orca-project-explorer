@@ -1,5 +1,6 @@
 // The project list that opens from the project field of the "Create new tab" menu: a search over a list,
 // laid out like the model list of the agent flyout (same classes), one project per row.
+import { el } from './dom'
 import { icon } from './icons'
 import { setTip } from './tooltip'
 
@@ -14,13 +15,6 @@ export type ProjectPickerOptions = {
   /** The list covers the menu, so a mouse needs a visible way back to it. */
   showBack: boolean
   onPick: (id: string) => void
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  node.className = className
-  if (text !== undefined) node.textContent = text
-  return node
 }
 
 /** Projects whose name has every typed word, in the order given. */

@@ -1,6 +1,7 @@
 // The right-click menu, drawn the way Orca draws its new-tab menu: a search field, a row of icon
 // buttons, agent rows with a chevron segment, and a flyout for the chosen agent. A plugin cannot
 // draw outside its frame, so both live inside the panel and are kept in view.
+import { el } from './dom'
 import { agentFlyoutWidth, fitFlyoutWidth, FLYOUT_EDGE, flyoutCovers as coversMenu, flyoutLeft, flyoutTop } from './flyout'
 import { GROUP_COLORS, NEUTRAL_GROUP_COLOR, normalizeGroupColor } from './group-color'
 import { icon, type IconName } from './icons'
@@ -231,6 +232,12 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
     separator.setAttribute('role', 'separator')
     menu.append(...topItems, separator, ...bottomItems)
   } else menu.append(...topItems)
+  handleMenuKeys(menu, items)
+  return menu
+}
+
+/** The keys of a plain menu: Up and Down move between `items` and stop at the ends, Left calls `onLeft` if given, Tab closes. */
+function handleMenuKeys(menu: HTMLElement, items: readonly HTMLElement[], onLeft?: () => void): void {
   menu.addEventListener('keydown', (event) => {
     const at = items.findIndex((item) => item === document.activeElement)
     const go = (target: HTMLElement | undefined): void => {
@@ -242,12 +249,16 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
         return go(items[Math.min(items.length - 1, at + 1)])
       case 'ArrowUp':
         return go(items[Math.max(0, at - 1)])
+      case 'ArrowLeft':
+        if (!onLeft) return
+        event.preventDefault()
+        onLeft()
+        return
       case 'Tab':
         closePopover()
         return
     }
   })
-  return menu
 }
 
 export type GroupMenuOptions = {
@@ -303,22 +314,7 @@ function buildPlainMenu(top: readonly PlainEntry[], bottom: readonly PlainEntry[
     separator.setAttribute('role', 'separator')
     menu.append(separator, ...bottomItems)
   }
-  menu.addEventListener('keydown', (event) => {
-    const at = items.findIndex((item) => item === document.activeElement)
-    const go = (target: HTMLElement | undefined): void => {
-      target?.focus()
-      event.preventDefault()
-    }
-    switch (event.key) {
-      case 'ArrowDown':
-        return go(items[Math.min(items.length - 1, at + 1)])
-      case 'ArrowUp':
-        return go(items[Math.max(0, at - 1)])
-      case 'Tab':
-        closePopover()
-        return
-    }
-  })
+  handleMenuKeys(menu, items)
   return menu
 }
 
@@ -360,26 +356,7 @@ export function buildMoveToGroupMenu(options: MoveToGroupOptions): HTMLElement {
   }
   menu.append(...items)
   if (items.length > 0) items[0].dataset.autofocus = ''
-  menu.addEventListener('keydown', (event) => {
-    const at = items.findIndex((item) => item === document.activeElement)
-    const go = (target: HTMLElement | undefined): void => {
-      target?.focus()
-      event.preventDefault()
-    }
-    switch (event.key) {
-      case 'ArrowDown':
-        return go(items[Math.min(items.length - 1, at + 1)])
-      case 'ArrowUp':
-        return go(items[Math.max(0, at - 1)])
-      case 'ArrowLeft':
-        event.preventDefault()
-        options.onBack()
-        return
-      case 'Tab':
-        closePopover()
-        return
-    }
-  })
+  handleMenuKeys(menu, items, () => options.onBack())
   return menu
 }
 
@@ -583,12 +560,6 @@ export type MainMenu = {
   markOpen: (agent: string | null) => void
   /** Shows the chosen project in the field; `null` means none, and the terminal, open and agent items stay off. */
   setProject: (project: { label: string; glyph: Element } | null) => void
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  node.className = className
-  return node
 }
 
 function iconButton(name: 'squareTerminal' | 'open', label: string, onPress: () => void): HTMLButtonElement {

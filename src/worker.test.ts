@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
+import { parseOrcaJsonError } from './catalog/run'
 import type { OrcaLink } from './orca-link'
-import type { ProjectTree } from './types'
+import { CHANGED_FILES_NOTE, type AgentLaunch, type ProjectTree } from './types'
 import * as main from './worker'
 
 const project = { id: 'p1', name: 'app', kind: 'git', hostId: 'local', path: '/Users/me/Space/app' }
@@ -23,8 +24,27 @@ function host() {
   })
 }
 
+/** Mounts the worker with its link to Orca replaced; `calls` records each `orca` command with its time limit (none: the runner's own). */
+async function mountLinked(answer: (args: string[]) => string, h = host()) {
+  const calls: [string[], number | undefined][] = []
+  const link: OrcaLink = {
+    runtime: async () => ({}),
+    cli: async (args, _fallback, timeoutMs) => {
+      calls.push([args, timeoutMs])
+      return answer(args)
+    }
+  }
+  const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link, () => null) }, { host: h })
+  return { worker, calls }
+}
+
+/** The answer of an `orca` that is missing or fails. */
+function refuse(): string {
+  throw new Error('orca said no')
+}
+
 test('loads projects and workspaces as one tree', async () => {
-  const worker = await mountWorker(main, { host: host() })
+  const { worker } = await mountLinked(() => '')
   const tree = await worker.request('tree.load')
   assert.equal(tree.nodes.length, 1)
   assert.deepEqual(worker.refusals, [])
@@ -36,9 +56,10 @@ test('a status read follows Orca from unread to working, keeps the icons and sta
   const calls: string[] = []
   const link: OrcaLink = {
     runtime: async (method) => void calls.push(method),
-    cli: async (args) => void calls.push(args.join(' ')),
-    agentList: async () => (calls.push('agent list'), null),
-    projectLooks: async () => (calls.push('project list'), new Map([['p1', { color: '#123456' }]]))
+    cli: async (args) => {
+      calls.push(args.join(' '))
+      return JSON.stringify({ result: { projects: [{ id: 'repo:p1', displayName: 'app', badgeColor: '#123456' }] } })
+    }
   }
   const h = mockHost({
     capabilities: ['workspace:read', 'storage:own'],
@@ -53,10 +74,10 @@ test('a status read follows Orca from unread to working, keeps the icons and sta
     return node.kind === 'workspace' ? [node.attention, node.unread, node.color] : []
   }
   assert.deepEqual(marks(await worker.request('tree.load')), ['unread', true, undefined])
-  assert.deepEqual(calls, ['project list'])
+  assert.deepEqual(calls, ['project list --json'])
   unread = false
   assert.deepEqual(marks(await worker.request('tree.status')), ['working', undefined, '#123456'])
-  assert.deepEqual(calls, ['project list'])
+  assert.deepEqual(calls, ['project list --json'])
   await worker.deactivate()
 })
 
@@ -79,13 +100,277 @@ test('a rename passes the trimmed name to the host and refuses a blank one', asy
   await worker.deactivate()
 })
 
+test('installed agents and pane keys come from the CLI', async () => {
+  const { worker, calls } = await mountLinked(() => JSON.stringify({ ok: true, result: { agents: [{ id: 'pi', name: 'Pi', paneKey: 't1:l1' }] } }))
+  assert.deepEqual(await worker.request('agents.installed'), [{ id: 'pi', name: 'Pi' }])
+  assert.deepEqual(await worker.request('agents.panes'), ['t1:l1'])
+  assert.deepEqual(calls, [
+    [['agent', 'installed', '--json'], 10_000],
+    [['agent', 'list', '--json'], undefined]
+  ])
+  await worker.deactivate()
+})
+
+test('without the CLI the icons, agent texts, installed agents and pane keys fall back with no error', async () => {
+  const h = mockHost({
+    capabilities: ['workspace:read', 'agent:read', 'storage:own'],
+    results: {
+      'project.list': { projects: [project], truncated: false },
+      'workspace.list': { workspaces: [workspace], truncated: false },
+      'agents.list': { agents: [{ terminalId: 't1', title: 'Review PR', agent: 'pi', state: 'done', stateStartedAt: 1 }], truncated: false }
+    }
+  })
+  const { worker, calls } = await mountLinked(refuse, h)
+  assert.equal((await worker.request('tree.load')).looksPending, true)
+  const tree = await worker.request('tree.status')
+  assert.deepEqual([tree.looksPending, tree.nodes.length], [undefined, 1])
+  assert.deepEqual(await worker.request('agents.text'), { texts: { w1: { title: 'Review PR' } }, agents: [] })
+  assert.equal(await worker.request('agents.installed'), null)
+  assert.equal(await worker.request('agents.panes'), null)
+  assert.deepEqual(calls.map(([args]) => args.slice(0, 2).join(' ')), ['project list', 'agent list', 'agent installed', 'agent list'])
+  await worker.deactivate()
+})
+
+test('a model listing asks the CLI for the agent and answers its models', async () => {
+  const { worker, calls } = await mountLinked(() => JSON.stringify({ ok: true, result: { models: [{ id: 'opus', label: 'Opus' }] } }))
+  const catalog = await worker.request('models.get', { agent: 'claude' })
+  assert.deepEqual(calls, [[['agent', 'models', '--agent', 'claude', '--json'], 25_000]])
+  assert.deepEqual(catalog.models, [{ id: 'opus', label: 'Opus', efforts: [] }])
+  await worker.deactivate()
+})
+
+/** The link's answer for an `orca` command that ended this way; `error` is what Node reports for a bad exit. */
+function ended(stdout: string, stderr = '', error: Error | null = null): () => string {
+  return () => {
+    const failure = parseOrcaJsonError(stdout, stderr, error, 'no reason')
+    if (failure) throw failure
+    return stdout
+  }
+}
+
+const cannotList = JSON.stringify({ ok: false, error: { code: 'capability_unsupported', message: 'Agent copilot does not support --model at launch.' } })
+
 test('models of an agent that cannot list them come back empty and unsupported', async () => {
-  const worker = await mountWorker(main, { host: host() })
+  const { worker, calls } = await mountLinked(ended(cannotList))
   const catalog = await worker.request('models.get', { agent: 'copilot' })
   assert.deepEqual(catalog, { agent: 'copilot', models: [], fetchedAt: 0, supported: false })
   await assert.rejects(() => worker.request('models.get', { agent: 'Bad Agent' }))
+  assert.equal(calls.length, 1)
   await worker.deactivate()
 })
+
+test('capability_unsupported from a command that exits with an error code is still an agent that cannot list models', async () => {
+  const { catalog, stored } = await refreshModels(ended(cannotList, 'exit 1', new Error('Command failed')))
+  assert.deepEqual(catalog, { agent: 'claude', models: [], fetchedAt: 0, supported: false })
+  assert.equal(stored, undefined)
+})
+
+const opus = { id: 'opus', label: 'Opus', efforts: [] }
+
+/** Refreshes the models of `claude`, with a good list of a moment ago in storage when `earlier`; answers the reply and what is stored after it. */
+async function refreshModels(answer: () => string, earlier = false) {
+  const list = { agent: 'claude', models: [opus], fetchedAt: 1000, supported: true }
+  const h = mockHost({ capabilities: ['storage:own'], storage: earlier ? { 'models-v3:claude': list } : {} })
+  const { worker, calls } = await mountLinked(answer, h)
+  const catalog = await worker.request('models.get', { agent: 'claude', refresh: true })
+  assert.equal(calls.length, 1)
+  await worker.deactivate()
+  return { catalog, stored: h.data().storage['models-v3:claude'], list }
+}
+
+const listingTimedOut = 'claude: Timed out waiting for the provider to finish listing models. Try again.'
+
+test('any other ok: false, whatever the exit code, is a failed listing with the message of Orca', async () => {
+  for (const code of ['model_catalog_timeout', 'model_catalog_unavailable', 'runtime_unavailable', undefined]) {
+    for (const exit of [null, new Error('Command failed')]) {
+      const { catalog, stored } = await refreshModels(ended(JSON.stringify({ ok: false, error: { code, message: listingTimedOut } }), '', exit))
+      assert.deepEqual(catalog, { agent: 'claude', models: [], fetchedAt: 0, supported: true, error: listingTimedOut }, code)
+      assert.equal(stored, undefined)
+    }
+  }
+})
+
+test('model_catalog_timeout after a good list answers the earlier models with the message of Orca', async () => {
+  const answer = JSON.stringify({ ok: false, error: { code: 'model_catalog_timeout', message: listingTimedOut } })
+  const { catalog, stored, list } = await refreshModels(ended(answer, '', new Error('Command failed')), true)
+  assert.deepEqual(catalog, { ...list, error: listingTimedOut })
+  assert.deepEqual(stored, list)
+})
+
+function missingCommand(): string {
+  throw new Error('the orca command was not found')
+}
+
+test('without the orca command a model listing answers the reason and stores nothing', async () => {
+  const { catalog, stored } = await refreshModels(missingCommand)
+  assert.deepEqual(catalog, { agent: 'claude', models: [], fetchedAt: 0, supported: true, error: 'the orca command was not found' })
+  assert.equal(stored, undefined)
+})
+
+test('a failed listing after a good one answers the earlier models with the reason and leaves them stored', async () => {
+  const { catalog, stored, list } = await refreshModels(missingCommand, true)
+  assert.deepEqual(catalog, { ...list, error: 'the orca command was not found' })
+  assert.deepEqual(stored, list)
+})
+
+test('a model listing that times out answers the time limit as the reason', async () => {
+  const error = Object.assign(new Error('Command failed: orca agent models\n'), { killed: true, signal: 'SIGTERM', code: null })
+  const { catalog, stored } = await refreshModels(ended('', 'still waiting', error))
+  assert.deepEqual(catalog, { agent: 'claude', models: [], fetchedAt: 0, supported: true, error: 'timed out after 25 s' })
+  assert.equal(stored, undefined)
+})
+
+test('a model listing that crashes answers what it printed, else how it ended', async () => {
+  const crash = (signal: string | null, code: number | null) => Object.assign(new Error('Command failed: orca agent models\n'), { killed: false, signal, code })
+  assert.equal((await refreshModels(ended('', 'out of memory\n', crash('SIGABRT', null)))).catalog.error, 'out of memory')
+  assert.equal((await refreshModels(ended('', '', crash('SIGSEGV', null)))).catalog.error, 'the orca command ended with SIGSEGV')
+  assert.equal((await refreshModels(ended('', '', crash(null, 3)))).catalog.error, 'the orca command ended with exit code 3')
+})
+
+test('a model listing with unreadable output answers that as the reason', async () => {
+  const outputs = ['', 'not json', '{}', '{"ok":true}', '{"ok":true,"result":{"models":"opus"}}', '{"ok":true,"result":{"models":[{"name":"Opus"}]}}']
+  for (const output of outputs) {
+    const { catalog, stored, list } = await refreshModels(ended(output), true)
+    assert.deepEqual(catalog, { ...list, error: 'Orca gave an unreadable answer' }, output)
+    assert.deepEqual(stored, list)
+  }
+})
+
+test('an agent launch goes to the CLI with its options', async () => {
+  const { worker, calls } = await mountLinked(() => '')
+  await worker.request('agent.launch', { workspaceId: 'identity:w1', agent: 'codex', surface: 'chat', model: 'gpt-6-luna', effort: 'high', prompt: 'Fix it' })
+  assert.deepEqual(calls, [[[
+    'agent', 'launch', '--agent', 'codex', '--worktree', 'identity:w1', '--focus', '--json', '--surface', 'chat',
+    '--model=gpt-6-luna', '--effort', 'high', '--prompt=Fix it'
+  ], 60_000]])
+  await worker.deactivate()
+})
+
+/** The arguments a launch of `pi` in `w1` adds to those every launch has. */
+async function launchOptions(options: Partial<AgentLaunch>): Promise<string[]> {
+  const { worker, calls } = await mountLinked(() => '')
+  await worker.request('agent.launch', { workspaceId: 'identity:w1', agent: 'pi', ...options })
+  await worker.deactivate()
+  assert.equal(calls.length, 1)
+  const [args] = calls[0]!
+  const always = ['agent', 'launch', '--agent', 'pi', '--worktree', 'identity:w1', '--focus', '--json']
+  assert.deepEqual(args.slice(0, always.length), always)
+  return args.slice(always.length)
+}
+
+test('a prompt that starts with -- goes whole in one argument', async () => {
+  assert.deepEqual(await launchOptions({ prompt: '--help me' }), ['--prompt=--help me'])
+})
+
+test('a prompt with line breaks, a list with dashes and = arrives unchanged', async () => {
+  const prompt = 'Fix these:\n- a=b\n-- c\n\n--json\n'
+  assert.deepEqual(await launchOptions({ prompt }), [`--prompt=${prompt}`])
+})
+
+test('a model id that starts with -- goes whole in one argument', async () => {
+  assert.deepEqual(await launchOptions({ model: '--my-model' }), ['--model=--my-model'])
+})
+
+test('an empty prompt is left out of a launch', async () => {
+  assert.deepEqual(await launchOptions({ prompt: '' }), [])
+  assert.deepEqual(await launchOptions({ prompt: ' \n' }), [])
+})
+
+test('an effort is sent only together with a model', async () => {
+  assert.deepEqual(await launchOptions({ effort: 'high' }), [])
+  assert.deepEqual(await launchOptions({ model: 'opus', effort: 'high' }), ['--model=opus', '--effort', 'high'])
+})
+
+test('a deletion goes to the CLI with 110 seconds, forced only when asked', async () => {
+  const { worker, calls } = await mountLinked(() => '')
+  assert.deepEqual(await worker.request('workspace.delete', { workspaceId: 'r1::/Users/me/hacks', force: false }), { ok: true })
+  assert.deepEqual(await worker.request('workspace.delete', { workspaceId: 'identity:w1', force: true }), { ok: true })
+  assert.deepEqual(calls, [
+    [['worktree', 'rm', '--worktree', 'id:r1::/Users/me/hacks', '--json'], 110_000],
+    [['worktree', 'rm', '--worktree', 'identity:w1', '--force', '--json'], 110_000]
+  ])
+  await worker.deactivate()
+})
+
+/** Why a deletion failed, as the panel gets it, when `orca` ended this way. */
+async function deletionError(answer: () => string): Promise<string> {
+  const { worker, calls } = await mountLinked(answer)
+  const reason = await worker.request('workspace.delete', { workspaceId: 'identity:w1' }).then(() => 'deleted', (error: Error) => error.message)
+  assert.equal(calls.length, 1)
+  await worker.deactivate()
+  return reason
+}
+
+test('a deletion that runs out of time answers the time limit, whatever was printed', async () => {
+  const error = Object.assign(new Error('Command failed: orca worktree rm\n'), { killed: true, signal: 'SIGTERM', code: null })
+  assert.equal(await deletionError(ended('', '', error)), 'Could not delete workspace: timed out after 110 s')
+  assert.equal(await deletionError(ended('', 'Failed to delete worktree at /x. M a.ts', error)), 'Could not delete workspace: timed out after 110 s')
+})
+
+test('a deletion that crashes without a word answers how it ended', async () => {
+  const error = Object.assign(new Error('Command failed: orca worktree rm\n'), { killed: false, signal: 'SIGSEGV', code: null })
+  assert.equal(await deletionError(ended('', '', error)), 'Could not delete workspace: the orca command ended with SIGSEGV')
+})
+
+/** An `orca` that answers `ok: false` with this message. */
+const refusal = (message: string) => ended(JSON.stringify({ ok: false, error: { code: 'runtime_error', message } }), '', new Error('Command failed'))
+
+test('a deletion refused over changed files answers the note that offers Force Delete, with the files', async () => {
+  assert.equal(
+    await deletionError(refusal('Failed to delete worktree at /Users/me/ws/a. M README.md\n?? new.txt')),
+    `${CHANGED_FILES_NOTE}\nM README.md\n?? new.txt`
+  )
+})
+
+test('a deletion that fails for another reason answers that reason alone', async () => {
+  const locked = 'Failed to delete worktree at /x. fatal: locked'
+  assert.equal(await deletionError(refusal(locked)), locked)
+  assert.equal(await deletionError(missingCommand), 'the orca command was not found')
+})
+
+test('marking read or unread goes to the CLI', async () => {
+  const { worker, calls } = await mountLinked(() => '')
+  await worker.request('workspace.setUnread', { workspaceId: 'identity:w1', unread: true })
+  await worker.request('workspace.setUnread', { workspaceId: 'identity:w1', unread: false })
+  assert.deepEqual(calls, [
+    [['worktree', 'set', '--worktree', 'identity:w1', '--unread', '--json'], undefined],
+    [['worktree', 'set', '--worktree', 'identity:w1', '--read', '--json'], undefined]
+  ])
+  await worker.deactivate()
+})
+
+/** Runs `body` in an empty home folder, so the person's own Orca shortcuts are not read. */
+async function withEmptyHome(body: () => Promise<void>) {
+  const before = process.env.HOME
+  const home = await mkdtemp(join(tmpdir(), 'home-'))
+  process.env.HOME = home
+  try {
+    await body()
+  } finally {
+    if (before === undefined) delete process.env.HOME
+    else process.env.HOME = before
+    await rm(home, { recursive: true, force: true })
+  }
+}
+
+test('the create-worktree shortcut goes to the CLI', () => withEmptyHome(async () => {
+  const { worker, calls } = await mountLinked(() => '')
+  await worker.request('worktree.new', {})
+  assert.deepEqual(calls, [[['computer', 'hotkey', '--app', 'com.stablyai.orca', '--key', 'CmdOrCtrl+N', '--no-screenshot', '--json'], 20_000]])
+  await worker.deactivate()
+}))
+
+test('what the person asked for rejects with the reason when the CLI fails', () => withEmptyHome(async () => {
+  const { worker, calls } = await mountLinked(refuse)
+  const terminal = { kind: 'terminal' as const, id: 't1', worktree: 'r1::/a', title: 'zsh', terminal: 'term_1' }
+  await assert.rejects(() => worker.request('agent.launch', { workspaceId: 'w1', agent: 'pi' }), /orca said no/)
+  await assert.rejects(() => worker.request('tab.rename', { tab: terminal, name: 'build' }), /orca said no/)
+  await assert.rejects(() => worker.request('workspace.setUnread', { workspaceId: 'w1', unread: true }), /orca said no/)
+  await assert.rejects(() => worker.request('workspace.delete', { workspaceId: 'w1' }), /orca said no/)
+  await assert.rejects(() => worker.request('worktree.new', {}), /orca said no/)
+  assert.equal(calls.length, 5)
+  await worker.deactivate()
+}))
 
 test('refuses a request without a workspace id', async () => {
   const worker = await mountWorker(main, { host: host() })

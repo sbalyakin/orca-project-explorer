@@ -48,7 +48,7 @@ Checked 2026-11-18 on the CLI help and the bundle; the CLI rows were not run on 
 | Mark read / unread | CLI `orca worktree set --read` / `--unread` |
 | Parent & Children | CLI `--parent-worktree <selector>` / `--no-parent` |
 | Move to Status | CLI `--workspace-status <id>` (defaults `todo`, `in-progress`, `in-review`, `completed`) |
-| Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. A worktree with changes is refused with the generic code `runtime_error` and the message `Failed to delete worktree at <path>. <git status --short lines>` (the first line loses its leading space); `deleteFailureText` matches that text, and only then the panel offers `Force Delete` (`--force`). Orca's toast also offers force only for refusals it recognises (`canForceDelete`); unknown errors are a plain error toast (bundle `delete-worktree-failure-toast-*.js`, checked 2026-12-09) |
+| Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. A worktree with changes is refused with the generic code `runtime_error` and the message `Failed to delete worktree at <path>. <git status --short lines>` (the first line loses its leading space); `deleteFailureText` matches that text, and only then the panel offers `Force Delete` (`--force`). Orca's toast also offers force only for refusals it recognises (`canForceDelete`); unknown errors are a plain error toast (bundle `delete-worktree-failure-toast-*.js`, checked 2026-12-09). Time limits: see `Deletion time limits` below |
 | Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide` |
 | Project groups (create, rename, delete, move a project) | None: no host method, no CLI, `project.list` has no group field (Orca 1.4.304, checked 2026-12-10). Groups live only in `profile-state.db`, below |
 | Sleep | None. `worktree.sleep` exists only in Orca's internal RPC |
@@ -57,6 +57,12 @@ Checked 2026-11-18 on the CLI help and the bundle; the CLI rows were not run on 
 | Copy path or branch | Not needed; the worker knows both |
 | Open in → editor or Finder | Detour: `open -a <app> <path>` from the worker; it ignores the app list in Orca's settings (`openInApplications`, only readable from `profile-state.db`) |
 | Open project settings | `app.settings` keybinding only: the worker can press it like the create-worktree shortcut, and it opens the general page, not the project's. Orca's `openSettingsTarget` is not exposed. Default binding on macOS is empty; this Mac has `Cmd+,` in `~/.orca/keybindings.json` |
+
+## Deletion time limits
+
+- The worker gives `orca worktree rm` 110 s and the panel gives its `workspace.delete` request 120 s, the most Orca allows a panel request (`timeoutMs` in `plugins/types/orca-services.d.ts`, default 30 s, checked 2026-12-23). A large worktree takes longer than the 15 s other commands get.
+- Keep the panel's limit above the worker's: otherwise the person gets Orca's request timeout, not the worker's reason.
+- Not checked: whether Orca goes on deleting after the command is stopped. So the tree is reread after every failed deletion except a refusal over changed files, and a timeout never offers `Force Delete`.
 
 ## Project groups and properties
 
