@@ -32,10 +32,16 @@ export function isCurrentRow(node: RowNode, currentWorkspaceId: string | null): 
   return canBeCurrent && node.kind !== 'group' && node.workspaceId === currentWorkspaceId
 }
 
+/** A tab of the open workspace: it lies inside that workspace's card border. */
+export function isInCurrentCard(node: RowNode, currentWorkspaceId: string | null): boolean {
+  return node.kind === 'tab' && node.workspaceId === currentWorkspaceId
+}
+
 export function rowMarksChanged(node: RowNode, before: RowMarks, after: RowMarks): boolean {
   return (node.key === before.selectedKey) !== (node.key === after.selectedKey) ||
     (node.key === before.menuKey) !== (node.key === after.menuKey) ||
-    isCurrentRow(node, before.currentWorkspaceId) !== isCurrentRow(node, after.currentWorkspaceId)
+    isCurrentRow(node, before.currentWorkspaceId) !== isCurrentRow(node, after.currentWorkspaceId) ||
+    isInCurrentCard(node, before.currentWorkspaceId) !== isInCurrentCard(node, after.currentWorkspaceId)
 }
 
 /** Snapshot the inputs to one row, not its subtree. Tooltips read the live titles map when opened. */
@@ -46,6 +52,7 @@ export function rowRenderKey(row: Row, state: ViewState, isFavorite: boolean): s
     node.kind === 'group' && node.userGroup ? latestActiveAt(node) : null,
     node.kind === 'tab' ? null : detailFor(node, state.detailMode, state.titles), isFavorite,
     node.key === state.selectedKey, node.key === state.menuKey, isCurrentRow(node, state.currentWorkspaceId),
+    isInCurrentCard(node, state.currentWorkspaceId),
     state.folderMark, state.guides, state.flat, state.showTime, state.draggable,
     state.favoritesDraggable, state.hiddenDraggable, state.groupsDraggable
   ])

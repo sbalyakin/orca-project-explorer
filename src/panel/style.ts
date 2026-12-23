@@ -1,5 +1,16 @@
 import { GEIST_URL } from './font-data'
 
+// A workspace and its tabs are sibling rows, so "the same group" means: no other kind of row stands between the two.
+// Hover and an open menu get selectors of their own, since each may be in a different group.
+const LIT = [':hover', '.menu-target']
+const litBelow = (lit: string) => `:has(~ .row.tab${lit}):not(:has(~ .row:not(.tab) ~ .row.tab${lit}))`
+const LIT_WORKSPACE = LIT.map((lit) => `.row:not(.tab, .current)${litBelow(lit)}`).join(', ')
+const LIT_TABS = LIT.flatMap((lit) => [
+  `.row.tab${lit}`,
+  `.row${lit} ~ .row.tab:not(.row${lit} ~ .row:not(.tab) ~ .row)`,
+  `.row.tab${litBelow(lit)}`
+]).map((row) => `${row}:not(.in-current) .tab-panel`).join(', ')
+
 // Styled only from Orca's `--orca-*` theme variables, so a theme change needs no reload.
 // Orca's own font (Geist) is bundled: the host does not pass `--font-sans` to panels.
 export const CSS = `
@@ -75,8 +86,9 @@ body {
 }
 /* Two states that must not look alike: hover (as Orca's sidebar rows) and the open workspace. */
 /* --row-tint is the row's highlight, for .tabs-fold to repeat over an opaque panel colour. */
-.row:hover, .row.menu-target { --row-tint: color-mix(in srgb, var(--panel-accent) 55%, transparent); background: var(--row-tint); }
-html.dark .row:hover, html.dark .row.menu-target { --row-tint: color-mix(in srgb, var(--orca-foreground) 3.5%, transparent); background: var(--row-tint); }
+.row { --hover-tint: color-mix(in srgb, var(--panel-accent) 55%, transparent); }
+html.dark .row { --hover-tint: color-mix(in srgb, var(--orca-foreground) 3.5%, transparent); }
+.row:hover, .row.menu-target { --row-tint: var(--hover-tint); background: var(--row-tint); }
 .row.dragging { opacity: 0.4; }
 .drag-chip {
   position: fixed; top: 0; left: 0; z-index: 1000; will-change: transform; display: inline-flex; align-items: center; gap: 6px;
@@ -100,18 +112,24 @@ body.row-dragging, body.row-dragging * { cursor: grabbing !important; }
   font-size: 10px; line-height: 14px; font-weight: 500; color: var(--orca-primary-foreground); pointer-events: none;
 }
 .drop-hint svg { width: 12px; height: 12px; flex: none; }
-/* Orca's active card (main.css, data-worktree-card-active='primary'): a 1px border in the theme's --worktree-sidebar-active-border
-   over the --worktree-sidebar-active wash. Without those tokens Orca derives them from the text colour, as below. Twice, since
-   the dark hover rule above is more specific and would otherwise win over the wash. */
-.row.current {
-  --row-tint: var(--panel-active, color-mix(in srgb, var(--orca-foreground) 8%, transparent));
-  background: var(--row-tint);
-  box-shadow: inset 0 0 0 1px var(--panel-active-border, color-mix(in srgb, var(--orca-border) 40%, transparent)), 0 1px 2px color-mix(in srgb, var(--orca-foreground) 4%, transparent);
+/* The open workspace's card: Orca's wash (main.css, --worktree-sidebar-active; without the token derived from the text colour, as
+   Orca does) in a 1px border of the theme's --worktree-sidebar-active-border. */
+.row.current, .row.tab.in-current {
+  --card-wash: var(--panel-active, color-mix(in srgb, var(--orca-foreground) 8%, transparent));
+  --card-border: var(--panel-active-border, color-mix(in srgb, var(--orca-border) 40%, transparent));
+  --card-shadow: 0 1px 2px color-mix(in srgb, var(--orca-foreground) 4%, transparent);
 }
-html.dark .row.current {
-  --row-tint: var(--panel-active, color-mix(in srgb, var(--orca-foreground) 10%, transparent));
-  background: var(--row-tint);
-  box-shadow: inset 0 0 0 1px var(--panel-active-border, color-mix(in srgb, var(--orca-foreground) 18%, var(--orca-border))), 0 1px 2px color-mix(in srgb, var(--orca-foreground) 3%, transparent);
+html.dark .row.current, html.dark .row.tab.in-current {
+  --card-wash: var(--panel-active, color-mix(in srgb, var(--orca-foreground) 10%, transparent));
+  --card-border: var(--panel-active-border, color-mix(in srgb, var(--orca-foreground) 18%, var(--orca-border)));
+  --card-shadow: 0 1px 2px color-mix(in srgb, var(--orca-foreground) 3%, transparent);
+}
+.row.current { --row-tint: var(--card-wash); background: var(--row-tint); box-shadow: inset 0 0 0 1px var(--card-border), var(--card-shadow); }
+/* With its tabs open the card takes them in: the row draws the top, each tab row (.tab-panel) its slice, the last one the bottom. */
+.row.current:has(+ .row.tab), html.dark .row.current:has(+ .row.tab) { border-radius: 8px 8px 0 0; box-shadow: none; }
+.row.current:has(+ .row.tab):not(.drop-after)::after {
+  content: ''; position: absolute; inset: 0; border: 1px solid var(--card-border); border-bottom: 0;
+  border-radius: inherit; pointer-events: none;
 }
 /* Orca's project header label (SectionHeader.tsx): text-[13px] font-semibold leading-4, in the sidebar foreground. */
 .row.group { font-size: 13px; font-weight: 600; line-height: 16px; }
@@ -120,13 +138,15 @@ html.dark .row.current {
 .row.workspace.unread .label, .row.tab.unread .label { font-weight: 600; }
 .tip-tab .agent-icon { width: 14px; height: 14px; }
 .guide { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
-/* A workspace's tabs read as one block under its name, not as tree rows: each row draws its slice of a shared backing
-   (.tab-panel), and hover and the active tab fill a pill inside it. The backing sits above the row's own background. */
-.row.tab { height: calc(var(--row-height) - 6px); isolation: isolate; }
-.row.tab, html.dark .row.tab { background: none; }
+/* A workspace's tabs: smaller, dimmer rows a little right of its icon, with air below the group, none above: it would move the
+   workspace's row when its tabs fold. Only the open
+   workspace's tabs have a background, its card. */
+.row.tab { height: calc(var(--row-height) - 8px); isolation: isolate; }
+.row.tab, html.dark .row.tab { background: none; border-radius: 0; }
 .row.tab .label { font-size: 11px; line-height: 16px; color: color-mix(in srgb, var(--orca-foreground) 75%, transparent); }
-.row.tab.current-tab .label { color: var(--orca-foreground); }
-.row.tab .glyph { margin-left: 5px; }
+html.dark .row.tab .label { color: color-mix(in srgb, var(--orca-foreground) 65%, transparent); }
+.row.tab:is(.current-tab, :hover, .menu-target) .label, html.dark .row.tab:is(.current-tab, :hover, .menu-target) .label { color: var(--orca-foreground); }
+.row.tab .glyph { margin-left: 14px; }
 .row.tab .glyph svg, .row.tab .glyph .agent-icon { width: 12px; height: 12px; }
 .favicon { object-fit: contain; border-radius: 2px; }
 /* Tailwind's blue-500 in both themes, as Orca's globe. */
@@ -141,22 +161,44 @@ html.dark .row.git-M { --git: #e2c08d; }
 html.dark .row.git-A { --git: #81b88b; }
 html.dark .row.git-D { --git: #c74e39; }
 html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c991; }
-.row.tab[class*='git-'] .label { color: var(--git); }
+.row.tab[class*='git-'] .label, html.dark .row.tab[class*='git-'] .label { color: var(--git); }
 .git-mark { flex: none; margin-left: 4px; font-size: 10px; font-weight: 600; color: var(--git); }
 /* A pinned tab's pin and a forked chat's GitFork, as on Orca's tabs. */
 .tab-mark { flex: none; width: 12px; height: 12px; color: var(--orca-muted-foreground); }
 .row.tab .tab-close { height: 16px; }
-.tab-panel { position: absolute; z-index: -1; top: 0; bottom: 0; left: var(--row-pad); right: 4px; background: color-mix(in srgb, var(--orca-foreground) 5%, transparent); }
-.tab-panel::after { content: ''; position: absolute; inset: 1px 2px; border-radius: 5px; }
-.row.tab:hover .tab-panel::after, .row.tab.menu-target .tab-panel::after { background: color-mix(in srgb, var(--orca-foreground) 5%, transparent); }
-.row.tab.current-tab .tab-panel::after { background: color-mix(in srgb, var(--orca-foreground) 10%, transparent); }
-/* The block's ends: rounded, with air around it that the tree guides still cross. */
 .row:not(.tab) + .row.tab { margin-top: 2px; }
-.row:not(.tab) + .row.tab .tab-panel { top: -1px; border-top-left-radius: 7px; border-top-right-radius: 7px; }
 .row:not(.tab) + .row.tab .guide { top: -2px; }
-.row.tab:not(:has(+ .row.tab)) { margin-bottom: 6px; }
-.row.tab:not(:has(+ .row.tab)) .tab-panel { bottom: -1px; border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }
-.row.tab:not(:has(+ .row.tab)) .guide { bottom: -6px; }
+.row.tab:not(:has(+ .row.tab)) { margin-bottom: 9px; }
+.row.tab:not(:has(+ .row.tab)) .guide { bottom: -9px; }
+/* The slices of the card reach over those margins, or it would show gaps and lose the pointer in them. */
+.tab-panel { position: absolute; z-index: -2; inset: 0; }
+.row.tab.in-current .tab-panel { background: var(--card-wash); border: solid var(--card-border); border-width: 0 1px; }
+.row:not(.tab) + .row.tab .tab-panel { top: -2px; }
+.row.tab:not(:has(+ .row.tab)) .tab-panel { bottom: -5px; border-radius: 0 0 8px 8px; }
+.row.tab.in-current:not(:has(+ .row.tab)) .tab-panel { border-bottom-width: 1px; }
+/* A line from under the workspace's icon along its tabs, to show whose they are. On the row, not in .tab-panel: the card's border
+   there shifts the line by a part of a pixel when Orca is zoomed, and it comes out in another thickness. */
+.row.tab:not(.drop-after)::after {
+  content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(var(--row-pad) + 8px); width: 1px;
+  background: color-mix(in srgb, var(--orca-foreground) 10%, transparent); pointer-events: none;
+}
+/* Its ends reach a little past the first and the last tab. */
+.row:not(.tab) + .row.tab:not(.drop-after)::after { top: -2px; }
+.row.tab:not(.drop-after, :has(+ .row.tab))::after { bottom: -2px; }
+/* The open workspace's active tab is filled from that line to the card's border, in the theme's active colour: where you are.
+   A tab under the pointer has the same fill in the theme's hover colour, a step
+   stronger: the plain colour is lost on the group's light and on the card. A thick stretch of the line read as a scrollbar's thumb on its track. */
+.row.tab:is(.current-tab, :hover, .menu-target):not(.drop-before)::before {
+  content: ''; position: absolute; z-index: -1; inset: 0 0 0 calc(var(--row-pad) + 8px);
+  background: color-mix(in srgb, var(--orca-foreground) 6%, var(--panel-accent)); pointer-events: none;
+}
+.row.tab.in-current:not(.drop-before)::before { right: 1px; }
+.row.tab.current-tab:not(.drop-before)::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 16%, transparent); }
+.row.tab.current-tab:is(:hover, .menu-target):not(.drop-before)::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 22%, transparent); }
+/* Another workspace's row or tab under the pointer lights the whole group, in the shape of the open workspace's card. */
+.row:not(.tab):has(+ .row.tab) { border-radius: 8px 8px 0 0; }
+${LIT_WORKSPACE} { --row-tint: var(--hover-tint); background: var(--row-tint); }
+${LIT_TABS} { background: var(--hover-tint); }
 .guide.visible { background: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
 .guide.subtle { background: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 .twistie, .glyph { display: grid; place-items: center; flex: none; width: 16px; height: 16px; }

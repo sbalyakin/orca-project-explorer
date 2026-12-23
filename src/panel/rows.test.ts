@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { isOpenable, type Attention, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTab } from '../types'
 import { closeQuestion, type TabsView } from './tab-rows'
-import { allCollapsed, canRename, containerKeys, foldKey, isCurrentRow, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, isUnreadRow, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
+import { allCollapsed, canRename, containerKeys, foldKey, isCurrentRow, isInCurrentCard, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, isUnreadRow, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
 
 function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): WorkspaceNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label, linked: false, attention, children }
@@ -358,9 +358,11 @@ test('only the active tab of the open workspace is marked', () => {
   const closed = { selectedKey: null, currentWorkspaceId: 'other', menuKey: null }
   const open = { ...closed, currentWorkspaceId: 'q' }
   assert.equal(rowMarksChanged(active, closed, open), true)
-  assert.equal(rowMarksChanged(inactive, closed, open), false)
+  assert.equal(rowMarksChanged(inactive, closed, open), true) // gets the card border
   assert.equal(isCurrentRow(active, 'q'), true)
   assert.equal(isCurrentRow(active, 'other'), false)
+  assert.equal(isInCurrentCard(inactive, 'q'), true)
+  assert.equal(isInCurrentCard(inactive, 'other'), false)
   const [, row] = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: [chatTab('a', { active: true })] }))
   assert.notEqual(rowRenderKey(row, { ...view, currentWorkspaceId: 'q' }, false), rowRenderKey(row, view, false))
 })

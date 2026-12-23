@@ -10,7 +10,7 @@ import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, browserIcon, icon, imageIcon, projectIcon, terminalIcon, type IconName } from './icons'
 import { fileTypeIcon } from './file-type-icons'
 import { rowLayout } from './layout'
-import { isCurrentRow, latestActiveAt, matchRowKeys, isUnreadRow, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
+import { isCurrentRow, isInCurrentCard, latestActiveAt, matchRowKeys, isUnreadRow, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
 import { runningText, type RowNode, type TabNode } from './tab-rows'
 import { setRichTip, setTip } from './tooltip'
 
@@ -180,6 +180,7 @@ function setRowMarks(el: Element, { node }: Row, state: RowMarks): void {
   el.classList.toggle('selected', selected)
   el.classList.toggle('menu-target', node.key === state.menuKey)
   el.classList.toggle(node.kind === 'tab' ? 'current-tab' : 'current', isCurrentRow(node, state.currentWorkspaceId))
+  el.classList.toggle('in-current', isInCurrentCard(node, state.currentWorkspaceId))
 }
 
 export function refreshRowMarks(container: HTMLElement, rows: readonly Row[], before: RowMarks, after: RowMarks): void {
