@@ -6,7 +6,7 @@ const tabs = (title: string): WorkspaceTabs => ({ w1: [{ kind: 'terminal', id: '
 
 /** A panel with `Tabs` on, whose reads end only when the test answers them. */
 function mount(onScreen: WorkspaceTabs = {}) {
-  const panel = { shown: true, tabs: onScreen, recorded: [] as WorkspaceTabs[], draws: 0, told: [] as string[], cleared: [] as number[] }
+  const panel = { shown: true, tabs: onScreen, recorded: [] as WorkspaceTabs[], draws: 0, footerTaken: false, told: [] as string[], cleared: [] as number[] }
   const reads: { answer: (found: WorkspaceTabs) => void; fail: (error: Error) => void }[] = []
   const reader = tabReader({
     canRead: () => panel.shown,
@@ -18,7 +18,10 @@ function mount(onScreen: WorkspaceTabs = {}) {
       panel.tabs = found
       panel.draws++
     },
-    tell: (error) => panel.told.push((error as Error).message),
+    tell: (error) => {
+      const message = panel.told.push((error as Error).message)
+      return panel.footerTaken ? null : message
+    },
     clear: (message) => void panel.cleared.push(message)
   })
   return { panel, reads, reader }
@@ -73,6 +76,24 @@ test('a failed read clears the tabs and says why once, until a read succeeds', a
   reads[3]!.fail(new Error('Orca broke'))
   await later
   assert.deepEqual(panel.told, ['Orca refused', 'Orca broke'])
+})
+
+test('a reason that could not be shown is told again at the next failed read, then no more', async () => {
+  const { panel, reads, reader } = mount(tabs('one'))
+  panel.footerTaken = true
+  const first = reader.request()
+  reads[0]!.fail(new Error('first'))
+  await first
+  assert.deepEqual(panel.told, ['first'])
+  panel.footerTaken = false
+  const second = reader.request()
+  reads[1]!.fail(new Error('second'))
+  await second
+  assert.deepEqual(panel.told, ['first', 'second'])
+  const third = reader.request()
+  reads[2]!.fail(new Error('third'))
+  await third
+  assert.deepEqual(panel.told, ['first', 'second'])
 })
 
 test('every list is recorded, also an unchanged one, but a failed read records nothing', async () => {

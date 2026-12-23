@@ -316,9 +316,9 @@ function flash(error: unknown): number {
   return showFooter(errorText(error), true)
 }
 
-/** Shows a failed read of the tree or the tabs, but never over the reason of a failed deletion; then answers 0, no message's number. */
-function flashRead(error: unknown): number {
-  return footerOwner === deleteErrorOwner ? 0 : flash(error)
+/** Shows a failed read of the tree or the tabs, but never over the reason of a failed deletion; then answers null. */
+function flashRead(error: unknown): number | null {
+  return footerOwner === deleteErrorOwner ? null : flash(error)
 }
 
 /** Runs a host request, saying what is going on under the tree while it takes. */

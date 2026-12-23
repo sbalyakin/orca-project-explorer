@@ -148,8 +148,8 @@ export type TabReadPanel = {
   /** Takes every list Orca gave, also an unchanged one; a failed read gives none. */
   record: (tabs: WorkspaceTabs) => void
   draw: (tabs: WorkspaceTabs) => void
-  /** Shows why the list cannot be read; `clear` takes that message away by the number it gave. */
-  tell: (error: unknown) => number
+  /** Shows why the list cannot be read; `clear` takes that message away by the number it gave. Null: not shown, so the next failed read tells again. */
+  tell: (error: unknown) => number | null
   clear: (message: number) => void
 }
 
