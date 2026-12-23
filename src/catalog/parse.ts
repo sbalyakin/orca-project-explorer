@@ -14,7 +14,7 @@ function uniqueById(models: AgentModel[]): AgentModel[] {
 
 const UNREADABLE = 'Orca gave an unreadable answer'
 
-/** Parses the JSON printed by `orca agent models --agent <id> --json`. Returns `[]` on `ok: false`, throws on an answer it cannot read. */
+/** Parses the JSON printed by `orca agent models --agent <id> --json`; throws on an answer it cannot read. */
 export function parseOrcaModels(text: string): AgentModel[] {
   let reply: unknown
   try {
@@ -22,7 +22,6 @@ export function parseOrcaModels(text: string): AgentModel[] {
   } catch {
     throw new Error(UNREADABLE)
   }
-  if (isObject(reply) && reply.ok === false) return []
   const result = isObject(reply) && reply.ok === true ? reply.result : null
   if (!isObject(result) || !Array.isArray(result.models)) throw new Error(UNREADABLE)
   const models: AgentModel[] = []

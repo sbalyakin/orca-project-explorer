@@ -289,6 +289,8 @@ export function hideWithGroups(
   key: string
 ): { hidden: string[]; favorites?: string[]; groups?: UserGroup[] } {
   const next = hideProject(hidden, favorites, nodes, key, groups)
+  // Refused: the project left the tree while its menu was open, so it keeps its group.
+  if (!next.hidden.includes(canonicalHiddenKey(key))) return { hidden: next.hidden }
   if (groupOfProject(groups, key)) {
     const nextGroups = removeProjectFromGroup(groups, key)
     return { hidden: next.hidden, favorites: syncGroupKeys(next.favorites, nextGroups), groups: nextGroups }

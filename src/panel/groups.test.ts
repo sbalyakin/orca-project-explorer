@@ -9,6 +9,7 @@ import {
   createGroup,
   editGroup,
   groupKey,
+  hideWithGroups,
   moveProjectToGroup,
   parseGroups,
   projectGroupMenu,
@@ -427,6 +428,10 @@ test('syncGroupKeys removes a favorited project placed into a group and drops de
 
   const afterLastLeaves = removeProjectFromGroup([{ id: 'g1', name: 'Solo', projects: ['p1'] }], 'p1')
   assert.deepEqual(syncGroupKeys(['group:g1', 'p1'], afterLastLeaves), ['p1'])
+})
+
+test('hideWithGroups changes nothing for a project that is not in the tree', () => {
+  assert.deepEqual(hideWithGroups([], ['group:g1'], [{ id: 'g1', name: 'Core', projects: ['p2'] }], [], 'p2'), { hidden: [] })
 })
 
 test('unhideWithGroups unhides a project inside a hidden group and deletes the group when emptied', () => {

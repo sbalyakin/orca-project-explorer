@@ -29,16 +29,24 @@ export function childEnv(): Record<string, string | undefined> {
 }
 
 /** Orca answered `ok: false`, whatever the exit code; any other failure gave no such answer. */
-export class OrcaRefusal extends Error {}
+export class OrcaRefusal extends Error {
+  /** Orca's `error.code`, as `capability_unsupported`. */
+  code: unknown
+
+  constructor(message: string, code: unknown) {
+    super(message)
+    this.code = code
+  }
+}
 
 /**
  * Checks the output of an `orca ... --json` call. Returns `null` on success, or the error to reject with:
  * `orca` writes `{"ok":false,"error":{"message":...}}` to stdout even when stderr is empty.
  */
 export function parseOrcaJsonError(stdout: string, stderr: string, error: Error | null, fallback: string): Error | null {
-  let reply: { ok?: unknown; error?: { message?: unknown } } | null = null
+  let reply: { ok?: unknown; error?: { code?: unknown; message?: unknown } } | null = null
   try {
-    reply = JSON.parse(stdout) as { ok?: unknown; error?: { message?: unknown } }
+    reply = JSON.parse(stdout) as { ok?: unknown; error?: { code?: unknown; message?: unknown } }
   } catch {
     // Non-JSON output counts as success when the process exited cleanly.
   }
@@ -46,7 +54,7 @@ export function parseOrcaJsonError(stdout: string, stderr: string, error: Error 
   if (ok) return null
   const message = typeof reply?.error?.message === 'string' ? reply.error.message.trim() : ''
   const text = message || (stderr.trim() || error?.message.trim() || fallback).slice(-300)
-  return reply?.ok === false ? new OrcaRefusal(text) : new Error(text, { cause: error })
+  return reply?.ok === false ? new OrcaRefusal(text, reply.error?.code) : new Error(text, { cause: error })
 }
 
 /** Says how a command run with this time limit ended where Node's own text is only `Command failed: …`. */
@@ -58,9 +66,8 @@ export function endedError(error: Error, timeoutMs: number): Error {
   return error
 }
 
-/** Runs `orca <args>` and answers its output; rejects with Orca's message, or `fallback` when there is none. */
-export function runOrca(args: string[], fallback: string, timeoutMs = TIMEOUT_MS): Promise<string> {
-  const cli = findOrca()
+/** Runs `orca <args>` and answers its output; rejects with Orca's message, or `fallback` when there is none. Tests pass their own `cli`. */
+export function runOrca(args: string[], fallback: string, timeoutMs = TIMEOUT_MS, cli = findOrca()): Promise<string> {
   if (!cli) return Promise.reject(new Error('the orca command was not found'))
   return new Promise((resolve, reject) => {
     execFile(cli, args, { timeout: timeoutMs, maxBuffer: MAX_BUFFER, env: childEnv() }, (error, stdout, stderr) => {

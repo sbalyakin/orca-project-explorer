@@ -44,7 +44,7 @@ function refuse(): string {
 }
 
 test('loads projects and workspaces as one tree', async () => {
-  const worker = await mountWorker(main, { host: host() })
+  const { worker } = await mountLinked(() => '')
   const tree = await worker.request('tree.load')
   assert.equal(tree.nodes.length, 1)
   assert.deepEqual(worker.refusals, [])
@@ -148,7 +148,7 @@ function ended(stdout: string, stderr = '', error: Error | null = null): () => s
   }
 }
 
-const cannotList = JSON.stringify({ ok: false, error: { message: 'Agent copilot does not support --model at launch.' } })
+const cannotList = JSON.stringify({ ok: false, error: { code: 'capability_unsupported', message: 'Agent copilot does not support --model at launch.' } })
 
 test('models of an agent that cannot list them come back empty and unsupported', async () => {
   const { worker, calls } = await mountLinked(ended(cannotList))
@@ -159,7 +159,7 @@ test('models of an agent that cannot list them come back empty and unsupported',
   await worker.deactivate()
 })
 
-test('ok: false from a command that exits with an error code is still an agent that cannot list models', async () => {
+test('capability_unsupported from a command that exits with an error code is still an agent that cannot list models', async () => {
   const { catalog, stored } = await refreshModels(ended(cannotList, 'exit 1', new Error('Command failed')))
   assert.deepEqual(catalog, { agent: 'claude', models: [], fetchedAt: 0, supported: false })
   assert.equal(stored, undefined)
@@ -177,6 +177,25 @@ async function refreshModels(answer: () => string, earlier = false) {
   await worker.deactivate()
   return { catalog, stored: h.data().storage['models-v3:claude'], list }
 }
+
+const listingTimedOut = 'claude: Timed out waiting for the provider to finish listing models. Try again.'
+
+test('any other ok: false, whatever the exit code, is a failed listing with the message of Orca', async () => {
+  for (const code of ['model_catalog_timeout', 'model_catalog_unavailable', 'runtime_unavailable', undefined]) {
+    for (const exit of [null, new Error('Command failed')]) {
+      const { catalog, stored } = await refreshModels(ended(JSON.stringify({ ok: false, error: { code, message: listingTimedOut } }), '', exit))
+      assert.deepEqual(catalog, { agent: 'claude', models: [], fetchedAt: 0, supported: true, error: listingTimedOut }, code)
+      assert.equal(stored, undefined)
+    }
+  }
+})
+
+test('model_catalog_timeout after a good list answers the earlier models with the message of Orca', async () => {
+  const answer = JSON.stringify({ ok: false, error: { code: 'model_catalog_timeout', message: listingTimedOut } })
+  const { catalog, stored, list } = await refreshModels(ended(answer, '', new Error('Command failed')), true)
+  assert.deepEqual(catalog, { ...list, error: listingTimedOut })
+  assert.deepEqual(stored, list)
+})
 
 function missingCommand(): string {
   throw new Error('the orca command was not found')

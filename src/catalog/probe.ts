@@ -11,7 +11,7 @@ export async function probeModels(link: OrcaLink, agent: string): Promise<AgentM
   try {
     return parseOrcaModels(await link.cli(['agent', 'models', '--agent', agent, '--json'], 'Could not list the models', PROBE_TIMEOUT_MS))
   } catch (error: unknown) {
-    if (error instanceof OrcaRefusal) return []
+    if (error instanceof OrcaRefusal && error.code === 'capability_unsupported') return []
     throw endedError(error as Error, PROBE_TIMEOUT_MS)
   }
 }

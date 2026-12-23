@@ -22,9 +22,11 @@
 
 - Model lists come from `orca agent models --agent <id> --json` (new in Orca 1.4.300; `src/catalog/probe.ts`, parser in `src/catalog/parse.ts`): `result.models[]` with `id`, `label`, `isDefault`, `efforts[{value,label}]`, and `defaultEffort`.
 - Checked 2026-12-09: Claude, Codex, Pi (`provider/id`), Cursor and Antigravity answer from Orca's cache in about 1 s; `opencode2` and `gemini` answer `does not support --model at launch`, so `orca agent launch --model` is probably refused for them too (not tried).
-- By decision, any `ok: false`, whatever the exit code, is shown as an agent that cannot list models, with no error text; after an earlier good list, that list stays. `runOrca` rejects with `OrcaRefusal` for it.
-  - Known limit: Orca answers `ok: false` for real failures too, so their reason is not shown. Only `error.code` tells them apart: `capability_unsupported` is an agent without a listing (or a call from inside WSL), while for example `model_catalog_timeout` (`Timed out waiting for the provider to finish listing models`), `model_catalog_unavailable` (CLI missing, signed out) and `runtime_unavailable` are failures (`out/cli/agents/agent-models.js`, read in Orca 1.4.321 on 2026-12-23).
-- A timeout, a crash or a missing command of `orca` itself, or unreadable output, is a failed listing (2026-12-23): the flyout shows `Could not list models: <reason>`, keeps the models of the last good list, and the cache is not overwritten.
+- An `ok: false` answer is judged by its `error.code`, whatever the exit code (user decision, 2026-12-23). `runOrca` rejects with `OrcaRefusal`, which carries the code.
+  - `capability_unsupported` is an agent that cannot list models (Orca also gives it for a call from inside WSL): shown so, with no error text; after an earlier good list, that list stays.
+  - Dropped: treating every `ok: false` as an agent that cannot list models, because it hid real failures and their reasons.
+  - Any other code, or none, is a failed listing with Orca's own message: for example `model_catalog_timeout` (`Timed out waiting for the provider to finish listing models`), `model_catalog_unavailable` (CLI missing, signed out) and `runtime_unavailable` (`out/cli/agents/agent-models.js`, read in Orca 1.4.321 on 2026-12-23).
+- A timeout, a crash or a missing command of `orca` itself, or unreadable output, is a failed listing too. After any failed listing the flyout shows `Could not list models: <reason>`, keeps the models of the last good list, and the cache is not overwritten.
   - Node's `execFile` error reads only `Command failed: <command>` for both a timeout and a crash, so `endedError` (`src/catalog/run.ts`) takes the reason from its `killed`, `signal` and `code`.
 - The flyout accepts a typed model id in both cases.
 
