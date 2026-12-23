@@ -169,10 +169,18 @@ export function excludeFavorites(
   favorites: ReadonlySet<string>,
   userGroups: readonly UserGroup[] = []
 ): TreeNode[] {
-  if (favorites.size === 0) return [...nodes]
-  const excluded = new Set(favorites)
+  return excludeKeys(nodes, favorites, userGroups, true)
+}
+
+/**
+ * Removes the rows with these keys, and the projects of the user groups among them, from the tree. A folder that becomes
+ * empty goes too, and one left with a single folder is joined with it. `worktrees`: also look inside projects.
+ */
+export function excludeKeys(nodes: readonly TreeNode[], keys: ReadonlySet<string>, userGroups: readonly UserGroup[], worktrees: boolean): TreeNode[] {
+  if (keys.size === 0) return [...nodes]
+  const excluded = new Set(keys)
   for (const group of userGroups) {
-    if (favorites.has(groupKey(group.id))) {
+    if (keys.has(groupKey(group.id))) {
       for (const projectKey of group.projects) excluded.add(projectKey)
     }
   }
@@ -181,7 +189,7 @@ export function excludeFavorites(
     for (const node of list) {
       if (node.kind === 'workspace') {
         if (excluded.has(node.key)) continue
-        if (node.children.length > 0) {
+        if (worktrees && node.children.length > 0) {
           const children = walk(node.children)
           kept.push({ ...node, children })
         } else {

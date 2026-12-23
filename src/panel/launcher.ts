@@ -1,5 +1,6 @@
 // The setup flyout for one agent, laid out as in Orca: a model search over a list, the reasoning
 // levels, an optional prompt, and Launch terminal / Launch chat. Models come from the agent itself.
+import { el } from './dom'
 import { icon } from './icons'
 import { setTip } from './tooltip'
 import type { AgentModel, LaunchSurface, ModelCatalog } from '../types'
@@ -29,13 +30,6 @@ export function effortLabel(effort: string): string {
 export function startEffort(model: AgentModel): string | undefined {
   if (model.efforts.length === 0) return undefined
   return model.defaultEffort ?? (model.efforts.includes('medium') ? 'medium' : model.efforts[0])
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag)
-  node.className = className
-  if (text !== undefined) node.textContent = text
-  return node
 }
 
 const IS_MAC = navigator.platform.toLowerCase().includes('mac')

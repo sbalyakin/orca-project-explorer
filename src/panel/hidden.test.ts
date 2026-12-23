@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { GroupNode, WorkspaceNode } from '../types'
 import { groupTree } from './grouping'
+import { unhideWithGroups } from './groups'
 import {
   HIDDEN_SECTION_KEY,
   addHidden,
@@ -12,7 +13,6 @@ import {
   isHiddenCopy,
   parseCollapsed,
   parseHidden,
-  removeHidden,
   resolveReveal,
   splitSections
 } from './hidden'
@@ -32,12 +32,12 @@ test('parseHidden validates stored keys as unique non-empty canonical strings', 
   assert.deepEqual(parseHidden(['p1', '', 42, 'hidden:p1', 'fav:p2', 'p2', 'hidden:']), ['p1', 'p2'])
 })
 
-test('addHidden and removeHidden are idempotent and strip prefixes', () => {
+test('addHidden and unhideWithGroups are idempotent and strip prefixes', () => {
   assert.deepEqual(addHidden(['p1'], 'p2'), ['p1', 'p2'])
   assert.deepEqual(addHidden(['p1'], 'hidden:p1'), ['p1'])
   assert.deepEqual(addHidden(['p1'], 'fav:p2'), ['p1', 'p2'])
-  assert.deepEqual(removeHidden(['p1', 'p2'], 'hidden:p1'), ['p2'])
-  assert.deepEqual(removeHidden(['p1'], 'p3'), ['p1'])
+  assert.deepEqual(unhideWithGroups(['p1', 'p2'], [], 'hidden:p1').hidden, ['p2'])
+  assert.deepEqual(unhideWithGroups(['p1'], [], 'p3').hidden, ['p1'])
   assert.equal(isHiddenCopy('hidden:p1'), true)
   assert.equal(isHiddenCopy('p1'), false)
   assert.equal(canonicalHiddenKey('hidden:p1'), 'p1')

@@ -53,11 +53,6 @@ export type TimeMode = (typeof TIME_MODES)[number]
 
 export const DEFAULT_TIME: TimeMode = 'show'
 
-export const TIME_LABELS: Record<TimeMode, { short: string; full: string }> = {
-  show: { short: 'Show', full: 'Show time since last activity' },
-  hide: { short: 'Hide', full: 'Hide time since last activity' }
-}
-
 export const TABS_MODES = ['hide', 'show'] as const
 export type TabsMode = (typeof TABS_MODES)[number]
 

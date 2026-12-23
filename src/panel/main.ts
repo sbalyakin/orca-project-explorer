@@ -48,7 +48,7 @@ import { closeQuestion, hiddenTabKinds, NO_TABS, tabReader, terminalCloseNote, t
 import { shrinkImages } from './thumbs'
 import { installTooltips, setTip } from './tooltip'
 import { signatureOf, treeReader } from './tree-reader'
-import { createStatusMark, refreshAges, refreshRowMarks, renderMessage, renderRows } from './view'
+import { createStatusMark, refreshAges, refreshRowMarks, renderMessage, renderRows, type ViewState } from './view'
 
 /** Bump the version when `ProjectTree` changes shape, so an old cache is not drawn. */
 const TREE_KEY = 'tree:v2' // v1 had no primary child under a project with worktrees
@@ -244,47 +244,38 @@ for (const [name, label, popup, open] of [
 }
 header.append(headerTitle, foldButton, headerActions)
 
-const favSectionEl = document.createElement('div')
-favSectionEl.className = 'fav-section'
-favSectionEl.hidden = true
-const favHeader = document.createElement('div')
-favHeader.className = 'header fav-header'
-const favTitle = document.createElement('span')
-favTitle.className = 'header-title'
-favTitle.textContent = 'Favorites'
-const favCount = document.createElement('span')
-favCount.className = 'section-count'
-const favChevron = document.createElement('span')
-favChevron.className = 'worktrees-mark'
-favHeader.append(favTitle, favCount, favChevron)
-favHeader.addEventListener('click', () => toggle(FAVORITES_SECTION_KEY, state.collapsed.has(FAVORITES_SECTION_KEY)))
-const favListEl = document.createElement('div')
-favListEl.className = 'tree fav-tree'
-favListEl.setAttribute('role', 'tree')
-favListEl.setAttribute('aria-label', 'Favorites')
-favSectionEl.append(favHeader, favListEl)
+/** The frame of `Favorites` or `Hidden`; `status`, if any, shows the strongest mark inside while the section is folded. */
+type SectionView = { key: string; prefix: 'fav' | 'hidden'; element: HTMLElement; count: HTMLElement; chevron: HTMLElement; status?: HTMLElement; list: HTMLElement }
 
-const hiddenSectionEl = document.createElement('div')
-hiddenSectionEl.className = 'hidden-section'
-hiddenSectionEl.hidden = true
-const hiddenHeader = document.createElement('div')
-hiddenHeader.className = 'header hidden-header'
-const hiddenTitle = document.createElement('span')
-hiddenTitle.className = 'header-title'
-hiddenTitle.textContent = 'Hidden'
-const hiddenCount = document.createElement('span')
-hiddenCount.className = 'section-count'
-const hiddenChevron = document.createElement('span')
-hiddenChevron.className = 'worktrees-mark'
+function createSection(key: string, prefix: SectionView['prefix'], label: string, status?: HTMLElement): SectionView {
+  const element = document.createElement('div')
+  element.className = `${prefix}-section`
+  element.hidden = true
+  const sectionHeader = document.createElement('div')
+  sectionHeader.className = `header ${prefix}-header`
+  const title = document.createElement('span')
+  title.className = 'header-title'
+  title.textContent = label
+  const count = document.createElement('span')
+  count.className = 'section-count'
+  const chevron = document.createElement('span')
+  chevron.className = 'worktrees-mark'
+  sectionHeader.append(title, count, chevron, ...(status ? [status] : []))
+  sectionHeader.addEventListener('click', () => toggle(key, state.collapsed.has(key)))
+  const list = document.createElement('div')
+  list.className = `tree ${prefix}-tree`
+  list.setAttribute('role', 'tree')
+  list.setAttribute('aria-label', label)
+  element.append(sectionHeader, list)
+  return { key, prefix, element, count, chevron, status, list }
+}
+
+const favView = createSection(FAVORITES_SECTION_KEY, 'fav', 'Favorites')
+const { element: favSectionEl, count: favCount, chevron: favChevron, list: favListEl } = favView
 const hiddenStatusEl = document.createElement('span')
 hiddenStatusEl.className = 'hidden-status'
-hiddenHeader.append(hiddenTitle, hiddenCount, hiddenChevron, hiddenStatusEl)
-hiddenHeader.addEventListener('click', () => toggle(HIDDEN_SECTION_KEY, state.collapsed.has(HIDDEN_SECTION_KEY)))
-const hiddenListEl = document.createElement('div')
-hiddenListEl.className = 'tree hidden-tree'
-hiddenListEl.setAttribute('role', 'tree')
-hiddenListEl.setAttribute('aria-label', 'Hidden')
-hiddenSectionEl.append(hiddenHeader, hiddenListEl)
+const hiddenView = createSection(HIDDEN_SECTION_KEY, 'hidden', 'Hidden', hiddenStatusEl)
+const { element: hiddenSectionEl, count: hiddenCount, chevron: hiddenChevron, list: hiddenListEl } = hiddenView
 
 const scrollEl = document.createElement('div')
 scrollEl.className = 'scroll'
@@ -398,81 +389,21 @@ function render(scrollToSelected = false): void {
   const hiddenDraggable = !filtering
   const { favSection, mainNodes, hiddenSection } = splitSections(state.tree.nodes, grouped, activeFavorites, state.hidden, state.groups)
   const tabs = tabsView()
-  const favNodes = favSection ?(filtering ? filterNodes(favSection.children, needle) : favSection.children) : []
-  let favRows: Row[] = []
-  if (favNodes.length > 0) {
-    favSectionEl.hidden = false
-    const favExpanded = filtering || !state.collapsed.has(FAVORITES_SECTION_KEY)
-    favCount.textContent = String(favNodes.length)
-    favChevron.replaceChildren(icon(favExpanded ? 'chevronDown' : 'chevron'))
-    favListEl.hidden = !favExpanded
-    if (favExpanded) {
-      favRows = visibleRows(favNodes, state.collapsed, needle, tabs)
-      renderRows(
-        favListEl,
-        favRows,
-        {
-          ...state,
-          detailMode: display.detail,
-          folderMark: display.folders,
-          guides: 'none',
-          showTime: display.time === 'show',
-          showTabIcons: display.tabIcons === 'show',
-          draggable: false,
-          favorites: favoritesSet,
-          favoritesDraggable,
-          hiddenDraggable,
-          titles
-        },
-        'fav-row'
-      )
-    } else {
-      favListEl.replaceChildren()
-    }
-  } else {
-    favSectionEl.hidden = true
-    favListEl.replaceChildren()
+  const sectionState: ViewState = {
+    ...state,
+    detailMode: display.detail,
+    folderMark: display.folders,
+    guides: 'none',
+    showTime: display.time === 'show',
+    showTabIcons: display.tabIcons === 'show',
+    draggable: false,
+    favorites: favoritesSet,
+    favoritesDraggable,
+    hiddenDraggable,
+    titles
   }
-
-  const hiddenNodes = hiddenSection ? (filtering ? filterNodes(hiddenSection.children, needle) : hiddenSection.children) : []
-  let hiddenRows: Row[] = []
-  if (hiddenNodes.length > 0) {
-    hiddenSectionEl.hidden = false
-    const hiddenExpanded = filtering || !state.collapsed.has(HIDDEN_SECTION_KEY)
-    hiddenCount.textContent = String(hiddenNodes.length)
-    hiddenChevron.replaceChildren(icon(hiddenExpanded ? 'chevronDown' : 'chevron'))
-    const headerAttention = hiddenHeaderAttention(hiddenSection, !hiddenExpanded)
-    if (headerAttention !== 'none') hiddenStatusEl.replaceChildren(createStatusMark(headerAttention))
-    else hiddenStatusEl.replaceChildren()
-    hiddenListEl.hidden = !hiddenExpanded
-    if (hiddenExpanded) {
-      hiddenRows = visibleRows(hiddenNodes, state.collapsed, needle, tabs)
-      renderRows(
-        hiddenListEl,
-        hiddenRows,
-        {
-          ...state,
-          detailMode: display.detail,
-          folderMark: display.folders,
-          guides: 'none',
-          showTime: display.time === 'show',
-          showTabIcons: display.tabIcons === 'show',
-          draggable: false,
-          favorites: favoritesSet,
-          favoritesDraggable,
-          hiddenDraggable,
-          titles
-        },
-        'hidden-row'
-      )
-    } else {
-      hiddenListEl.replaceChildren()
-    }
-  } else {
-    hiddenSectionEl.hidden = true
-    hiddenStatusEl.replaceChildren()
-    hiddenListEl.replaceChildren()
-  }
+  const favRows = drawSection(favView, favSection, needle, tabs, sectionState)
+  const hiddenRows = drawSection(hiddenView, hiddenSection, needle, tabs, sectionState)
 
   syncFoldButton(mainNodes)
   const treeRows = visibleRows(mainNodes, state.collapsed, state.filter, tabs)
@@ -508,6 +439,32 @@ function render(scrollToSelected = false): void {
     })
   }
   syncSelection(scrollToSelected)
+}
+
+/** Draws `Favorites` or `Hidden` and returns its visible rows; a section without rows is not shown. */
+function drawSection(view: SectionView, section: GroupNode | null, needle: string, tabs: TabsView, viewState: ViewState): Row[] {
+  const { element, count, chevron, status, list } = view
+  const filtering = needle !== ''
+  const nodes = section ? (filtering ? filterNodes(section.children, needle) : section.children) : []
+  element.hidden = nodes.length === 0
+  if (nodes.length === 0) {
+    status?.replaceChildren()
+    list.replaceChildren()
+    return []
+  }
+  const expanded = filtering || !state.collapsed.has(view.key)
+  count.textContent = String(nodes.length)
+  chevron.replaceChildren(icon(expanded ? 'chevronDown' : 'chevron'))
+  const attention = hiddenHeaderAttention(section, !expanded)
+  status?.replaceChildren(...(attention !== 'none' ? [createStatusMark(attention)] : []))
+  list.hidden = !expanded
+  if (!expanded) {
+    list.replaceChildren()
+    return []
+  }
+  const shown = visibleRows(nodes, state.collapsed, needle, tabs)
+  renderRows(list, shown, viewState, `${view.prefix}-row`)
+  return shown
 }
 
 function syncSelection(scrollToSelected: boolean): void {

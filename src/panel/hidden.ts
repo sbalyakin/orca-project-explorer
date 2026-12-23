@@ -1,6 +1,6 @@
 // Hidden projects section: pure state helpers, splitting, header attention and reveal. No DOM.
 import { isOpenable, type Attention, type GroupNode, type TreeNode, type WorkspaceNode } from '../types'
-import { buildFavoritesSection, canonicalKey, excludeFavorites } from './favorites'
+import { buildFavoritesSection, canonicalKey, excludeFavorites, excludeKeys } from './favorites'
 import { groupKey, type UserGroup } from './groups'
 import { pathTo, projectsOf, strongestBelow } from './rows'
 import type { RowNode } from './tab-rows'
@@ -52,13 +52,6 @@ export function addHidden(hidden: readonly string[], key: string): string[] {
   const canonical = canonicalHiddenKey(key)
   if (canonical.length === 0 || hidden.includes(canonical)) return [...hidden]
   return [...hidden, canonical]
-}
-
-/** Removes a project key from hidden if present. */
-export function removeHidden(hidden: readonly string[], key: string): string[] {
-  const canonical = canonicalHiddenKey(key)
-  if (!hidden.includes(canonical)) return [...hidden]
-  return hidden.filter((item) => item !== canonical)
 }
 
 function collectNodeKeys(node: TreeNode, out: Set<string>): void {
@@ -153,42 +146,7 @@ export function excludeHidden(
   hidden: ReadonlySet<string>,
   userGroups: readonly UserGroup[] = []
 ): TreeNode[] {
-  if (hidden.size === 0) return [...nodes]
-  const excluded = new Set(hidden)
-  for (const group of userGroups) {
-    if (hidden.has(groupKey(group.id))) {
-      for (const projectKey of group.projects) excluded.add(projectKey)
-    }
-  }
-  const walk = (list: readonly TreeNode[]): TreeNode[] => {
-    const kept: TreeNode[] = []
-    for (const node of list) {
-      if (node.kind === 'workspace') {
-        if (excluded.has(node.key)) continue
-        kept.push(node)
-      } else {
-        if (excluded.has(node.key)) continue
-        const children = walk(node.children)
-        if (children.length === 0) continue
-        if (
-          !node.section &&
-          !node.userGroup &&
-          children.length === 1 &&
-          children[0].kind === 'group' &&
-          !children[0].section &&
-          !children[0].userGroup
-        ) {
-          const only = children[0]
-          const label = node.label === '/' ? `/${only.label}` : `${node.label}/${only.label}`
-          kept.push({ ...only, label })
-        } else {
-          kept.push({ ...node, children })
-        }
-      }
-    }
-    return kept
-  }
-  return walk(nodes)
+  return excludeKeys(nodes, hidden, userGroups, false)
 }
 
 /** Splits the grouped tree into Favorites, main Projects, and Hidden sections; hidden projects/groups appear only in Hidden. */

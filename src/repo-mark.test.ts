@@ -1,32 +1,37 @@
 import { assert, test } from 'orca/testing'
-import { assignMarks, generateLetters, type MarkRow } from './repo-mark'
+import { assignMarks, type MarkRow } from './repo-mark'
+
+const row = (id: string, createdAt: number, extra: Partial<MarkRow> = {}): MarkRow => ({ id, displayName: id, createdAt, ...extra })
+const marksOf = (rows: MarkRow[]) => Object.fromEntries([...assignMarks(rows)].map(([id, mark]) => [id, mark]))
+/** The letters an icon-less project `name` gets beside projects whose user letters are `taken`. */
+const lettersOf = (name: string, taken: string[] = []): string | null => {
+  const { icon } = marksOf([row(name, 0), ...taken.map((text, i) => row(`taken-${i}`, 1, { icon: { type: 'letters', text } }))])[name]
+  return icon.type === 'letters' ? icon.text : null
+}
 
 // Expected letters were obtained by running Orca 1.4.304's own `F` from `repo-icon-Drchgzmi.js` in node.
 
 test('generated letters: the first letters of the name, of camelCase words, and `?` without letters or digits', () => {
-  assert.equal(generateLetters('hacks'), 'HA')
-  assert.equal(generateLetters('projectExplorer'), 'PE')
-  assert.equal(generateLetters('my2app'), 'M2')
-  assert.equal(generateLetters('--'), '?')
+  assert.equal(lettersOf('hacks'), 'HA')
+  assert.equal(lettersOf('projectExplorer'), 'PE')
+  assert.equal(lettersOf('my2app'), 'M2')
+  assert.equal(lettersOf('--'), '?')
 })
 
 test('generated letters: a taken candidate (any case) gives the next one in Orca order, consonants first', () => {
-  assert.equal(generateLetters('hacks', ['HA']), 'HC')
-  assert.equal(generateLetters('hacks', ['ha', 'HC']), 'HK')
-  assert.equal(generateLetters('notes', ['NO', 'NT']), 'NS')
+  assert.equal(lettersOf('hacks', ['HA']), 'HC')
+  assert.equal(lettersOf('hacks', ['ha', 'HC']), 'HK')
+  assert.equal(lettersOf('notes', ['NO', 'NT']), 'NS')
 })
 
 test('generated letters fall back to the first candidate when all are taken', () => {
-  assert.equal(generateLetters('hacks', ['HA', 'HC', 'HK', 'HS', 'H']), 'HA')
+  assert.equal(lettersOf('hacks', ['HA', 'HC', 'HK', 'HS', 'H']), 'HA')
 })
 
 test('generated letters: stop words are skipped unless the name has nothing else', () => {
-  assert.equal(generateLetters('the-orca-js'), 'OR')
-  assert.equal(generateLetters('the'), 'TH')
+  assert.equal(lettersOf('the-orca-js'), 'OR')
+  assert.equal(lettersOf('the'), 'TH')
 })
-
-const row = (id: string, createdAt: number, extra: Partial<MarkRow> = {}): MarkRow => ({ id, displayName: id, createdAt, ...extra })
-const marksOf = (rows: MarkRow[]) => Object.fromEntries([...assignMarks(rows)].map(([id, mark]) => [id, mark]))
 
 test('two icon-less projects whose first candidate collides: the older one keeps it', () => {
   const marks = marksOf([row('hackathon', 2), row('hacks', 1)])
