@@ -99,14 +99,23 @@ html.dark .row { --hover-tint: color-mix(in srgb, var(--orca-foreground) 3.5%, t
   pointer-events: none; transform: translateZ(0);
 }
 body.row-dragging, body.row-dragging * { cursor: grabbing !important; }
-.row.drop-before::before, .row.drop-after::after {
+.row.drop-before::before, .row:not(.tab).drop-after::after, .row.tab.drop-after .tab-panel::after {
   content: ''; position: absolute; left: var(--drop-line-left, var(--row-pad, 8px)); right: 8px; height: 2px; border-radius: 1px;
   background: var(--orca-ring); pointer-events: none; z-index: 2;
 }
 .row.drop-before::before { top: -1px; }
-.row.drop-after::after { bottom: -1px; }
+.row:not(.tab).drop-after::after { bottom: -1px; }
+/* Clear of the open workspace's border, above or below the line, and in the middle of the gap under tabs. */
+.row.current.drop-before::before, .row.tab + .row.drop-before::before { top: -3px; }
+.row.current:not(.tab) + .row.drop-before::before { top: 1px; }
+.row.current.drop-after::after { bottom: -3px; }
+.row:not(.tab).drop-after:has(+ .row.current)::after { bottom: 1px; }
+/* Under the last tab the line lies in the gap below the block, clear of the open workspace's card. A tab's own ::after is the line along the tabs. */
+.row.tab.drop-after .tab-panel::after { bottom: -4px; }
+/* While dragging, that gap still counts as the last tab, or the line would go out under the pointer. */
+body.row-dragging .row.tab:not(:has(+ .row.tab)) .tab-panel::before { content: ''; position: absolute; inset: 0 0 -5px; }
 .row.drop-into { outline: 1.5px solid var(--orca-ring); background: color-mix(in srgb, var(--orca-ring) 10%, transparent); }
-.row.drop-create-group :is(.age, .status, .slot), .row:has(.age, .status).drop-create-group:is(:hover, .menu-target) .slot { display: none; }
+.row.drop-hinted :is(.age, .status, .slot), .row:has(.age, .status).drop-hinted:is(:hover, .menu-target) .slot { display: none; }
 .drop-hint {
   display: inline-flex; align-items: center; gap: 3px; flex: none; margin: 0 8px 0 4px; padding: 2px 6px;
   border-radius: var(--orca-radius); background: var(--orca-ring);
@@ -128,7 +137,7 @@ html.dark .row.current, html.dark .row.tab.in-current {
 .row.current { background: var(--card-wash); box-shadow: inset 0 0 0 1px var(--card-border), var(--card-shadow); }
 /* With its tabs open the card takes them in: the row draws the top, each tab row (.tab-panel) its slice, the last one the bottom. */
 .row.current:has(+ .row.tab), html.dark .row.current:has(+ .row.tab) { border-radius: 8px 8px 0 0; box-shadow: none; }
-.row.current:has(+ .row.tab):not(.drop-after)::after {
+.row.current:has(+ .row.tab)::after {
   content: ''; position: absolute; inset: 0; border: 1px solid var(--card-border); border-bottom: 0;
   border-radius: inherit; pointer-events: none;
 }
@@ -181,23 +190,23 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
 .row.tab.in-current:not(:has(+ .row.tab)) .tab-panel { border-bottom-width: 1px; }
 /* A line from under the workspace's icon along its tabs, to show whose they are. On the row, not in .tab-panel: the card's border
    there shifts the line by a part of a pixel when Orca is zoomed, and it comes out in another thickness. */
-.row.tab:not(.drop-after)::after {
+.row.tab::after {
   content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(var(--row-pad) + 8px); width: 0;
   border-left: 1px solid color-mix(in srgb, var(--orca-foreground) 10%, transparent); pointer-events: none;
 }
 /* Its ends reach a little past the first and the last tab. */
-.row:not(.tab) + .row.tab:not(.drop-after)::after { top: -2px; }
-.row.tab:not(.drop-after, :has(+ .row.tab))::after { bottom: -2px; }
+.row:not(.tab) + .row.tab::after { top: -2px; }
+.row.tab:not(:has(+ .row.tab))::after { bottom: -2px; }
 /* The open workspace's active tab is filled from that line to the card's border, in the theme's active colour: where you are.
    A tab under the pointer has the same fill in the theme's hover colour, a step
    stronger: the plain colour is lost on the group's light and on the card. A thick stretch of the line read as a scrollbar's thumb on its track. */
-.row.tab:is(.current-tab, :hover, .menu-target):not(.drop-before)::before {
+.row.tab:is(.current-tab, :hover, .menu-target)::before {
   content: ''; position: absolute; z-index: -1; inset: 0 0 0 calc(var(--row-pad) + 8px);
   background: color-mix(in srgb, var(--orca-foreground) 6%, var(--panel-accent)); pointer-events: none;
 }
-.row.tab.in-current:not(.drop-before)::before { right: 1px; }
-.row.tab.current-tab:not(.drop-before)::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 10%, transparent); }
-.row.tab.current-tab:is(:hover, .menu-target):not(.drop-before)::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 15%, transparent); }
+.row.tab.in-current::before { right: 1px; }
+.row.tab.current-tab::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 10%, transparent); }
+.row.tab.current-tab:is(:hover, .menu-target)::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 15%, transparent); }
 /* Another workspace's row or tab under the pointer lights the whole group, in the shape of the open workspace's card. */
 .row:not(.tab):has(+ .row.tab) { border-radius: 8px 8px 0 0; }
 ${LIT_WORKSPACE} { background: var(--hover-tint); }

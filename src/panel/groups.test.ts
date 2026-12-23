@@ -7,6 +7,7 @@ import { NEUTRAL_GROUP_COLOR, groupPaint } from './group-color'
 import {
   GROUPS_STORAGE_KEY,
   createGroup,
+  favoritesWithNewGroup,
   editGroup,
   groupKey,
   hideWithGroups,
@@ -575,4 +576,13 @@ test('createGroup with two projects puts target first, removes dragged from its 
   // Manual order replaces target's slot with the new group key.
   const nextFlat = replaceInManualOrder(['p0', 'p1', 'p5'], ['p0', 'p1', 'p5'], 'p1', 'group:g3')
   assert.deepEqual(nextFlat, ['p0', 'group:g3', 'p5'])
+})
+
+test('a group made in Favorites takes the target slot there; one made in Projects takes its projects out of Favorites', () => {
+  const created = createGroup([{ id: 'g1', name: 'Old', projects: ['p2'] }], 'Pair', ['fav:p1', 'fav:p2'], 'g3')!
+  const favorites = ['p0', 'p1', 'group:g1', 'p5']
+  // g1 lost its only project, so its key goes too.
+  assert.deepEqual(favoritesWithNewGroup(favorites, created.groups, 'g3', ['fav:p1', 'fav:p2'], true), ['p0', 'group:g3', 'p5'])
+  assert.deepEqual(favoritesWithNewGroup(['p2', 'p1'], created.groups, 'g3', ['fav:p1', 'fav:p2'], true), ['group:g3'])
+  assert.deepEqual(favoritesWithNewGroup(favorites, created.groups, 'g3', ['fav:p1'], false), ['p0', 'p5'])
 })

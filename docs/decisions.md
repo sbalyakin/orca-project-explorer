@@ -24,7 +24,7 @@
   - Accepted: keys of projects deleted for good stay in storage (under about 100 bytes each; a value may take 256 KiB). No removal by hand or by age.
 - User-made project groups (2026-12-09):
   - Folder icon for groups: initially rejected in favour of Lucide `LayoutGrid`, reversed at the user's request on 2026-12-10 (groups use Lucide `Folder`).
-  - Creating a group by dropping a project onto another project: initially rejected, reversed at the user's request on 2026-12-10 (middle band of an ungrouped project row in `Projects`, `Group by: None`, opens the `New group` name field).
+  - Creating a group by dropping a project onto another project: initially rejected, reversed at the user's request on 2026-12-10 (middle band of an ungrouped project row in `Projects`, `Group by: None`, opens the `New group` name field); in `Favorites` too since 2026-12-24 (user request).
   - Showing groups in `Folder` and `Status` modes: rejected; in `Projects`, groups appear only in `Group by: None` so they do not conflict with folder hierarchy or status sections (favorited and hidden groups still apply in every mode).
 
 ## Not verified

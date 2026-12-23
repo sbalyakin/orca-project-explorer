@@ -15,7 +15,7 @@ How the tabs under a workspace look and what they offer. Moved out of `tree.md` 
   - A click on it rebuilds the row under the pointer, so without the `rebuilt` class (`renderRows`) the chevron would blink.
   - Checked 2026-12-23 in headless Chromium on a stand-in page: short, long and no text after the name, a name that fills the row. Not checked on the live panel.
 - Tabs start folded (user request 2026-12-22), so `collapsed` lists the workspaces whose tabs are open, as `tabs-open:<row key>` (`foldKey`); each section's copy folds by itself. A bare workspace key there is left from when tabs started open, and is ignored.
-- A tab row has no favourite button and no drag. A drop on it does what a drop on a worktree row does.
+- A tab row has no favourite button and no drag. A drop on it, as on a worktree row, goes after its project (`dropOwnerIndex`), and the insertion line is under the last open row of that project (`dropLine`): right under the project's name it read as a drop inside (user report 2026-12-23, checked live by the user 2026-12-24). A gap has one line, drawn above the row below it: a line per side stood a few pixels apart in the air under the tabs (user report 2026-12-24).
 
 ## Look and marks
 

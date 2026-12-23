@@ -14,13 +14,14 @@ import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { groupTree } from './grouping'
 import { NEUTRAL_GROUP_COLOR } from './group-color'
-import { dropBand, dropLineDepth, isProjectRow, projectsDragOptions, resolveDropAction, showsCreateGroupHint, type DragSection, type DragSource, type DropAction, type DropTargetInfo } from './drag-drop'
+import { dropBand, dropHint, dropLineDepth, dropLine, dropMovesNothing, dropOwnerIndex, isProjectRow, lastRowUnder, projectsDragOptions, resolveDropAction, sameDrop, type DragSection, type DragSource, type DrawnDrop, type DropAction, type DropTargetInfo } from './drag-drop'
 import { rowLayout } from './layout'
 import { dropSettings } from './drop-settings'
-import { FAVORITES_SECTION_KEY, canonicalKey, isInFavoriteGroup, parseFavorites, toggleFavorite } from './favorites'
+import { FAVORITES_SECTION_KEY, canonicalKey, isFavoriteCopy, isInFavoriteGroup, parseFavorites, toggleFavorite } from './favorites'
 import {
   GROUPS_STORAGE_KEY,
   createGroup,
+  favoritesWithNewGroup,
   editGroup,
   groupIdFromKey,
   groupKey,
@@ -332,8 +333,8 @@ async function run(action: () => Promise<unknown>, pending = ''): Promise<void> 
   }
 }
 
-type DragState = DragSource & { sourceEl: HTMLElement; revealedFavorites: boolean; revealedHidden: boolean }
-type PendingDrop = { action: DropAction; rowEl: HTMLElement | null }
+type DragState = DragSource & { revealedFavorites: boolean; revealedHidden: boolean }
+type PendingDrop = DrawnDrop & { rowEl: HTMLElement | null }
 let dragState: DragState | null = null
 let pendingDrop: PendingDrop | null = null
 let renderDeferred = false
@@ -1153,15 +1154,17 @@ function setDisplay(patch: Partial<DisplayOptions>): void {
 }
 
 function createGroupForProject(projectKey: string, name: string, color: string, secondProjectKey?: string): void {
-  const keys = secondProjectKey ? [projectKey, secondProjectKey] : projectKey
+  const keys = secondProjectKey ? [projectKey, secondProjectKey] : [projectKey]
+  // Only a drop makes a group inside Favorites; the menu's `New group from project` puts it in Projects.
+  const inFavorites = secondProjectKey !== undefined && isFavoriteCopy(projectKey)
   const created = createGroup(state.groups, name, keys, undefined, color)
   if (!created) return
-  let nextFavorites = syncGroupKeys(state.favorites, created.groups, projectKey)
-  if (secondProjectKey) nextFavorites = syncGroupKeys(nextFavorites, created.groups, secondProjectKey)
+  const nextFavorites = favoritesWithNewGroup(state.favorites, created.groups, created.group.id, keys, inFavorites)
   const patch: Partial<Settings> = { groups: created.groups }
-  if (nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
+  if (inFavorites || nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
   if (state.display.sort === 'manual' && state.display.group === 'none') {
-    const visibleTopKeys = projectsNodes().map((node) => node.key)
+    // A group in Favorites is not drawn in Projects: it only inherits a slot the target already had saved.
+    const visibleTopKeys = inFavorites ? [] : projectsNodes().map((node) => node.key)
     const replaced = replaceInManualOrder(state.manualOrder.flat, visibleTopKeys, canonicalKey(projectKey), groupKey(created.group.id))
     const nextFlat = secondProjectKey ? replaced.filter((key) => key !== canonicalKey(secondProjectKey)) : replaced
     patch.manualOrder = { ...state.manualOrder, flat: nextFlat }
@@ -1450,7 +1453,7 @@ scrollEl.addEventListener('contextmenu', (event) => {
 })
 
 function clearDropIndicator(): void {
-  pendingDrop?.rowEl?.classList.remove('drop-before', 'drop-after', 'drop-into', 'drop-create-group')
+  pendingDrop?.rowEl?.classList.remove('drop-before', 'drop-after', 'drop-into', 'drop-hinted')
   pendingDrop?.rowEl?.querySelector('.drop-hint')?.remove()
   pendingDrop?.rowEl?.style.removeProperty('--drop-line-left')
   favSectionEl.classList.remove('drop-target')
@@ -1461,7 +1464,7 @@ function clearDropIndicator(): void {
 
 function clearDrag(flush = true): void {
   clearDropIndicator()
-  dragState?.sourceEl.classList.remove('dragging')
+  for (const el of scrollEl.querySelectorAll('.row.dragging')) el.classList.remove('dragging')
   dragChip?.remove()
   dragChip = null
   document.body.classList.remove('row-dragging')
@@ -1623,7 +1626,6 @@ function startDrag(rowEl: HTMLElement): boolean {
     isGroup,
     canReorder: rowEl.dataset.canReorder === 'true',
     canFavorite,
-    sourceEl: rowEl,
     revealedFavorites,
     revealedHidden
   }
@@ -1636,7 +1638,10 @@ function startDrag(rowEl: HTMLElement): boolean {
   document.body.appendChild(chip)
   dragChip = chip
   document.body.classList.add('row-dragging')
-  rowEl.classList.add('dragging')
+  // What is open under the row moves with it, so the whole block fades; the row alone would leave its card half faded.
+  const rowEls = scrollEl.getElementsByClassName('row')
+  const from = rows.findIndex(({ node }) => node.key === key)
+  for (let i = from; from !== -1 && i <= lastRowUnder(from, rows); i++) rowEls[i].classList.add('dragging')
   return true
 }
 
@@ -1653,7 +1658,11 @@ function dragOver(clientX: number, clientY: number): void {
       : hiddenSectionEl.contains(target)
         ? 'hidden'
         : 'outside-favorites'
-  const rowEl = target.closest<HTMLElement>('.row')
+  const hoveredEl = target.closest<HTMLElement>('.row')
+  // `rows` and the row elements run in the same order; drawing waits for the end of the drag.
+  const rowEls = scrollEl.getElementsByClassName('row') as HTMLCollectionOf<HTMLElement>
+  const rowIndex = hoveredEl?.dataset.key ? dropOwnerIndex(dragState, hoveredEl.dataset.key, rows) : -1
+  const rowEl = rowIndex === -1 ? null : rowEls[rowIndex]
   const rowKey = rowEl?.dataset.key
   let targetRow: DropTargetInfo['row']
   if (rowEl && rowKey) {
@@ -1661,7 +1670,8 @@ function dragOver(clientX: number, clientY: number): void {
     const isGroup = rowEl.dataset.userGroup === 'true'
     const isProject = rowEl.dataset.dragProject === 'true'
     const expanded = rowEl.getAttribute('aria-expanded') === 'true'
-    const band = dropBand(clientY - rect.top, rect.height)
+    // Inside what is open under the row, the only place left is after it.
+    const band = rowEl === hoveredEl ? dropBand(clientY - rect.top, rect.height) : 'after'
     const inBottomQuarter = band === 'after'
     const inMiddleBand = band === 'middle'
     const intoGroup =
@@ -1685,7 +1695,7 @@ function dragOver(clientX: number, clientY: number): void {
     }
   }
   const action = resolveDropAction(dragState, { zone, row: targetRow })
-  if (action.kind === 'none') {
+  if (action.kind === 'none' || dropMovesNothing(action, dragState.key, rows)) {
     clearDropIndicator()
     return
   }
@@ -1699,11 +1709,12 @@ function dragOver(clientX: number, clientY: number): void {
     }
     clearDropIndicator()
     rowEl?.classList.add('drop-into')
-    if (rowEl && showsCreateGroupHint(action)) {
-      rowEl.classList.add('drop-create-group')
+    const hintText = dropHint(action)
+    if (rowEl && hintText) {
+      rowEl.classList.add('drop-hinted')
       const hint = document.createElement('span')
       hint.className = 'drop-hint'
-      hint.append(icon('add'), 'New group')
+      hint.append(icon('add'), hintText)
       rowEl.appendChild(hint)
     }
     pendingDrop = { action, rowEl }
@@ -1716,21 +1727,17 @@ function dragOver(clientX: number, clientY: number): void {
     (action.kind === 'add-to-group' && action.position) ||
     (action.kind === 'remove-from-group' && action.position)
   ) {
-    if (
-      pendingDrop?.action.kind === action.kind &&
-      pendingDrop.rowEl === rowEl &&
-      'position' in pendingDrop.action &&
-      pendingDrop.action.position === action.position
-    ) {
-      return
-    }
+    const line = rowIndex === -1 ? null : dropLine(action, action.position ?? 'after', rowIndex, dragState.key, rows)
+    const lineEl = line && rowEls[line.index]
+    const drop = { action, side: line?.side, rowEl: lineEl }
+    if (pendingDrop && pendingDrop.rowEl === lineEl && sameDrop(pendingDrop, drop)) return
     const lineDepth = dropLineDepth(action, rows)
     clearDropIndicator()
     if (lineDepth !== null) {
-      rowEl?.style.setProperty('--drop-line-left', `${rowLayout(lineDepth).pad}px`)
+      lineEl?.style.setProperty('--drop-line-left', `${rowLayout(lineDepth).pad}px`)
     }
-    rowEl?.classList.add(action.position === 'before' ? 'drop-before' : 'drop-after')
-    pendingDrop = { action, rowEl }
+    lineEl?.classList.add(`drop-${line?.side}`)
+    pendingDrop = drop
     return
   }
   if (action.kind === 'add-favorite') {

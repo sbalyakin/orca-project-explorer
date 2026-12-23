@@ -136,6 +136,11 @@ export function dragContainer(meta: DraggableMeta, depth: number, parentKey: str
   return parentKey ?? ''
 }
 
+/** True for the middle band of a project that stands in Favorites by itself; Favorites shows groups in every `Group by`. */
+function createsFavoriteGroup(source: DragSource, row: DropRowInfo): boolean {
+  return source.isProject && Boolean(row.isProject && row.inMiddleBand) && row.container === FAVORITES_SECTION_KEY
+}
+
 /**
  * Resolves the drop action for a drag source and drop target.
  * - Dragging a project or group onto Hidden hides it (regardless of favoritesEnabled).
@@ -143,7 +148,7 @@ export function dragContainer(meta: DraggableMeta, depth: number, parentKey: str
  * - Dragging a project or group from Projects onto Favorites adds it to Favorites.
  * - Dragging a project or group from Favorites outside Favorites removes it from Favorites.
  * - Dragging a project onto a group row adds it to that group; dragging a grouped project out to Projects removes it.
- * - Dragging a project onto the middle band of an ungrouped project in Projects (`Group by: None`) creates a group.
+ * - Dragging a project onto the middle band of an ungrouped project in Projects (`Group by: None`) or in Favorites creates a group.
  * - Dragging within the same section reorders when allowed, otherwise no-op.
  */
 export function resolveDropAction(source: DragSource, target: DropTargetInfo): DropAction {
@@ -189,6 +194,7 @@ export function resolveDropAction(source: DragSource, target: DropTargetInfo): D
           }
         }
       }
+      if (row && createsFavoriteGroup(source, row)) return { kind: 'create-group', targetKey: row.key, draggedKey: source.key }
       if (row && row.canReorder && row.container === FAVORITES_SECTION_KEY) {
         return { kind: 'add-favorite', key: canonicalKey(source.key), targetKey: row.key, position: row.position }
       }
@@ -207,12 +213,6 @@ export function resolveDropAction(source: DragSource, target: DropTargetInfo): D
       }
     }
     if (source.isProject && row && isUserGroupKey(row.container)) {
-      if (row.inMiddleBand && row.isProject) {
-        if (row.container !== source.container) {
-          return { kind: 'add-to-group', projectKey: source.key, groupKey: row.container }
-        }
-        return { kind: 'none' }
-      }
       if (row.container !== source.container) {
         return {
           kind: 'add-to-group',
@@ -252,6 +252,7 @@ export function resolveDropAction(source: DragSource, target: DropTargetInfo): D
   if (target.zone === 'favorites') {
     const row = target.row
     if (row?.key === source.key) return { kind: 'none' }
+    if (row && createsFavoriteGroup(source, row)) return { kind: 'create-group', targetKey: row.key, draggedKey: source.key }
     if (source.isProject && row) {
       if (row.isGroup && (row.intoGroup || (row.expanded && row.position === 'after'))) {
         const groupKey = canonicalKey(row.key)
@@ -285,6 +286,77 @@ export function resolveDropAction(source: DragSource, target: DropTargetInfo): D
 }
 
 /**
+ * The index of the row a drop on `key` is about: a tab or a worktree stands for its project, and for a dragged group
+ * anything inside another group stands for that group. -1 when the row is not drawn.
+ */
+export function dropOwnerIndex(source: Pick<DragSource, 'isGroup'>, key: string, rows: readonly Pick<Row, 'node' | 'parentKey'>[]): number {
+  let index = rows.findIndex(({ node }) => node.key === key)
+  while (index !== -1) {
+    const { node, parentKey } = rows[index]
+    if (parentKey === null || (!source.isGroup && (isProjectRow(node) || isGroupRow(node)))) break
+    index = rows.findIndex((row) => row.node.key === parentKey)
+  }
+  return index
+}
+
+/** True when the drop would put the dragged row where it already stands, so no place is offered for it. */
+export function dropMovesNothing(action: DropAction, draggedKey: string, rows: readonly Pick<Row, 'node' | 'parentKey'>[]): boolean {
+  if (action.kind !== 'reorder-projects' && action.kind !== 'reorder-favorites' && action.kind !== 'add-to-group') return false
+  const dragged = rows.find(({ node }) => node.key === draggedKey)
+  if (!dragged || !action.position) return false
+  if (action.kind === 'add-to-group' && canonicalKey(dragged.parentKey ?? '') !== action.groupKey) return false
+  // Top-level rows of all three sections have no parent, so the section is compared too.
+  const siblings = rows
+    .filter(({ node, parentKey }) => parentKey === dragged.parentKey && isFavoriteCopy(node.key) === isFavoriteCopy(draggedKey) && !isHiddenCopy(node.key))
+    .map(({ node }) => canonicalKey(node.key))
+  const from = siblings.indexOf(canonicalKey(draggedKey))
+  // Without a target the drop is at the top of the group.
+  if (!action.targetKey) return from === 0
+  const target = siblings.indexOf(canonicalKey(action.targetKey))
+  return target !== -1 && (target === from || target === (action.position === 'before' ? from + 1 : from - 1))
+}
+
+/** A drop and the side of its row the insertion line is on. */
+export type DrawnDrop = { action: DropAction; side?: DropPosition }
+
+/**
+ * True when both drops do the same thing and draw their line on the same side. Drops after two different rows can draw their
+ * lines on one row, so the target counts; outside `Manual` the action has no target, so only the side tells them apart.
+ */
+export function sameDrop(a: DrawnDrop, b: DrawnDrop): boolean {
+  return a.side === b.side && JSON.stringify(a.action) === JSON.stringify(b.action)
+}
+
+/** The index of the last row open under the row at `index`, or `index` itself. */
+export function lastRowUnder(index: number, rows: readonly Pick<Row, 'depth'>[]): number {
+  let last = index
+  while (last + 1 < rows.length && rows[last + 1].depth > rows[index].depth) last++
+  return last
+}
+
+/**
+ * The row that carries the insertion line, and its side. A drop after a row lands below everything open under it, so the
+ * line goes there too; only a drop into an open group's top stays right under the group's own row.
+ * One gap has one line: it is drawn above the row below the gap, whichever side the pointer came from. Under a row only at
+ * the end of a section, or when the row below is the dragged one, which is faded and would fade the line.
+ */
+export function dropLine(
+  action: DropAction,
+  position: DropPosition,
+  index: number,
+  draggedKey: string,
+  rows: readonly Pick<Row, 'node' | 'depth'>[]
+): { index: number; side: DropPosition } {
+  if (position === 'before') return { index, side: 'before' }
+  const intoTop = action.kind === 'add-to-group' && canonicalKey(rows[index].node.key) === action.groupKey
+  const last = intoTop ? index : lastRowUnder(index, rows)
+  const key = rows[last].node.key
+  const below = rows[last + 1]?.node.key
+  const sameSection = below !== undefined && isFavoriteCopy(below) === isFavoriteCopy(key) && isHiddenCopy(below) === isHiddenCopy(key)
+  return sameSection && below !== draggedKey ? { index: last + 1, side: 'before' } : { index: last, side: 'after' }
+}
+
+/**
  * Returns the tree depth at which the drop insertion line should be drawn for a resolved `DropAction`,
  * or `null` when the action does not draw an insertion line.
  * Derived from where the drop will place the item, not from the hovered row's own depth.
@@ -308,7 +380,8 @@ export function dropLineDepth(action: DropAction, rows: readonly Pick<Row, 'node
   return null
 }
 
-/** True when the resolved drop action should display the `New group` hint on the target row. */
-export function showsCreateGroupHint(action: DropAction): boolean {
-  return action.kind === 'create-group'
+/** The badge on the highlighted target row; a drop that draws an insertion line has none. */
+export function dropHint(action: DropAction): string | null {
+  if (action.kind === 'create-group') return 'New group'
+  return action.kind === 'add-to-group' && !action.position ? 'Add to group' : null
 }

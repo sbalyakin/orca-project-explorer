@@ -280,6 +280,22 @@ export function syncGroupKeys(
   })
 }
 
+/**
+ * Favorites after a new group took `projectKeys`, the drop target first. `inFavorites`: the group was made there, so it
+ * takes the target's slot; otherwise it is in `Projects`, and its projects leave Favorites.
+ */
+export function favoritesWithNewGroup(
+  favorites: readonly string[],
+  groups: readonly UserGroup[],
+  newGroupId: string,
+  projectKeys: readonly string[],
+  inFavorites: boolean
+): string[] {
+  const target = canonicalHiddenKey(projectKeys[0])
+  const placed = inFavorites ? favorites.map((key) => (key === target ? groupKey(newGroupId) : key)) : favorites
+  return projectKeys.reduce<string[]>((list, key) => syncGroupKeys(list, groups, key), [...placed])
+}
+
 /** Hides `key` as `hideProject` does and takes a project out of its group. Returns only the lists to save. */
 export function hideWithGroups(
   hidden: readonly string[],
