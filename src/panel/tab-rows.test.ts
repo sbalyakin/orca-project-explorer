@@ -125,6 +125,69 @@ test('a poll reads when nothing is running, and queues nothing behind a slow rea
   assert.equal(reads.length, 2)
 })
 
+const pair = (active: string): WorkspaceTabs => ({
+  w1: ['a', 'b'].map((id) => ({ kind: 'file', id, worktree: 'r1::/w1', title: id, ...(id === active ? { active: true as const } : {}) }))
+})
+const activeIds = (tabs: WorkspaceTabs) => tabs.w1!.filter((tab) => tab.active).map((tab) => tab.id)
+
+test('a pressed tab is active at once, and an older list does not take that back', async () => {
+  const { panel, reads, reader } = mount(pair('a'))
+  const stale = reader.request()
+  let opened = (): void => {}
+  const now = performance.now
+  const base = performance.now()
+  const opening = reader.open('w1', 'b', () => new Promise<void>((done) => (opened = done)))
+  assert.deepEqual(activeIds(panel.tabs), ['b'])
+  try {
+    // Orca is slow to open the tab; the hold counts from its answer, not from the press.
+    performance.now = () => base + 3000
+    opened()
+    await opening
+    reads[0]!.answer(pair('a'))
+    await stale
+    assert.deepEqual(activeIds(panel.tabs), ['b'])
+    // Orca's list may lag behind the open for a while.
+    performance.now = () => base + 4500
+    const lagging = reader.request()
+    reads[1]!.answer(pair('a'))
+    await lagging
+    assert.deepEqual(activeIds(panel.tabs), ['b'])
+    // Later, a tab switched in Orca itself shows again.
+    performance.now = () => base + 5500
+    const later = reader.request()
+    reads[2]!.answer(pair('a'))
+    await later
+    assert.deepEqual(activeIds(panel.tabs), ['a'])
+  } finally {
+    performance.now = now
+  }
+})
+
+test('a list read from before the open does not take the mark back, however late it ends', async () => {
+  const { panel, reads, reader } = mount(pair('a'))
+  const stale = reader.request()
+  await reader.open('w1', 'b', () => Promise.resolve())
+  const now = performance.now
+  const late = performance.now() + 2500
+  performance.now = () => late
+  try {
+    reads[0]!.answer(pair('a'))
+    await stale
+  } finally {
+    performance.now = now
+  }
+  assert.deepEqual(activeIds(panel.tabs), ['b'])
+})
+
+test('a tab Orca could not open loses its mark at the next read', async () => {
+  const { panel, reads, reader } = mount(pair('a'))
+  await assert.rejects(reader.open('w1', 'b', () => Promise.reject(new Error('tab_not_found'))))
+  const read = reader.request()
+  reads[0]!.answer(pair('a'))
+  await read
+  assert.deepEqual(activeIds(panel.tabs), ['a'])
+})
+
 test('the question before closing a terminal names what runs, when Orca can', () => {
   assert.match(terminalCloseNote(['Python', 'sleep']), /^Running: Python, sleep\. /)
   assert.match(terminalCloseNote([]), /^Stops everything running/)

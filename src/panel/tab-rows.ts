@@ -107,6 +107,23 @@ export function shownTabs(node: TreeNode, tabs: TabsView): TabNode[] {
   return isOpenable(node) ? (tabs.byWorkspace[node.workspaceId] ?? []).map((tab) => tabNode(node, tab, tabs)) : []
 }
 
+/** The list with `tabId` as its workspace's active tab; tabs that need no change stay the same objects. */
+function withActive(tabs: WorkspaceTabs, workspaceId: string, tabId: string): WorkspaceTabs {
+  const list = tabs[workspaceId]
+  if (!list?.some(({ id }) => id === tabId)) return tabs
+  return {
+    ...tabs,
+    [workspaceId]: list.map((tab) => {
+      if ((tab.id === tabId) === (tab.active === true)) return tab
+      const { active, ...rest } = tab
+      return active ? rest : { ...rest, active: true as const }
+    })
+  }
+}
+
+/** How long after Orca opened a tab a new read may still name the previous one: Orca's own lag. */
+const OPENED_HOLD_MS = 2000
+
 /** What the reads of the tab list need from the panel. */
 export type TabReadPanel = {
   /** Whether a read may start: the tabs are shown and the panel is visible. */
@@ -125,14 +142,25 @@ export type TabReadPanel = {
 }
 
 /** Decides when the tab list is read, and what an answer does to the tabs and the message. */
-export function tabReader({ canRead, shown, read, current, record, draw, tell, clear }: TabReadPanel): { request: () => Promise<void>; poll: () => void } {
+export function tabReader({ canRead, shown, read, current, record, draw, tell, clear }: TabReadPanel): {
+  request: () => Promise<void>
+  poll: () => void
+  /** Draws the tab as active at once, while `action` opens it in Orca. */
+  open: (workspaceId: string, tabId: string, action: () => Promise<unknown>) => Promise<void>
+} {
   let reading = false
   /** Something changed while a read was running, so its answer may be too old. */
   let again = false
   /** The message about an unreadable list, kept until a read succeeds so the poll does not repeat it. */
   let message: number | null = null
 
-  const show = (tabs: WorkspaceTabs): void => {
+  /** The tab pressed last, drawn as active whatever an older list says; `opened` is when Orca had opened it, on a clock that is never set back. */
+  let pressed: { workspaceId: string; tabId: string; opened: number } | null = null
+
+  /** `began` is when the read of `found` started: one from before the open is too old however late it ends. */
+  const show = (found: WorkspaceTabs, began: number): void => {
+    if (pressed && began > pressed.opened && performance.now() > pressed.opened + OPENED_HOLD_MS) pressed = null
+    const tabs = pressed ? withActive(found, pressed.workspaceId, pressed.tabId) : found
     if (JSON.stringify(tabs) !== JSON.stringify(current())) draw(tabs)
   }
 
@@ -145,18 +173,19 @@ export function tabReader({ canRead, shown, read, current, record, draw, tell, c
     }
     reading = true
     again = false
+    const began = performance.now()
     try {
       const found = await read()
       if (message !== null) clear(message)
       message = null
       if (shown()) {
         record(found)
-        show(found)
+        show(found, began)
       }
     } catch (error: unknown) {
       // Orca only throttles the panel: the rows on screen are still good, and the next tick asks again.
       if (shown() && !isRateLimited(error)) {
-        show({})
+        show({}, began)
         message ??= tell(error)
       }
     } finally {
@@ -169,6 +198,19 @@ export function tabReader({ canRead, shown, read, current, record, draw, tell, c
     poll: () => {
       // A tick during a slow read must not queue another one behind it.
       if (!reading) void request()
+    },
+    open: async (workspaceId, tabId, action) => {
+      const mine = { workspaceId, tabId, opened: Infinity }
+      pressed = mine
+      show(current(), performance.now())
+      try {
+        await action()
+        mine.opened = performance.now()
+      } catch (error: unknown) {
+        // The caller's next read shows the tab Orca really has.
+        if (pressed === mine) pressed = null
+        throw error
+      }
     }
   }
 }

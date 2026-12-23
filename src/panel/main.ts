@@ -666,7 +666,7 @@ function remarkTree(): boolean {
 
 /** No plugin event covers every opened, closed or renamed tab, so the list is read on a clock: about 4 of the 120 requests Orca allows per 10 s. */
 const TABS_POLL_MS = 3000
-const { request: loadTabs, poll: pollTabs } = tabReader({
+const { request: loadTabs, poll: pollTabs, open: showTabWhile } = tabReader({
   canRead: () => tabsShown() && document.visibilityState === 'visible',
   shown: tabsShown,
   read: () => orca.plugin.request('tabs.load'),
@@ -769,7 +769,7 @@ async function openWorkspace(workspaceId: string): Promise<void> {
 async function openTab({ workspaceId, tab }: TabNode): Promise<void> {
   pendingReveal = null
   setState({ currentWorkspaceId: workspaceId })
-  await run(() => orca.plugin.request('tab.open', { workspaceId, tab }))
+  await run(() => showTabWhile(workspaceId, tab.id, () => orca.plugin.request('tab.open', { workspaceId, tab })))
   void loadTabs()
 }
 
