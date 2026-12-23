@@ -1,8 +1,7 @@
 // The title shown after a workspace's name in "title" mode: what its agents are called.
 // The plugin API's `agents.list` leaves out native chats, which `orca agent list --json` includes, so the CLI is the main source.
-import { execFile } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
-import { childEnv, findCommand } from './catalog/run'
+import type { OrcaLink } from './orca-link'
 import type { AgentText } from './types'
 
 /** The parts of an `agents.list` row this module reads. */
@@ -129,10 +128,6 @@ export function latestByPath(agents: readonly CliAgent[]): Map<string, AgentText
   )
 }
 
-const APP_CLI = '/Applications/Orca.app/Contents/Resources/bin/orca'
-const TIMEOUT_MS = 15_000
-const MAX_BUFFER = 64 * 1024 * 1024
-
 /**
  * The `paneKey` of every agent the CLI lists, or null for unreadable output. Orca builds that list from live panes,
  * so a pane closed or put to sleep is gone from it (no `agent.status.changed` says so).
@@ -142,22 +137,12 @@ export function parseCliPaneKeys(stdout: string): string[] | null {
   return rows && rows.flatMap((row) => (typeof row.paneKey === 'string' ? [row.paneKey] : []))
 }
 
-function runAgentList<T>(parse: (stdout: string) => T): Promise<T | null> {
-  const cli = findCommand(['orca'], [APP_CLI])
-  if (!cli) return Promise.resolve(null)
-  return new Promise((resolve) => {
-    execFile(cli, ['agent', 'list', '--json'], { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, env: childEnv() }, (error, stdout) => {
-      resolve(error ? null : parse(stdout))
-    })
-  })
-}
-
 /** The raw answer of `orca agent list --json`; null when the CLI is missing or fails, so the caller can fall back. */
-export function readAgentList(): Promise<string | null> {
-  return runAgentList((stdout) => stdout)
+export function readAgentList(link: OrcaLink): Promise<string | null> {
+  return link.cli(['agent', 'list', '--json'], 'Could not list the agents').catch(() => null)
 }
 
 /** See `parseCliPaneKeys`; null when the CLI is missing, fails or answers something unreadable. */
-export function fetchCliPaneKeys(): Promise<string[] | null> {
-  return runAgentList(parseCliPaneKeys)
+export async function fetchCliPaneKeys(link: OrcaLink): Promise<string[] | null> {
+  return parseCliPaneKeys((await readAgentList(link)) ?? '')
 }

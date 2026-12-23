@@ -7,6 +7,7 @@
 
 ## Launch
 
+- Every `orca` command of the worker goes through `runOrca` (`src/catalog/run.ts`), reached as `link.cli` (`src/orca-link.ts`), so a test can replace it; do not start `orca` elsewhere.
 - `src/launch.ts` runs `orca agent launch --agent --worktree --focus --json` with optional `--model`, `--effort`, `--prompt`, `--surface`. The host API `agent.launch` takes only agent and prompt, which is why the CLI is used.
 - `--effort` needs `--model`; the CLI refuses it alone. An empty prompt is left out.
 - Worktree selector: `identity:...` ids as they are, other ids (folders) as `id:<id>`.

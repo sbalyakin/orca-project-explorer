@@ -1,17 +1,12 @@
 // Project icons and badge colours. The plugin host API leaves them out of `project.list`, so they
 // come from `orca project list --json`, whose rows carry `repoIcon` and `badgeColor`.
-import { execFile } from 'node:child_process'
-import { childEnv, findCommand } from './catalog/run'
+import type { OrcaLink } from './orca-link'
 import { assignMarks } from './repo-mark'
 import type { ProjectLook } from './tree'
 import type { ProjectIcon } from './types'
 
 export type LooksLoader = () => Promise<Map<string, ProjectLook>>
 export type LooksCache = ReturnType<typeof createLooksCache>
-
-const APP_CLI = '/Applications/Orca.app/Contents/Resources/bin/orca'
-const TIMEOUT_MS = 15_000
-const MAX_BUFFER = 64 * 1024 * 1024
 
 function iconOf(value: unknown): ProjectIcon | undefined {
   if (!value || typeof value !== 'object') return undefined
@@ -57,6 +52,7 @@ export function parseLooks(stdout: string): Map<string, ProjectLook> {
 
 const remoteImages = new Map<string, Promise<string | null>>()
 const MAX_IMAGE_BYTES = 256 * 1024
+const IMAGE_TIMEOUT_MS = 15_000
 
 /** Orca's own favicon and avatar URLs, fetched here because the panel has no network. Cached per URL. */
 function inlineRemote(src: string): Promise<string | null> {
@@ -72,7 +68,7 @@ function inlineRemote(src: string): Promise<string | null> {
 
 async function fetchDataUri(src: string): Promise<string | null> {
   try {
-    const response = await fetch(src, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+    const response = await fetch(src, { signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS) })
     const type = response.headers.get('content-type') ?? ''
     if (!response.ok || !type.startsWith('image/')) return null
     const bytes = Buffer.from(await response.arrayBuffer())
@@ -103,7 +99,7 @@ const lookSignature = (looks: Map<string, ProjectLook>): string => JSON.stringif
  * keeps the earlier looks. `refresh: false` only answers from memory.
  */
 export function createLooksCache(
-  load: LooksLoader = fetchLooks,
+  load: LooksLoader,
   onChange: () => void = () => {}
 ): (refresh?: boolean) => Map<string, ProjectLook> | null {
   let looks: Map<string, ProjectLook> | null = null
@@ -129,14 +125,8 @@ export function createLooksCache(
 }
 
 /** Never rejects: without the CLI every project simply keeps Orca's default icon. */
-export function fetchLooks(): Promise<Map<string, ProjectLook>> {
-  const cli = findCommand(['orca'], [APP_CLI])
-  if (!cli) return Promise.resolve(new Map())
-  return new Promise((resolve) => {
-    execFile(cli, ['project', 'list', '--json'], { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, env: childEnv() }, (error, stdout) => {
-      if (error) return resolve(new Map())
-      const looks = parseLooks(stdout)
-      inlineRemoteIcons(looks).then(() => resolve(looks), () => resolve(looks))
-    })
-  })
+export async function fetchLooks(link: OrcaLink): Promise<Map<string, ProjectLook>> {
+  const looks = parseLooks(await link.cli(['project', 'list', '--json'], 'Could not list the projects').catch(() => ''))
+  await inlineRemoteIcons(looks)
+  return looks
 }

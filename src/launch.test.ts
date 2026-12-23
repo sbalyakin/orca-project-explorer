@@ -1,10 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { launchArgs, worktreeSelector } from './launch'
-
-test('worktree selectors: identity ids as they are, folder ids behind id:', () => {
-  assert.equal(worktreeSelector('identity:wt2:local:abc'), 'identity:wt2:local:abc')
-  assert.equal(worktreeSelector('uuid::/Users/me/notes'), 'id:uuid::/Users/me/notes')
-})
+import { launchArgs } from './launch'
 
 test('launch args: model and effort go together, an empty prompt is left out', () => {
   const base = { workspaceId: 'identity:wt2:local:abc', agent: 'codex', surface: 'chat' as const }

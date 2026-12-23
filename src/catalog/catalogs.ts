@@ -2,7 +2,6 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import '../protocol'
 import type { AgentModel, ModelCatalog } from '../types'
-import { probeModels } from './probe'
 
 const MAX_AGE_MS = 6 * 60 * 60 * 1000
 const storageKey = (agent: string): string => `models-v3:${agent}`
@@ -15,7 +14,7 @@ function isCatalog(value: unknown): value is ModelCatalog {
   return typeof value === 'object' && value !== null && Array.isArray((value as ModelCatalog).models)
 }
 
-export function createCatalogs(orca: OrcaWorkerApi, now: () => number = Date.now, probe: (agent: string) => Promise<AgentModel[]> = probeModels) {
+export function createCatalogs(orca: OrcaWorkerApi, now: () => number, probe: (agent: string) => Promise<AgentModel[]>) {
   const inFlight = new Map<string, Promise<ModelCatalog>>()
 
   async function cached(agent: string): Promise<ModelCatalog | null> {

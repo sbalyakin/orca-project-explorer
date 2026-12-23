@@ -23,6 +23,25 @@ function host() {
   })
 }
 
+/** Mounts the worker with its link to Orca replaced; `calls` records each `orca` command with its time limit (none: the runner's own). */
+async function mountLinked(answer: (args: string[]) => string, h = host()) {
+  const calls: [string[], number | undefined][] = []
+  const link: OrcaLink = {
+    runtime: async () => ({}),
+    cli: async (args, _fallback, timeoutMs) => {
+      calls.push([args, timeoutMs])
+      return answer(args)
+    }
+  }
+  const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link, () => null) }, { host: h })
+  return { worker, calls }
+}
+
+/** The answer of an `orca` that is missing or fails. */
+function refuse(): string {
+  throw new Error('orca said no')
+}
+
 test('loads projects and workspaces as one tree', async () => {
   const worker = await mountWorker(main, { host: host() })
   const tree = await worker.request('tree.load')
@@ -36,9 +55,10 @@ test('a status read follows Orca from unread to working, keeps the icons and sta
   const calls: string[] = []
   const link: OrcaLink = {
     runtime: async (method) => void calls.push(method),
-    cli: async (args) => void calls.push(args.join(' ')),
-    agentList: async () => (calls.push('agent list'), null),
-    projectLooks: async () => (calls.push('project list'), new Map([['p1', { color: '#123456' }]]))
+    cli: async (args) => {
+      calls.push(args.join(' '))
+      return JSON.stringify({ result: { projects: [{ id: 'repo:p1', displayName: 'app', badgeColor: '#123456' }] } })
+    }
   }
   const h = mockHost({
     capabilities: ['workspace:read', 'storage:own'],
@@ -53,10 +73,10 @@ test('a status read follows Orca from unread to working, keeps the icons and sta
     return node.kind === 'workspace' ? [node.attention, node.unread, node.color] : []
   }
   assert.deepEqual(marks(await worker.request('tree.load')), ['unread', true, undefined])
-  assert.deepEqual(calls, ['project list'])
+  assert.deepEqual(calls, ['project list --json'])
   unread = false
   assert.deepEqual(marks(await worker.request('tree.status')), ['working', undefined, '#123456'])
-  assert.deepEqual(calls, ['project list'])
+  assert.deepEqual(calls, ['project list --json'])
   await worker.deactivate()
 })
 
@@ -79,13 +99,118 @@ test('a rename passes the trimmed name to the host and refuses a blank one', asy
   await worker.deactivate()
 })
 
+test('installed agents and pane keys come from the CLI', async () => {
+  const { worker, calls } = await mountLinked(() => JSON.stringify({ ok: true, result: { agents: [{ id: 'pi', name: 'Pi', paneKey: 't1:l1' }] } }))
+  assert.deepEqual(await worker.request('agents.installed'), [{ id: 'pi', name: 'Pi' }])
+  assert.deepEqual(await worker.request('agents.panes'), ['t1:l1'])
+  assert.deepEqual(calls, [
+    [['agent', 'installed', '--json'], 10_000],
+    [['agent', 'list', '--json'], undefined]
+  ])
+  await worker.deactivate()
+})
+
+test('without the CLI the icons, agent texts, installed agents and pane keys fall back with no error', async () => {
+  const h = mockHost({
+    capabilities: ['workspace:read', 'agent:read', 'storage:own'],
+    results: {
+      'project.list': { projects: [project], truncated: false },
+      'workspace.list': { workspaces: [workspace], truncated: false },
+      'agents.list': { agents: [{ terminalId: 't1', title: 'Review PR', agent: 'pi', state: 'done', stateStartedAt: 1 }], truncated: false }
+    }
+  })
+  const { worker, calls } = await mountLinked(refuse, h)
+  assert.equal((await worker.request('tree.load')).looksPending, true)
+  const tree = await worker.request('tree.status')
+  assert.deepEqual([tree.looksPending, tree.nodes.length], [undefined, 1])
+  assert.deepEqual(await worker.request('agents.text'), { texts: { w1: { title: 'Review PR' } }, agents: [] })
+  assert.equal(await worker.request('agents.installed'), null)
+  assert.equal(await worker.request('agents.panes'), null)
+  assert.deepEqual(calls.map(([args]) => args.slice(0, 2).join(' ')), ['project list', 'agent list', 'agent installed', 'agent list'])
+  await worker.deactivate()
+})
+
+test('a model listing asks the CLI for the agent and answers its models', async () => {
+  const { worker, calls } = await mountLinked(() => JSON.stringify({ ok: true, result: { models: [{ id: 'opus', label: 'Opus' }] } }))
+  const catalog = await worker.request('models.get', { agent: 'claude' })
+  assert.deepEqual(calls, [[['agent', 'models', '--agent', 'claude', '--json'], 25_000]])
+  assert.deepEqual(catalog.models, [{ id: 'opus', label: 'Opus', efforts: [] }])
+  await worker.deactivate()
+})
+
 test('models of an agent that cannot list them come back empty and unsupported', async () => {
-  const worker = await mountWorker(main, { host: host() })
+  const { worker, calls } = await mountLinked(refuse)
   const catalog = await worker.request('models.get', { agent: 'copilot' })
   assert.deepEqual(catalog, { agent: 'copilot', models: [], fetchedAt: 0, supported: false })
   await assert.rejects(() => worker.request('models.get', { agent: 'Bad Agent' }))
+  assert.equal(calls.length, 1)
   await worker.deactivate()
 })
+
+test('an agent launch goes to the CLI with its options', async () => {
+  const { worker, calls } = await mountLinked(() => '')
+  await worker.request('agent.launch', { workspaceId: 'identity:w1', agent: 'codex', surface: 'chat', model: 'gpt-6-luna', effort: 'high', prompt: 'Fix it' })
+  assert.deepEqual(calls, [[[
+    'agent', 'launch', '--agent', 'codex', '--worktree', 'identity:w1', '--focus', '--json', '--surface', 'chat',
+    '--model', 'gpt-6-luna', '--effort', 'high', '--prompt', 'Fix it'
+  ], 60_000]])
+  await worker.deactivate()
+})
+
+test('a deletion goes to the CLI, forced only when asked', async () => {
+  const { worker, calls } = await mountLinked(() => '')
+  await worker.request('workspace.delete', { workspaceId: 'r1::/Users/me/hacks', force: false })
+  await worker.request('workspace.delete', { workspaceId: 'identity:w1', force: true })
+  assert.deepEqual(calls, [
+    [['worktree', 'rm', '--worktree', 'id:r1::/Users/me/hacks', '--json'], undefined],
+    [['worktree', 'rm', '--worktree', 'identity:w1', '--force', '--json'], undefined]
+  ])
+  await worker.deactivate()
+})
+
+test('marking read or unread goes to the CLI', async () => {
+  const { worker, calls } = await mountLinked(() => '')
+  await worker.request('workspace.setUnread', { workspaceId: 'identity:w1', unread: true })
+  await worker.request('workspace.setUnread', { workspaceId: 'identity:w1', unread: false })
+  assert.deepEqual(calls, [
+    [['worktree', 'set', '--worktree', 'identity:w1', '--unread', '--json'], undefined],
+    [['worktree', 'set', '--worktree', 'identity:w1', '--read', '--json'], undefined]
+  ])
+  await worker.deactivate()
+})
+
+/** Runs `body` in an empty home folder, so the person's own Orca shortcuts are not read. */
+async function withEmptyHome(body: () => Promise<void>) {
+  const before = process.env.HOME
+  const home = await mkdtemp(join(tmpdir(), 'home-'))
+  process.env.HOME = home
+  try {
+    await body()
+  } finally {
+    if (before === undefined) delete process.env.HOME
+    else process.env.HOME = before
+    await rm(home, { recursive: true, force: true })
+  }
+}
+
+test('the create-worktree shortcut goes to the CLI', () => withEmptyHome(async () => {
+  const { worker, calls } = await mountLinked(() => '')
+  await worker.request('worktree.new', {})
+  assert.deepEqual(calls, [[['computer', 'hotkey', '--app', 'com.stablyai.orca', '--key', 'CmdOrCtrl+N', '--no-screenshot', '--json'], 20_000]])
+  await worker.deactivate()
+}))
+
+test('what the person asked for rejects with the reason when the CLI fails', () => withEmptyHome(async () => {
+  const { worker, calls } = await mountLinked(refuse)
+  const terminal = { kind: 'terminal' as const, id: 't1', worktree: 'r1::/a', title: 'zsh', terminal: 'term_1' }
+  await assert.rejects(() => worker.request('agent.launch', { workspaceId: 'w1', agent: 'pi' }), /orca said no/)
+  await assert.rejects(() => worker.request('tab.rename', { tab: terminal, name: 'build' }), /orca said no/)
+  await assert.rejects(() => worker.request('workspace.setUnread', { workspaceId: 'w1', unread: true }), /orca said no/)
+  await assert.rejects(() => worker.request('workspace.delete', { workspaceId: 'w1' }), /orca said no/)
+  await assert.rejects(() => worker.request('worktree.new', {}), /orca said no/)
+  assert.equal(calls.length, 5)
+  await worker.deactivate()
+}))
 
 test('refuses a request without a workspace id', async () => {
   const worker = await mountWorker(main, { host: host() })

@@ -177,9 +177,9 @@ function handleOf(tab: WorkspaceTab): string {
 
 export async function renameTab(link: OrcaLink, tab: WorkspaceTab, name: string): Promise<void> {
   const fallback = 'Could not rename the tab'
-  if (tab.kind === 'chat' && tab.sessionId) return link.cli(['chat', 'rename', '--session', tab.sessionId, '--name', name, '--json'], fallback)
-  if (tab.kind === 'terminal') return link.cli(['terminal', 'rename', '--terminal', handleOf(tab), '--title', name, '--json'], fallback)
-  throw new Error('This tab cannot be renamed')
+  if (tab.kind === 'chat' && tab.sessionId) await link.cli(['chat', 'rename', '--session', tab.sessionId, '--name', name, '--json'], fallback)
+  else if (tab.kind === 'terminal') await link.cli(['terminal', 'rename', '--terminal', handleOf(tab), '--title', name, '--json'], fallback)
+  else throw new Error('This tab cannot be renamed')
 }
 
 const UNKNOWN: TerminalActivity = { idle: false, running: false, programs: [] }
@@ -261,7 +261,10 @@ export async function closeTab(link: OrcaLink, tab: WorkspaceTab, discard = fals
 }
 
 async function closeUnpinned(link: OrcaLink, tab: WorkspaceTab, discard: boolean): Promise<void> {
-  if (tab.kind === 'terminal') return link.cli(['terminal', 'close', '--terminal', handleOf(tab), '--tab', '--json'], 'Could not close the terminal')
+  if (tab.kind === 'terminal') {
+    await link.cli(['terminal', 'close', '--terminal', handleOf(tab), '--tab', '--json'], 'Could not close the terminal')
+    return
+  }
   const answer = await link.runtime('session.tabs.close', { ...address(tab), reason: 'user', ...(discard ? { force: true } : {}) })
   // A refusal answers `closed: true` as well, and the tab stays.
   if (isRaw(answer) && answer.closed === true && answer.refused !== true) return
