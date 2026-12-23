@@ -48,17 +48,12 @@ import { installTooltips, setTip } from './tooltip'
 import { signatureOf, treeReader } from './tree-reader'
 import { createStatusMark, refreshAges, refreshRowMarks, renderMessage, renderRows } from './view'
 
-const COLLAPSED_KEY = 'collapsed'
 /** Bump the version when `ProjectTree` changes shape, so an old cache is not drawn. */
 const TREE_KEY = 'tree:v2' // v1 had no primary child under a project with worktrees
 const SIDEBAR_KEY = 'sidebar:v1'
 /** The last titles and replies, so the title and message modes have text on the first frame. */
 const TEXTS_KEY = 'texts:v1'
 const INSTALLED_AGENTS_KEY = 'agents:v1'
-const DISPLAY_KEY = 'display:v1'
-const MANUAL_ORDER_KEY = 'manualOrder:v1'
-const FAVORITES_KEY = 'favorites:v1'
-const HIDDEN_KEY = 'hidden:v1'
 const RELOAD_DEBOUNCE_MS = 300
 const LOOK_RELOAD_MIN_MS = 5000
 
@@ -78,6 +73,17 @@ type State = RowMarks & {
   favorites: readonly string[]
   hidden: readonly string[]
   groups: readonly UserGroup[]
+}
+
+/** What the person arranges. Every action changes it through `saveSettings`; only `loadSettings` and `reveal` set it without saving. */
+type Settings = Pick<State, 'collapsed' | 'display' | 'manualOrder' | 'favorites' | 'hidden' | 'groups'>
+const SETTING_KEYS: Record<keyof Settings, string> = {
+  collapsed: 'collapsed',
+  display: 'display:v1',
+  manualOrder: 'manualOrder:v1',
+  favorites: 'favorites:v1',
+  hidden: 'hidden:v1',
+  groups: GROUPS_STORAGE_KEY
 }
 
 let state: State = {
@@ -142,7 +148,7 @@ function toolButton(name: IconName, label: string, onPress: () => void): HTMLBut
 
 /** One button for both directions; its label and icon name what a press will do (see `syncFoldButton`). */
 const foldButton = toolButton('collapseAll', 'Collapse all', () => {
-  setCollapsed(toggleAllCollapsed(projectsNodes(), state.collapsed, tabsView()))
+  saveSettings({ collapsed: toggleAllCollapsed(projectsNodes(), state.collapsed, tabsView()) })
 })
 
 /** The tree as drawn: the worker's folders, one list, or status sections, per the Group by and Sort by options. */
@@ -529,17 +535,26 @@ function setState(next: Partial<State>, scrollToSelected = false): void {
   }
 }
 
-function setCollapsed(collapsed: ReadonlySet<string>): void {
-  setState({ collapsed })
-  orca.storage.set(COLLAPSED_KEY, [...collapsed]).catch(flash)
+/** The one way for an action to change settings: draws all of `patch` at once and writes exactly its keys, so pass only what changes. */
+function saveSettings(patch: Partial<Settings>): void {
+  if (!settingsWritable(state.settings)) return
+  setState(patch)
+  for (const name of Object.keys(patch) as (keyof Settings)[]) {
+    const value = state[name]
+    // A set cannot be stored, and the lists are read-only here: both go as plain arrays.
+    orca.storage.set(SETTING_KEYS[name], Symbol.iterator in value ? [...value] : value).catch(flash)
+  }
 }
 
 /** `key` is a row's `foldKey`, or a section's own key. */
 function toggle(key: string, expanded: boolean): void {
-  setCollapsed(setFolded(state.collapsed, [key], !expanded))
+  saveSettings({ collapsed: setFolded(state.collapsed, [key], !expanded) })
 }
 
-/** Selects Orca's focused workspace and opens the folders above it, as an editor reveals a file. */
+/**
+ * Selects Orca's focused workspace and opens the folders above it, as an editor reveals a file. The opening is not
+ * saved by itself: it follows Orca's focus, not a choice to unfold, and it also runs before the settings are read.
+ */
 function reveal(workspaceId: string | null): void {
   pendingReveal = null
   if (!state.tree || !workspaceId) return setState({ currentWorkspaceId: workspaceId })
@@ -1173,20 +1188,7 @@ function showAddMenu(anchor: HTMLElement): void {
 
 /** Applies a display choice and saves it. */
 function setDisplay(patch: Partial<DisplayOptions>): void {
-  const display = { ...state.display, ...patch }
-  setState({ display })
-  orca.storage.set(DISPLAY_KEY, display).catch(flash)
-}
-
-/** Saves the manual project order for the current or updated buckets. */
-function setManualOrder(manualOrder: ManualOrder): void {
-  setState({ manualOrder })
-  orca.storage.set(MANUAL_ORDER_KEY, manualOrder).catch(flash)
-}
-
-function saveGroups(groups: readonly UserGroup[]): void {
-  setState({ groups })
-  orca.storage.set(GROUPS_STORAGE_KEY, [...groups]).catch(flash)
+  saveSettings({ display: { ...state.display, ...patch } })
 }
 
 function createGroupForProject(projectKey: string, name: string, color: string, secondProjectKey?: string): void {
@@ -1195,57 +1197,31 @@ function createGroupForProject(projectKey: string, name: string, color: string, 
   if (!created) return
   let nextFavorites = syncGroupKeys(state.favorites, created.groups, projectKey)
   if (secondProjectKey) nextFavorites = syncGroupKeys(nextFavorites, created.groups, secondProjectKey)
-  const favoritesChanged = nextFavorites.length !== state.favorites.length
+  const patch: Partial<Settings> = { groups: created.groups }
+  if (nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
   if (state.display.sort === 'manual' && state.display.group === 'none') {
     const visibleTopKeys = projectsNodes().map((node) => node.key)
     const replaced = replaceInManualOrder(state.manualOrder.flat, visibleTopKeys, canonicalKey(projectKey), groupKey(created.group.id))
     const nextFlat = secondProjectKey ? replaced.filter((key) => key !== canonicalKey(secondProjectKey)) : replaced
-    const nextManualOrder = { ...state.manualOrder, flat: nextFlat }
-    setState({
-      groups: created.groups,
-      manualOrder: nextManualOrder,
-      ...(favoritesChanged ? { favorites: nextFavorites } : {})
-    })
-    orca.storage.set(GROUPS_STORAGE_KEY, created.groups).catch(flash)
-    orca.storage.set(MANUAL_ORDER_KEY, nextManualOrder).catch(flash)
-    if (favoritesChanged) orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    return
+    patch.manualOrder = { ...state.manualOrder, flat: nextFlat }
   }
-  if (favoritesChanged) {
-    setState({ groups: created.groups, favorites: nextFavorites })
-    orca.storage.set(GROUPS_STORAGE_KEY, created.groups).catch(flash)
-    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    return
-  }
-  saveGroups(created.groups)
+  saveSettings(patch)
 }
 
 function moveProjectToGroupId(projectKey: string, groupId: string): void {
   const nextGroups = moveProjectToGroup(state.groups, projectKey, groupId)
   const nextFavorites = syncGroupKeys(state.favorites, nextGroups, projectKey)
-  if (nextFavorites.length !== state.favorites.length) {
-    setState({ groups: nextGroups, favorites: nextFavorites })
-    orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
-    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    return
-  }
-  saveGroups(nextGroups)
+  saveSettings({ groups: nextGroups, ...(nextFavorites.length !== state.favorites.length ? { favorites: nextFavorites } : {}) })
 }
 
 function removeProjectFromGroupKey(projectKey: string): void {
   const next = removeProjectFromGroupWithFavorites(state.groups, state.favorites, projectKey)
-  if (next.favoritesChanged) {
-    setState({ groups: next.groups, favorites: next.favorites })
-    orca.storage.set(GROUPS_STORAGE_KEY, next.groups).catch(flash)
-    orca.storage.set(FAVORITES_KEY, next.favorites).catch(flash)
-    return
-  }
-  saveGroups(next.groups)
+  saveSettings({ groups: next.groups, ...(next.favoritesChanged ? { favorites: next.favorites } : {}) })
 }
 
 function editGroupId(groupId: string, name: string, color: string): void {
   const next = editGroup(state.groups, groupId, name, color)
-  if (next) saveGroups(next)
+  if (next) saveSettings({ groups: next })
 }
 
 function ungroupId(groupId: string): void {
@@ -1253,16 +1229,7 @@ function ungroupId(groupId: string): void {
     { groups: state.groups, favorites: state.favorites, hidden: state.hidden, manualOrder: state.manualOrder },
     groupId
   )
-  setState({ groups: next.groups, favorites: next.favorites, hidden: next.hidden, manualOrder: next.manualOrder })
-  orca.storage.set(GROUPS_STORAGE_KEY, next.groups).catch(flash)
-  orca.storage.set(FAVORITES_KEY, next.favorites).catch(flash)
-  orca.storage.set(HIDDEN_KEY, next.hidden).catch(flash)
-  orca.storage.set(MANUAL_ORDER_KEY, next.manualOrder).catch(flash)
-}
-
-function setFavorites(favorites: readonly string[]): void {
-  setState({ favorites })
-  orca.storage.set(FAVORITES_KEY, [...favorites]).catch(flash)
+  saveSettings({ groups: next.groups, favorites: next.favorites, hidden: next.hidden, manualOrder: next.manualOrder })
 }
 
 function toggleFavoriteKey(key: string): void {
@@ -1272,18 +1239,10 @@ function toggleFavoriteKey(key: string): void {
   const toggledFavorites = toggleFavorite(state.favorites, key)
   if (adding && !isUserGroupKey(canonical) && groupOfProject(state.groups, canonical)) {
     const nextGroups = removeProjectFromGroup(state.groups, canonical)
-    const nextFavorites = syncGroupKeys(toggledFavorites, nextGroups)
-    setState({ favorites: nextFavorites, groups: nextGroups })
-    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
+    saveSettings({ favorites: syncGroupKeys(toggledFavorites, nextGroups), groups: nextGroups })
     return
   }
-  setFavorites(toggledFavorites)
-}
-
-function saveHidden(hidden: readonly string[]): void {
-  setState({ hidden })
-  orca.storage.set(HIDDEN_KEY, [...hidden]).catch(flash)
+  saveSettings({ favorites: toggledFavorites })
 }
 
 function hideProjectKey(key: string): void {
@@ -1292,25 +1251,16 @@ function hideProjectKey(key: string): void {
   const leavingGroup = !isUserGroupKey(canonical) && Boolean(groupOfProject(state.groups, canonical))
   const nextGroups = leavingGroup ? removeProjectFromGroup(state.groups, canonical) : state.groups
   const nextFavorites = leavingGroup ? syncGroupKeys(next.favorites, nextGroups) : next.favorites
-  if (nextFavorites.length !== state.favorites.length || leavingGroup) {
-    setState({ hidden: next.hidden, favorites: nextFavorites, groups: nextGroups })
-    orca.storage.set(HIDDEN_KEY, next.hidden).catch(flash)
-    orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    if (leavingGroup) orca.storage.set(GROUPS_STORAGE_KEY, [...nextGroups]).catch(flash)
-  } else {
-    saveHidden(next.hidden)
-  }
+  saveSettings({
+    hidden: next.hidden,
+    ...(nextFavorites.length !== state.favorites.length || leavingGroup ? { favorites: nextFavorites } : {}),
+    ...(leavingGroup ? { groups: nextGroups } : {})
+  })
 }
 
 function unhideProjectKey(key: string): void {
   const next = unhideWithGroups(state.hidden, state.groups, key)
-  if (next.groupsChanged) {
-    setState({ hidden: next.hidden, groups: next.groups })
-    orca.storage.set(HIDDEN_KEY, next.hidden).catch(flash)
-    orca.storage.set(GROUPS_STORAGE_KEY, next.groups).catch(flash)
-    return
-  }
-  saveHidden(next.hidden)
+  saveSettings({ hidden: next.hidden, ...(next.groupsChanged ? { groups: next.groups } : {}) })
 }
 
 function showProjectSettings(anchor: HTMLElement): void {
@@ -1328,7 +1278,7 @@ function showProjectSettings(anchor: HTMLElement): void {
       dir: state.display.sortDir,
       canReset: () => state.manualOrder[bucket()].length > 0,
       onPick: (sort, sortDir) => setDisplay({ sort, sortDir }),
-      onReset: () => setManualOrder({ ...state.manualOrder, [bucket()]: [] })
+      onReset: () => saveSettings({ manualOrder: { ...state.manualOrder, [bucket()]: [] } })
     }
   })
   openRowMenu(null, box.right, box.bottom + 2, menu)
@@ -1858,21 +1808,18 @@ function drop(clientX: number, clientY: number): void {
   if (activeAction.kind === 'add-favorite') {
     const nextFavorites = addFavorite(state.favorites, activeAction.key, activeAction.targetKey, activeAction.position)
     if (!isUserGroupKey(activeAction.key) && groupOfProject(state.groups, activeAction.key)) {
-      const nextGroups = removeProjectFromGroup(state.groups, activeAction.key)
-      setState({ favorites: nextFavorites, groups: nextGroups })
-      orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-      orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
+      saveSettings({ favorites: nextFavorites, groups: removeProjectFromGroup(state.groups, activeAction.key) })
       return
     }
-    setFavorites(nextFavorites)
+    saveSettings({ favorites: nextFavorites })
     return
   }
   if (activeAction.kind === 'remove-favorite') {
-    setFavorites(removeFavorite(state.favorites, activeAction.key))
+    saveSettings({ favorites: removeFavorite(state.favorites, activeAction.key) })
     return
   }
   if (activeAction.kind === 'reorder-favorites') {
-    setFavorites(reorderFavorites(state.favorites, activeAction.draggedKey, activeAction.targetKey, activeAction.position))
+    saveSettings({ favorites: reorderFavorites(state.favorites, activeAction.draggedKey, activeAction.targetKey, activeAction.position) })
     return
   }
   if (activeAction.kind === 'hide-project') {
@@ -1923,13 +1870,10 @@ function drop(clientX: number, clientY: number): void {
           }
         }
       }
-      const patch: Partial<State> = { groups: nextGroups }
+      const patch: Partial<Settings> = { groups: nextGroups }
       if (nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
       if (nextManualOrder !== state.manualOrder) patch.manualOrder = nextManualOrder
-      setState(patch)
-      orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
-      if (patch.favorites) orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-      if (patch.manualOrder) orca.storage.set(MANUAL_ORDER_KEY, nextManualOrder).catch(flash)
+      saveSettings(patch)
     }
     return
   }
@@ -1955,13 +1899,10 @@ function drop(clientX: number, clientY: number): void {
         }
       }
     }
-    const patch: Partial<State> = { groups: nextGroups }
+    const patch: Partial<Settings> = { groups: nextGroups }
     if (nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
     if (nextManualOrder !== state.manualOrder) patch.manualOrder = nextManualOrder
-    setState(patch)
-    orca.storage.set(GROUPS_STORAGE_KEY, nextGroups).catch(flash)
-    if (patch.favorites) orca.storage.set(FAVORITES_KEY, nextFavorites).catch(flash)
-    if (patch.manualOrder) orca.storage.set(MANUAL_ORDER_KEY, nextManualOrder).catch(flash)
+    saveSettings(patch)
     return
   }
   const bucket = manualOrderBucket(state.display.group)
@@ -1975,7 +1916,7 @@ function drop(clientX: number, clientY: number): void {
     )
     .map((row) => row.node.key)
   const nextBucket = reorderProjects(state.manualOrder[bucket], visibleContainerKeys, activeAction.draggedKey, activeAction.targetKey, activeAction.position)
-  setManualOrder({ ...state.manualOrder, [bucket]: nextBucket })
+  saveSettings({ manualOrder: { ...state.manualOrder, [bucket]: nextBucket } })
 }
 
 
@@ -2140,16 +2081,16 @@ async function loadSettings(): Promise<void> {
   const read = (key: string) => retry(() => orca.storage.get(key))
   try {
     const [stored, tree, sidebar, pluginFont, display, texts, manualOrder, storedFavorites, storedHidden, storedGroups, storedAgents] = await Promise.all([
-      read(COLLAPSED_KEY),
+      read(SETTING_KEYS.collapsed),
       read(TREE_KEY),
       read(SIDEBAR_KEY),
       retry(readPluginFontCache),
-      read(DISPLAY_KEY),
+      read(SETTING_KEYS.display),
       read(TEXTS_KEY),
-      read(MANUAL_ORDER_KEY),
-      read(FAVORITES_KEY),
-      read(HIDDEN_KEY),
-      read(GROUPS_STORAGE_KEY),
+      read(SETTING_KEYS.manualOrder),
+      read(SETTING_KEYS.favorites),
+      read(SETTING_KEYS.hidden),
+      read(SETTING_KEYS.groups),
       read(INSTALLED_AGENTS_KEY)
     ])
     // Before the cached tree is drawn: a later change of font would reflow every row.
