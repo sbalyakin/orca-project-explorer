@@ -137,7 +137,8 @@ html.dark .row.current, html.dark .row.tab.in-current {
 .row.workspace .label { font-size: 13px; line-height: 20px; font-weight: 400; }
 .row.workspace.unread .label, .row.tab.unread .label { font-weight: 600; }
 .tip-tab .agent-icon { width: 14px; height: 14px; }
-.guide { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
+/* Vertical lines are borders, not 1px backgrounds: in a zoomed Orca a background comes out 2 or 3 device pixels wide by position. */
+.guide { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid; pointer-events: none; }
 /* A workspace's tabs: smaller, dimmer rows a little right of its icon, with air below the group, none above: it would move the
    workspace's row when its tabs fold. Only the open
    workspace's tabs have a background, its card. */
@@ -179,8 +180,8 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
 /* A line from under the workspace's icon along its tabs, to show whose they are. On the row, not in .tab-panel: the card's border
    there shifts the line by a part of a pixel when Orca is zoomed, and it comes out in another thickness. */
 .row.tab:not(.drop-after)::after {
-  content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(var(--row-pad) + 8px); width: 1px;
-  background: color-mix(in srgb, var(--orca-foreground) 10%, transparent); pointer-events: none;
+  content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; left: calc(var(--row-pad) + 8px); width: 0;
+  border-left: 1px solid color-mix(in srgb, var(--orca-foreground) 10%, transparent); pointer-events: none;
 }
 /* Its ends reach a little past the first and the last tab. */
 .row:not(.tab) + .row.tab:not(.drop-after)::after { top: -2px; }
@@ -199,8 +200,8 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
 .row:not(.tab):has(+ .row.tab) { border-radius: 8px 8px 0 0; }
 ${LIT_WORKSPACE} { --row-tint: var(--hover-tint); background: var(--row-tint); }
 ${LIT_TABS} { background: var(--hover-tint); }
-.guide.visible { background: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
-.guide.subtle { background: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
+.guide.visible { border-color: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
+.guide.subtle { border-color: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 .twistie, .glyph { display: grid; place-items: center; flex: none; width: 16px; height: 16px; }
 .twistie { color: var(--orca-muted-foreground); }
 .twistie svg { width: 12px; height: 12px; transition: transform .1s; }
