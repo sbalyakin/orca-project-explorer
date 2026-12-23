@@ -123,6 +123,13 @@ test('parseDisplay reads the tabs setting; settings saved before it read as on',
   assert.equal(parseDisplay(null).tabs, 'show')
 })
 
+test('parseDisplay reads what the tab rows show, all on by default', () => {
+  for (const key of ['tabIcons', 'terminalTabs', 'browserTabs', 'fileTabs'] as const) {
+    assert.equal(parseDisplay({ [key]: 'hide' })[key], 'hide')
+    assert.equal(parseDisplay({ tabs: 'show' })[key], 'show')
+  }
+})
+
 test('parseTexts keeps messageAt and chats, including chat-only entries, and drops zero or invalid values', () => {
   assert.deepEqual(
     parseTexts({

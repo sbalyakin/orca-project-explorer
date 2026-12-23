@@ -23,6 +23,8 @@ export type ViewState = RowMarks & {
   guides: GuideMode
   /** The age at the right of a workspace row (`Display options`, `Time`). */
   showTime: boolean
+  /** The icon before a tab's title (`Display options`, `Tab icons`); hidden, it leaves no cell. */
+  showTabIcons: boolean
   /** True in `Sort by: Manual` when no filter is active: project rows can be dragged within their container. */
   draggable: boolean
   /** Canonical keys of favorited projects and worktrees. */
@@ -250,7 +252,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   twistie.className = row.expandable ? `twistie${row.expanded ? ' open' : ''}` : 'twistie'
   const isFolder = node.kind === 'group' && !isUserGroup
   const showArrow = !isFolder || state.folderMark === 'arrows' || state.folderMark === 'both'
-  const showGlyph = !isFolder || state.folderMark === 'icons' || state.folderMark === 'both'
+  const showGlyph = node.kind === 'tab' ? state.showTabIcons : !isFolder || state.folderMark === 'icons' || state.folderMark === 'both'
   if (row.expandable && showArrow) twistie.appendChild(icon('chevron'))
   const glyph = document.createElement('span')
   glyph.className = 'glyph'

@@ -107,6 +107,10 @@ export type DisplayOptions = {
   density: DensityMode
   time: TimeMode
   tabs: TabsMode
+  tabIcons: TabsMode
+  terminalTabs: TabsMode
+  browserTabs: TabsMode
+  fileTabs: TabsMode
 }
 
 /** The title of each setting in the Display options window; `docs/display-options.md` must describe every one (see `docs.test.ts`). */
@@ -117,7 +121,11 @@ export const SETTING_TITLES: Record<Exclude<keyof DisplayOptions, 'sort' | 'sort
   guides: 'Tree guides',
   density: 'Density',
   time: 'Activity time',
-  tabs: 'Tabs'
+  tabs: 'Tabs',
+  tabIcons: 'Tab icons',
+  terminalTabs: 'Terminal tabs',
+  browserTabs: 'Browser tabs',
+  fileTabs: 'File tabs'
 }
 
 export const DEFAULT_DISPLAY: DisplayOptions = {
@@ -129,13 +137,18 @@ export const DEFAULT_DISPLAY: DisplayOptions = {
   guides: DEFAULT_GUIDES,
   density: DEFAULT_DENSITY,
   time: DEFAULT_TIME,
-  tabs: DEFAULT_TABS
+  tabs: DEFAULT_TABS,
+  tabIcons: DEFAULT_TABS,
+  terminalTabs: DEFAULT_TABS,
+  browserTabs: DEFAULT_TABS,
+  fileTabs: DEFAULT_TABS
 }
 
 /** The saved choice; anything unreadable gives the default. */
 export function parseDisplay(stored: unknown): DisplayOptions {
   const saved = typeof stored === 'object' && stored !== null ? (stored as Record<string, unknown>) : {}
   const sort = SORT_MODES.find((mode) => mode === saved.sort) ?? DEFAULT_SORT
+  const shown = (value: unknown): TabsMode => TABS_MODES.find((mode) => mode === value) ?? DEFAULT_TABS
   return {
     group: GROUP_MODES.find((mode) => mode === saved.group) ?? DEFAULT_GROUP,
     sort,
@@ -145,7 +158,11 @@ export function parseDisplay(stored: unknown): DisplayOptions {
     guides: GUIDE_MODES.find((mode) => mode === saved.guides) ?? DEFAULT_GUIDES,
     density: DENSITY_MODES.find((mode) => mode === saved.density) ?? DEFAULT_DENSITY,
     time: TIME_MODES.find((mode) => mode === saved.time) ?? DEFAULT_TIME,
-    tabs: TABS_MODES.find((mode) => mode === saved.tabs) ?? DEFAULT_TABS
+    tabs: shown(saved.tabs),
+    tabIcons: shown(saved.tabIcons),
+    terminalTabs: shown(saved.terminalTabs),
+    browserTabs: shown(saved.browserTabs),
+    fileTabs: shown(saved.fileTabs)
   }
 }
 

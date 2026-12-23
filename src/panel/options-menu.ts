@@ -1,5 +1,5 @@
 // The "Display options" window under the gear: drawn like Orca's "Workspace options" popover.
-import { DENSITY_LABELS, DENSITY_MODES, DETAIL_LABELS, DETAIL_MODES, FOLDER_MARKS, FOLDER_MARK_LABELS, GROUP_LABELS, GROUP_MODES, GUIDE_LABELS, GUIDE_MODES, SETTING_TITLES, SORT_LABELS, SORT_MODES, defaultSortDirection, hasSortDirection, type DensityMode, type DetailMode, type FolderMark, type GroupMode, type GuideMode, type SortDirection, type SortMode, type TabsMode, type TimeMode } from './display'
+import { DENSITY_LABELS, DENSITY_MODES, DETAIL_LABELS, DETAIL_MODES, FOLDER_MARKS, FOLDER_MARK_LABELS, GROUP_LABELS, GROUP_MODES, GUIDE_LABELS, GUIDE_MODES, SETTING_TITLES, SORT_LABELS, SORT_MODES, defaultSortDirection, hasSortDirection, type DensityMode, type DetailMode, type DisplayOptions, type FolderMark, type GroupMode, type GuideMode, type SortDirection, type SortMode, type TabsMode, type TimeMode } from './display'
 import { icon, type IconName } from './icons'
 import { closePopover } from './menu'
 import { setTip } from './tooltip'
@@ -23,7 +23,18 @@ export type OptionsMenuOptions = {
   onTime: (mode: TimeMode) => void
   tabs: TabsMode
   onTabs: (mode: TabsMode) => void
+  tabParts: Pick<DisplayOptions, TabPart>
+  onTabPart: (patch: Partial<Pick<DisplayOptions, TabPart>>) => void
 }
+
+/** What the tab rows show, switched one by one while `Tabs` is on. */
+const TAB_PARTS = [
+  ['tabIcons', 'Icons before tab titles', 'fileImage'],
+  ['terminalTabs', 'Terminals, also those with an agent', 'squareTerminal'],
+  ['browserTabs', 'Browser pages', 'browser'],
+  ['fileTabs', 'Files and diffs', 'file']
+] as const
+type TabPart = (typeof TAB_PARTS)[number][0]
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag)
@@ -116,6 +127,12 @@ function toggleRow(title: string, tip: string, glyph: IconName, checked: boolean
   return button
 }
 
+function separator(): HTMLElement {
+  const line = el('div', 'menu-separator')
+  line.setAttribute('role', 'separator')
+  return line
+}
+
 function popover(name: string, ...children: HTMLElement[]): HTMLElement {
   const root = el('div', 'menu options')
   root.setAttribute('role', 'dialog')
@@ -136,12 +153,24 @@ function popover(name: string, ...children: HTMLElement[]): HTMLElement {
 }
 
 export function buildOptionsMenu(options: OptionsMenuOptions): HTMLElement {
+  const tabParts = el('div', 'options-nested')
+  tabParts.hidden = options.tabs !== 'show'
+  tabParts.append(
+    ...TAB_PARTS.map(([key, tip, glyph]) =>
+      toggleRow(SETTING_TITLES[key], tip, glyph, options.tabParts[key] === 'show', (on) => options.onTabPart({ [key]: on ? 'show' : 'hide' }))
+    )
+  )
   return popover(
     'Display options',
     ...segmented(SETTING_TITLES.density, DENSITY_MODES, DENSITY_LABELS, options.density, options.onDensity),
     ...segmented(SETTING_TITLES.detail, DETAIL_MODES, DETAIL_LABELS, options.detail, options.onDetail),
     toggleRow(SETTING_TITLES.time, 'Time since last activity', 'clock', options.time === 'show', (on) => options.onTime(on ? 'show' : 'hide')),
-    toggleRow(SETTING_TITLES.tabs, 'Open tabs under each workspace', 'appWindow', options.tabs === 'show', (on) => options.onTabs(on ? 'show' : 'hide'))
+    separator(),
+    toggleRow(SETTING_TITLES.tabs, 'Open tabs under each workspace', 'appWindow', options.tabs === 'show', (on) => {
+      tabParts.hidden = !on
+      options.onTabs(on ? 'show' : 'hide')
+    }),
+    tabParts
   )
 }
 
@@ -156,8 +185,6 @@ export function buildProjectsMenu(options: ProjectsMenuOptions): HTMLElement {
   )
   // `Reset manual order` depends on the grouping, so the sort list is refreshed when that changes.
   const sort = sortSection(options.sort)
-  const separator = el('div', 'menu-separator')
-  separator.setAttribute('role', 'separator')
   return popover(
     'Project settings',
     ...segmented(SETTING_TITLES.group, GROUP_MODES, GROUP_LABELS, options.group, (mode) => {
@@ -166,7 +193,7 @@ export function buildProjectsMenu(options: ProjectsMenuOptions): HTMLElement {
       sort.sync()
     }),
     folderOptions,
-    separator,
+    separator(),
     sort.element
   )
 }
@@ -214,8 +241,6 @@ function sortSection(options: SortMenuOptions): { element: HTMLElement; sync: ()
     return { mode, button, radio, label }
   })
 
-  const resetSeparator = el('div', 'menu-separator')
-  resetSeparator.setAttribute('role', 'separator')
   const resetButton = el('button', 'menu-item')
   resetButton.type = 'button'
   resetButton.tabIndex = -1
@@ -230,7 +255,7 @@ function sortSection(options: SortMenuOptions): { element: HTMLElement; sync: ()
     options.onReset()
     sync()
   })
-  root.append(resetSeparator, resetButton)
+  root.append(separator(), resetButton)
 
   const sync = (): void => {
     for (const { mode, button, radio, label } of items) {

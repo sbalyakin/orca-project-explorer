@@ -148,7 +148,7 @@ html.dark .row.current, html.dark .row.tab.in-current {
 .row.tab .label { font-size: 11px; line-height: 16px; color: color-mix(in srgb, var(--orca-foreground) 75%, transparent); }
 html.dark .row.tab .label { color: color-mix(in srgb, var(--orca-foreground) 65%, transparent); }
 .row.tab:is(.current-tab, :hover, .menu-target) .label, html.dark .row.tab:is(.current-tab, :hover, .menu-target) .label { color: var(--orca-foreground); }
-.row.tab .glyph { margin-left: 14px; }
+.row.tab .tab-panel + * { margin-left: 14px; } /* the icon, or what stands first without it */
 .row.tab .glyph svg, .row.tab .glyph .agent-icon { width: 12px; height: 12px; }
 .favicon { object-fit: contain; border-radius: 2px; }
 /* Tailwind's blue-500 in both themes, as Orca's globe. */
@@ -461,6 +461,7 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
   background: var(--orca-background); box-shadow: 0 1px 2px rgb(0 0 0 / .08); transition: transform .15s;
 }
 .options-toggle.on .switch-thumb { transform: translateX(10px); }
+.options-nested { padding-left: 22px; }
 .menu-empty { padding: 5px 10px; opacity: .4; }
 .edit-form { display: flex; flex-direction: column; gap: 8px; padding: 0 2px 2px; }
 .edit-label { display: flex; flex-direction: column; gap: 4px; padding: 0 6px; color: var(--orca-muted-foreground); font-size: 11px; font-weight: 600; }

@@ -43,7 +43,7 @@ import { allCollapsed, canRename, filterNodes, foldKey, keepLooks, navigate, pro
 import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordChats, recordPane, workspaceIds, type PaneStates } from './monitoring'
 import { lookFor, parseLooks } from './sidebar'
 import { CSS } from './style'
-import { closeQuestion, NO_TABS, tabReader, terminalCloseNote, type RowNode, type TabNode, type TabsView } from './tab-rows'
+import { closeQuestion, hiddenTabKinds, NO_TABS, tabReader, terminalCloseNote, type RowNode, type TabNode, type TabsView } from './tab-rows'
 import { shrinkImages } from './thumbs'
 import { installTooltips, setTip } from './tooltip'
 import { signatureOf, treeReader } from './tree-reader'
@@ -170,7 +170,7 @@ function tabsShown(): boolean {
 }
 
 function tabsView(): TabsView {
-  return tabsShown() ? { byWorkspace: state.tabs, agents: tabAgents, panes } : NO_TABS
+  return tabsShown() ? { byWorkspace: state.tabs, agents: tabAgents, panes, hidden: hiddenTabKinds(activeDisplay()) } : NO_TABS
 }
 
 function syncFoldButton(nodes: readonly TreeNode[]): void {
@@ -403,6 +403,7 @@ function render(scrollToSelected = false): void {
           folderMark: display.folders,
           guides: 'none',
           showTime: display.time === 'show',
+          showTabIcons: display.tabIcons === 'show',
           draggable: false,
           favorites: favoritesSet,
           favoritesDraggable,
@@ -441,6 +442,7 @@ function render(scrollToSelected = false): void {
           folderMark: display.folders,
           guides: 'none',
           showTime: display.time === 'show',
+          showTabIcons: display.tabIcons === 'show',
           draggable: false,
           favorites: favoritesSet,
           favoritesDraggable,
@@ -482,6 +484,7 @@ function render(scrollToSelected = false): void {
       folderMark: display.folders,
       guides: display.group === 'folder' ? display.guides : 'none',
       showTime: display.time === 'show',
+      showTabIcons: display.tabIcons === 'show',
       draggable: dragOpts.manualReorder,
       favorites: favoritesSet,
       favoritesDraggable: dragOpts.favoritesEnabled,
@@ -1357,6 +1360,8 @@ function showOptions(anchor: HTMLElement): void {
         remarkTree()
       }
     },
+    tabParts: state.display,
+    onTabPart: setDisplay,
     onDetail: (detail) => {
       setDisplay({ detail })
       if (needsAgentText(detail)) loadTitles(true)

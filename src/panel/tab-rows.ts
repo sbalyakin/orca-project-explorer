@@ -1,6 +1,7 @@
 // The tabs under a workspace row: what each row shows and offers. Pure: no DOM.
 // Tabs are not `children` of a workspace node, since a workspace with children is a project that only folds (`isProjectFolder`).
-import { isOpenable, type AgentState, type Attention, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTab, type WorkspaceTabs } from '../types'
+import { isOpenable, type AgentState, type Attention, type TabAgent, type TabKind, type TreeNode, type WorkspaceNode, type WorkspaceTab, type WorkspaceTabs } from '../types'
+import type { DisplayOptions } from './display'
 import type { PaneStates } from './monitoring'
 import { isRateLimited } from './retry'
 
@@ -9,10 +10,21 @@ export type TabsView = {
   byWorkspace: Readonly<Record<string, readonly WorkspaceTab[]>>
   agents: readonly TabAgent[]
   panes: PaneStates
+  /** Kinds of tabs that get no row. */
+  hidden?: ReadonlySet<TabKind>
 }
 
 /** No tab rows: the `Tabs` switch is off. */
 export const NO_TABS: TabsView = { byWorkspace: {}, agents: [], panes: new Map() }
+
+/** The kinds of tabs switched off in Display options; a terminal with an agent in it is still a terminal. */
+export function hiddenTabKinds({ terminalTabs, browserTabs, fileTabs }: Pick<DisplayOptions, 'terminalTabs' | 'browserTabs' | 'fileTabs'>): Set<TabKind> {
+  const hidden = new Set<TabKind>()
+  if (terminalTabs === 'hide') hidden.add('terminal')
+  if (browserTabs === 'hide') hidden.add('browser')
+  if (fileTabs === 'hide') hidden.add('file')
+  return hidden
+}
 
 /** A tab's row. It is neither a folder nor a workspace, so code that reads `Row.node` must tell all three apart. */
 export type TabNode = {
@@ -104,7 +116,7 @@ function tabNode(parent: WorkspaceNode, tab: WorkspaceTab, { agents, panes }: Ta
 
 /** The tab rows of a node; only a workspace that opens on a click has any. */
 export function shownTabs(node: TreeNode, tabs: TabsView): TabNode[] {
-  return isOpenable(node) ? (tabs.byWorkspace[node.workspaceId] ?? []).map((tab) => tabNode(node, tab, tabs)) : []
+  return isOpenable(node) ? (tabs.byWorkspace[node.workspaceId] ?? []).filter(({ kind }) => !tabs.hidden?.has(kind)).map((tab) => tabNode(node, tab, tabs)) : []
 }
 
 /** The list with `tabId` as its workspace's active tab; tabs that need no change stay the same objects. */

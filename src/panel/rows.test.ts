@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { isOpenable, type Attention, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTab } from '../types'
-import { closeQuestion, type TabsView } from './tab-rows'
+import { closeQuestion, hiddenTabKinds, type TabsView } from './tab-rows'
 import { allCollapsed, canRename, containerKeys, foldKey, isCurrentRow, isInCurrentCard, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, isUnreadRow, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
 
 function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): WorkspaceNode {
@@ -106,7 +106,7 @@ test('switching workspaces alone updates both workspaces but not the folding par
 
 const view = {
   selectedKey: null, currentWorkspaceId: null, menuKey: null, detailMode: 'branch', folderMark: 'arrows',
-  guides: 'none', showTime: true, draggable: false, favoritesDraggable: true,
+  guides: 'none', showTime: true, showTabIcons: true, draggable: false, favoritesDraggable: true,
   hiddenDraggable: true, titles: new Map(), favorites: new Set<string>()
 } as const
 
@@ -259,6 +259,18 @@ test('Collapse all folds tabs with the folders, and Expand all opens them again'
   assert.deepEqual([...toggleAllCollapsed(nodes, folded, tabs)].sort(), [copy, 'tabs-open:ws:q'])
   // A list with no folders still has tabs to fold.
   assert.deepEqual([...toggleAllCollapsed([ws('q', 'plain')], opened('ws:q'), tabs)], [])
+})
+
+test('a kind of tab switched off has no rows, and a workspace left without any does not fold', () => {
+  const list = [chatTab('a'), terminalTab('t'), { ...chatTab('b'), kind: 'browser' as const, title: 'Page' }, { ...chatTab('c'), kind: 'file' as const, title: 'a.ts' }]
+  const on = { terminalTabs: 'show', browserTabs: 'show', fileTabs: 'show' } as const
+  const shown = (patch: Partial<Parameters<typeof hiddenTabKinds>[0]>, tabs = list) =>
+    visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: tabs }, { hidden: hiddenTabKinds({ ...on, ...patch }) }))
+  assert.deepEqual(labels(shown({})), ['plain', '  Chat a', '  Terminal t', '  Page', '  a.ts'])
+  assert.deepEqual(labels(shown({ terminalTabs: 'hide' })), ['plain', '  Chat a', '  Page', '  a.ts'])
+  assert.deepEqual(labels(shown({ browserTabs: 'hide' })), ['plain', '  Chat a', '  Terminal t', '  a.ts'])
+  assert.deepEqual(labels(shown({ fileTabs: 'hide' })), ['plain', '  Chat a', '  Terminal t', '  Page'])
+  assert.equal(shown({ terminalTabs: 'hide' }, [terminalTab('t')])[0].expandable, false)
 })
 
 /** The tab rows of one workspace `q`. */

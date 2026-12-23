@@ -66,3 +66,19 @@ Segments `None`, `Branch` (default), `Title`, `Message`. Text for a workspace ro
 ### `Tabs`
 
 `show` (default since 2026-12-22, user request; `hide` before) / `hide` (`TabsMode`): a switch row like `Activity time`. `show` lists each workspace's open tabs under its row (`tab-rows.md`; data and polling in `tabs.md`). `hide` sends no `tabs.load` at all. The whole display object is saved at once, so anyone who changed any option while the default was `hide` keeps `hide`. The ages on tab rows follow `Activity time`. Not checked on the live panel.
+
+A line separates `Tabs` and its switches from the settings above, as between the sections of Orca's window (2026-12-23, user request). The four switches below stand under `Tabs` and show only while it is on (2026-12-23, user request). Each is `show` (default) / `hide`. They only filter what is drawn: hidden tabs are still read, so a switch applies at once and chat marks stay right. A workspace whose tabs are all hidden does not fold. Not checked on the live panel.
+
+### `Tab icons`
+
+The icon before the title of every tab, whatever its kind (only chats at first; widened the same day, user request). Hidden, it leaves no cell, so the title moves left, as with `Folders`. The tooltip keeps the icon; the pin, fork and git marks stay.
+
+### `Terminal tabs`
+
+Also hides terminals with an agent in them; the agent's status still shows on the workspace's row.
+
+### `Browser tabs`
+
+### `File tabs`
+
+Files and diffs. Tabs of an unknown kind have no switch and always show.
