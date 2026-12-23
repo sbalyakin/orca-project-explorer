@@ -12,7 +12,6 @@ import {
   isHiddenCopy,
   parseCollapsed,
   parseHidden,
-  pruneHidden,
   removeHidden,
   resolveReveal,
   splitSections
@@ -42,12 +41,6 @@ test('addHidden and removeHidden are idempotent and strip prefixes', () => {
   assert.equal(isHiddenCopy('hidden:p1'), true)
   assert.equal(isHiddenCopy('p1'), false)
   assert.equal(canonicalHiddenKey('hidden:p1'), 'p1')
-})
-
-test('pruneHidden drops keys absent from the tree and returns null when unchanged', () => {
-  const tree = [folder('f', 'work', [ws('p1', 'alpha', { children: [ws('wt1', 'feat', { linked: true })] })])]
-  assert.equal(pruneHidden(['p1'], tree), null)
-  assert.deepEqual(pruneHidden(['p1', 'gone', 'wt1'], tree), ['p1'])
 })
 
 test('parseCollapsed defaults to collapsing Hidden when no stored state exists', () => {

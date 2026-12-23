@@ -3,7 +3,7 @@
 import type {} from 'orca/frame'
 import '../protocol'
 import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTabs } from '../types'
-import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, pruneTitles, recordTitle, settingsWritable, type DisplayOptions, type SettingsLoad, type WorkspaceTexts } from './display'
+import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, recordTitle, settingsWritable, type DisplayOptions, type SettingsLoad, type WorkspaceTexts } from './display'
 import { agentLabel, defaultAgents, parseStoredAgents } from './agents'
 import { agentIcon, icon, projectIcon, type IconName } from './icons'
 import { readPluginFontCache, restorePluginFont, syncPluginFont } from './fontload'
@@ -16,7 +16,7 @@ import { groupTree } from './grouping'
 import { NEUTRAL_GROUP_COLOR } from './group-color'
 import { dropBand, dropLineDepth, isProjectRow, projectsDragOptions, resolveDropAction, showsCreateGroupHint, type DragSection, type DragSource, type DropAction, type DropTargetInfo } from './drag-drop'
 import { rowLayout } from './layout'
-import { FAVORITES_SECTION_KEY, addFavorite, canonicalKey, isFavoriteCopy, isInFavoriteGroup, parseFavorites, pruneFavorites, removeFavorite, reorderFavorites, toggleFavorite } from './favorites'
+import { FAVORITES_SECTION_KEY, addFavorite, canonicalKey, isFavoriteCopy, isInFavoriteGroup, parseFavorites, removeFavorite, reorderFavorites, toggleFavorite } from './favorites'
 import {
   GROUPS_STORAGE_KEY,
   createGroup,
@@ -28,7 +28,6 @@ import {
   moveProjectToGroup,
   parseGroups,
   projectGroupMenu,
-  pruneGroups,
   removeProjectFromGroup,
   removeProjectFromGroupWithFavorites,
   replaceInManualOrder,
@@ -37,8 +36,8 @@ import {
   unhideWithGroups,
   type UserGroup
 } from './groups'
-import { HIDDEN_SECTION_KEY, hasRowActions, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, pruneHidden, resolveReveal, splitSections } from './hidden'
-import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, pruneManualOrder, reorderProjects, type ManualOrder } from './manual-order'
+import { HIDDEN_SECTION_KEY, hasRowActions, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, resolveReveal, splitSections } from './hidden'
+import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, reorderProjects, type ManualOrder } from './manual-order'
 import { allCollapsed, canRename, filterNodes, foldKey, keepLooks, navigate, projectOf, projectsOf, rowMarksOnly, setFolded, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
 import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordChats, recordPane, workspaceIds, type PaneStates } from './monitoring'
 import { lookFor, parseLooks } from './sidebar'
@@ -698,20 +697,7 @@ const { request: loadTree, poll: pollTree } = treeReader({
     const ids = workspaceIds(loaded.nodes)
     prunePanes(panes, knownWorkspaceIds, ids)
     knownWorkspaceIds = ids
-    pruneTitles(titles, ids)
-    if (!loaded.demoFavorites && settingsWritable(state.settings)) {
-      const presentProjectKeys = new Set(projectsOf(loaded.nodes).map((project) => project.key))
-      const prunedGroups = pruneGroups(state.groups, presentProjectKeys)
-      const activeGroups = prunedGroups ?? state.groups
-      if (prunedGroups) saveGroups(prunedGroups)
-      const validGroupKeys = new Set(activeGroups.map((group) => groupKey(group.id)))
-      const prunedOrder = pruneManualOrder(state.manualOrder, new Set([...presentProjectKeys, ...validGroupKeys]))
-      if (prunedOrder) setManualOrder(prunedOrder)
-      const prunedFavorites = pruneFavorites(state.favorites, loaded.nodes, validGroupKeys)
-      if (prunedFavorites) setFavorites(prunedFavorites)
-      const prunedHidden = pruneHidden(state.hidden, loaded.nodes, validGroupKeys)
-      if (prunedHidden) saveHidden(prunedHidden)
-    }
+    // Saved settings and texts keep what is missing here: an absent project may come back (docs/decisions.md).
     const tree = { ...loaded, nodes: applyMonitoring(loaded.nodes, panes) }
     if (loadErrorOwner !== null) clearFooter(loadErrorOwner)
     // A worker just started has no icons yet; keep the ones on screen until `tree.changed`.
@@ -824,7 +810,8 @@ function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y
     ? projectGroupMenu(
         state.groups.filter((group) => !state.hidden.includes(groupKey(group.id))),
         node.key,
-        activeDisplay().group
+        activeDisplay().group,
+        new Set(projectsOf(state.tree?.nodes ?? []).map((project) => project.key))
       )
     : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
   let submenuCloseTimer = 0
@@ -2143,7 +2130,6 @@ function cachedTree(stored: unknown): Partial<State> {
 /** Reads the saved settings; Orca may refuse reads for a while after a burst of reloads, so each one is retried. */
 async function loadSettings(): Promise<void> {
   setState({ settings: 'loading' })
-  let loadedEarly = false
   const read = (key: string) => retry(() => orca.storage.get(key))
   try {
     const [stored, tree, sidebar, pluginFont, display, texts, manualOrder, storedFavorites, storedHidden, storedGroups, storedAgents] = await Promise.all([
@@ -2165,7 +2151,7 @@ async function loadSettings(): Promise<void> {
     sidebarLooks = parseLooks(sidebar)
     applySidebar()
     const cachedAgents = parseStoredAgents(storedAgents)
-    loadedEarly = state.tree !== null
+    const loadedEarly = state.tree !== null
     setState({
       collapsed: parseCollapsed(stored),
       display: parseDisplay(display),
@@ -2183,10 +2169,7 @@ async function loadSettings(): Promise<void> {
     if (state.currentWorkspaceId && (loadedEarly || !state.selectedKey)) reveal(state.currentWorkspaceId)
   } catch (error: unknown) {
     setState({ settings: { failed: errorText(error) } })
-    return
   }
-  // A load that finished while the settings were unknown skipped pruning; run it again.
-  if (loadedEarly) reloadSoon()
 }
 
 async function start(): Promise<void> {

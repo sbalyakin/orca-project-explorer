@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { manualOrderBucket, parseManualOrder, pruneManualOrder, reorderProjects } from './manual-order'
+import { manualOrderBucket, parseManualOrder, reorderProjects } from './manual-order'
 
 test('manualOrderBucket separates folder from none and status', () => {
   assert.equal(manualOrderBucket('folder'), 'folder')
@@ -11,12 +11,6 @@ test('parseManualOrder keeps unique non-empty strings and defaults to empty', ()
   assert.deepEqual(parseManualOrder(null), { folder: [], flat: [] })
   assert.deepEqual(parseManualOrder(['a']), { folder: [], flat: [] })
   assert.deepEqual(parseManualOrder({ folder: ['a', '', 'b', 'a', 42], flat: ['c'] }), { folder: ['a', 'b'], flat: ['c'] })
-})
-
-test('pruneManualOrder drops gone projects and returns null when unchanged', () => {
-  const order = { folder: ['a', 'b'], flat: ['b', 'c'] }
-  assert.equal(pruneManualOrder(order, new Set(['a', 'b', 'c'])), null)
-  assert.deepEqual(pruneManualOrder(order, new Set(['a', 'c'])), { folder: ['a'], flat: ['c'] })
 })
 
 test('reorderProjects seeds an empty order from the visible container', () => {

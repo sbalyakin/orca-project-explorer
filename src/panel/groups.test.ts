@@ -12,7 +12,6 @@ import {
   moveProjectToGroup,
   parseGroups,
   projectGroupMenu,
-  pruneGroups,
   removeProjectFromGroup,
   removeProjectFromGroupWithFavorites,
   replaceInManualOrder,
@@ -154,15 +153,6 @@ test('createGroup allows duplicate names and editGroup keeps the group id', () =
   assert.deepEqual(renamed![0].projects, ['p1'])
 })
 
-test('pruneGroups drops missing project keys and deletes groups left empty', () => {
-  const groups: UserGroup[] = [
-    { id: 'g1', name: 'One', projects: ['p1', 'p2'] },
-    { id: 'g2', name: 'Two', projects: ['p3'] }
-  ]
-  assert.equal(pruneGroups(groups, new Set(['p1', 'p2', 'p3'])), null)
-  assert.deepEqual(pruneGroups(groups, new Set(['p1'])), [{ id: 'g1', name: 'One', projects: ['p1'] }])
-})
-
 test('a group whose last project leaves via move or removal is deleted', () => {
   const groups: UserGroup[] = [
     { id: 'g1', name: 'Solo', projects: ['p1'] },
@@ -178,6 +168,10 @@ test('replaceInManualOrder places a newly created group at the project slot', ()
   const order = ['p1', 'p2', 'p3']
   assert.deepEqual(replaceInManualOrder(order, order, 'p2', 'group:g1'), ['p1', 'group:g1', 'p3'])
   assert.deepEqual(replaceInManualOrder([], ['p1', 'p2', 'p3'], 'p2', 'group:g1'), ['p1', 'group:g1', 'p3'])
+})
+
+test('replaceInManualOrder keeps absent projects in their slots when the project has no saved slot', () => {
+  assert.deepEqual(replaceInManualOrder(['p1', 'gone', 'p2'], ['p1', 'p2', 'p3', 'p4'], 'p3', 'group:g1'), ['p1', 'gone', 'p2', 'group:g1', 'p4'])
 })
 
 test('ungroup deletes the group and leaves projects in Projects, Favorites at slot, or Hidden', () => {
@@ -473,13 +467,13 @@ test('projectGroupMenu returns New group and Move to group for ungrouped project
   const g2: UserGroup = { id: 'g2', name: 'Beta', projects: ['p2'] }
 
   // With existing groups: New group… shown, Move to group lists all existing groups, no Remove from group.
-  const withGroups = projectGroupMenu([g1, g2], 'p3', 'none')
+  const withGroups = projectGroupMenu([g1, g2], 'p3', 'none', new Set(['p1', 'p2', 'p3']))
   assert.equal(withGroups.showNewGroup, true)
   assert.equal(withGroups.showRemoveFromGroup, false)
   assert.deepEqual(withGroups.moveToGroups, [g1, g2])
 
   // With no groups at all: New group… shown, Move to group omitted (empty list).
-  const noGroups = projectGroupMenu([], 'p3', 'none')
+  const noGroups = projectGroupMenu([], 'p3', 'none', new Set(['p3']))
   assert.equal(noGroups.showNewGroup, true)
   assert.equal(noGroups.showRemoveFromGroup, false)
   assert.deepEqual(noGroups.moveToGroups, [])
@@ -490,35 +484,46 @@ test('projectGroupMenu returns Remove from group and other groups for grouped pr
   const g2: UserGroup = { id: 'g2', name: 'Beta', projects: ['p2'] }
 
   // Multiple groups: no New group…, Remove from group shown, Move to group lists only other groups.
-  const withOther = projectGroupMenu([g1, g2], 'p1', 'none')
+  const loaded = new Set(['p1', 'p2'])
+  const withOther = projectGroupMenu([g1, g2], 'p1', 'none', loaded)
   assert.equal(withOther.showNewGroup, false)
   assert.equal(withOther.showRemoveFromGroup, true)
   assert.deepEqual(withOther.moveToGroups, [g2])
 
   // Also works for a favorited copy key (`fav:p1`).
-  const favCopy = projectGroupMenu([g1, g2], 'fav:p1', 'none')
+  const favCopy = projectGroupMenu([g1, g2], 'fav:p1', 'none', loaded)
   assert.equal(favCopy.showNewGroup, false)
   assert.equal(favCopy.showRemoveFromGroup, true)
   assert.deepEqual(favCopy.moveToGroups, [g2])
 
   // Only one group: no New group…, Remove from group shown, Move to group omitted (empty list).
-  const onlyGroup = projectGroupMenu([g1], 'p1', 'none')
+  const onlyGroup = projectGroupMenu([g1], 'p1', 'none', loaded)
   assert.equal(onlyGroup.showNewGroup, false)
   assert.equal(onlyGroup.showRemoveFromGroup, true)
   assert.deepEqual(onlyGroup.moveToGroups, [])
+})
+
+test('projectGroupMenu leaves out of Move to group a group with no project in the loaded tree', () => {
+  const g1: UserGroup = { id: 'g1', name: 'Alpha', projects: ['p1', 'gone1'] }
+  const g2: UserGroup = { id: 'g2', name: 'Absent', projects: ['gone2', 'gone3'] }
+  const g3: UserGroup = { id: 'g3', name: 'Partly', projects: ['gone4', 'p2'] }
+  const loaded = new Set(['p1', 'p2', 'p3'])
+  assert.deepEqual(projectGroupMenu([g1, g2, g3], 'p3', 'none', loaded).moveToGroups, [g1, g3])
+  assert.deepEqual(projectGroupMenu([g1, g2, g3], 'p1', 'none', loaded).moveToGroups, [g3])
 })
 
 test('projectGroupMenu hides all group items in Folder and Status modes', () => {
   const g1: UserGroup = { id: 'g1', name: 'Alpha', projects: ['p1'] }
   const g2: UserGroup = { id: 'g2', name: 'Beta', projects: ['p2'] }
 
+  const loaded = new Set(['p1', 'p2', 'p3'])
   for (const mode of ['folder', 'status'] as const) {
-    assert.deepEqual(projectGroupMenu([g1, g2], 'p3', mode), {
+    assert.deepEqual(projectGroupMenu([g1, g2], 'p3', mode, loaded), {
       showNewGroup: false,
       showRemoveFromGroup: false,
       moveToGroups: []
     })
-    assert.deepEqual(projectGroupMenu([g1, g2], 'p1', mode), {
+    assert.deepEqual(projectGroupMenu([g1, g2], 'p1', mode, loaded), {
       showNewGroup: false,
       showRemoveFromGroup: false,
       moveToGroups: []

@@ -189,11 +189,6 @@ export function recordTitle(texts: WorkspaceTexts, event: TitleEvent): boolean {
   return true
 }
 
-/** Forgets workspaces that are no longer in the tree. */
-export function pruneTitles(texts: WorkspaceTexts, present: ReadonlySet<string>): void {
-  for (const id of texts.keys()) if (!present.has(id)) texts.delete(id)
-}
-
 /** The text after a row's name; only a workspace has one. */
 export function detailFor(node: TreeNode, mode: DetailMode, texts: ReadonlyMap<string, AgentText>): string | undefined {
   if (node.kind !== 'workspace' || isProjectFolder(node)) return undefined

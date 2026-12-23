@@ -1,4 +1,4 @@
-// Hidden projects section: pure state helpers, splitting, pruning, header attention and reveal. No DOM.
+// Hidden projects section: pure state helpers, splitting, header attention and reveal. No DOM.
 import { isOpenable, type Attention, type GroupNode, type TreeNode, type WorkspaceNode } from '../types'
 import { buildFavoritesSection, canonicalKey, excludeFavorites } from './favorites'
 import { groupKey, type UserGroup } from './groups'
@@ -59,18 +59,6 @@ export function removeHidden(hidden: readonly string[], key: string): string[] {
   const canonical = canonicalHiddenKey(key)
   if (!hidden.includes(canonical)) return [...hidden]
   return hidden.filter((item) => item !== canonical)
-}
-
-/** Drops hidden keys that no longer exist as projects in the tree (or in `validGroupKeys`). Returns null when nothing changed. */
-export function pruneHidden(
-  hidden: readonly string[],
-  nodes: readonly TreeNode[],
-  validGroupKeys?: ReadonlySet<string>
-): string[] | null {
-  if (hidden.length === 0) return null
-  const valid = new Set(projectsOf(nodes).map((project) => project.key))
-  const kept = hidden.filter((key) => valid.has(key) || (validGroupKeys?.has(key) ?? false))
-  return kept.length === hidden.length ? null : kept
 }
 
 function collectNodeKeys(node: TreeNode, out: Set<string>): void {

@@ -1,4 +1,4 @@
-// User-made project groups: pure state helpers, parsing, pruning, creation, editing, and ungrouping. No DOM.
+// User-made project groups: pure state helpers, parsing, creation, editing, and ungrouping. No DOM.
 import { normalizeGroupColor, rowGroupColor } from './group-color'
 import { canonicalHiddenKey } from './hidden'
 import type { ManualOrder } from './manual-order'
@@ -92,27 +92,32 @@ export type ProjectGroupMenu = {
   moveToGroups: UserGroup[]
 }
 
-/** Decides which group items a project row menu shows and which target groups `Move to group` lists. */
+/**
+ * Decides which group items a project row menu shows and which target groups `Move to group` lists:
+ * a group with none of its projects in `loadedProjectKeys` is not drawn, so it is not offered.
+ */
 export function projectGroupMenu(
   groups: readonly UserGroup[],
   projectKey: string,
-  groupMode: 'folder' | 'status' | 'none'
+  groupMode: 'folder' | 'status' | 'none',
+  loadedProjectKeys: ReadonlySet<string>
 ): ProjectGroupMenu {
   if (groupMode !== 'none') {
     return { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
   }
   const current = groupOfProject(groups, projectKey)
+  const drawn = groups.filter((group) => group.projects.some((key) => loadedProjectKeys.has(key)))
   if (current) {
     return {
       showNewGroup: false,
       showRemoveFromGroup: true,
-      moveToGroups: groups.filter((group) => group.id !== current.id)
+      moveToGroups: drawn.filter((group) => group.id !== current.id)
     }
   }
   return {
     showNewGroup: true,
     showRemoveFromGroup: false,
-    moveToGroups: [...groups]
+    moveToGroups: drawn
   }
 }
 
@@ -216,23 +221,9 @@ export function moveProjectToGroup(
   return result
 }
 
-/** Drops project keys no longer present in the tree and deletes groups left empty. Returns `null` when unchanged. */
-export function pruneGroups(groups: readonly UserGroup[], presentProjectKeys: ReadonlySet<string>): UserGroup[] | null {
-  if (groups.length === 0) return null
-  let changed = false
-  const kept: UserGroup[] = []
-  for (const group of groups) {
-    const projects = group.projects.filter((key) => presentProjectKeys.has(key))
-    if (projects.length !== group.projects.length) changed = true
-    if (projects.length > 0) kept.push(projects.length === group.projects.length ? group : { ...group, projects })
-    else changed = true
-  }
-  return changed ? kept : null
-}
-
 /**
  * Replaces `projectKey` with `nextKey` in the manual order so a newly created group takes the project's slot.
- * If `projectKey` is not yet in `currentOrder`, seeds the order from `visibleTopKeys` with `projectKey` replaced.
+ * If `projectKey` is not yet in `currentOrder`, first adds the missing `visibleTopKeys` to its end, with `projectKey` replaced.
  */
 export function replaceInManualOrder(
   currentOrder: readonly string[],
@@ -247,9 +238,9 @@ export function replaceInManualOrder(
     next.splice(at, 1, nextKey)
     return next
   }
-  const seeded = visibleTopKeys.map((key) => (key === projectKey ? nextKey : key))
-  const seen = new Set(seeded)
-  return [...seeded, ...currentOrder.filter((key) => !seen.has(key) && key !== projectKey)]
+  // Saved keys are drawn first, in saved order, so appending the unsaved ones matches the screen and moves no absent key.
+  const saved = new Set(currentOrder)
+  return [...currentOrder, ...visibleTopKeys.filter((key) => !saved.has(key)).map((key) => (key === projectKey ? nextKey : key))]
 }
 
 function replaceOneWithMany(list: readonly string[], target: string, replacements: readonly string[]): string[] {

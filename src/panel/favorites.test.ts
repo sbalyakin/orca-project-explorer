@@ -9,7 +9,6 @@ import {
   isFavoriteCopy,
   isInFavoriteGroup,
   parseFavorites,
-  pruneFavorites,
   removeFavorite,
   reorderFavorites,
   toggleFavorite
@@ -54,12 +53,6 @@ test('canonicalKey and isFavoriteCopy handle fav: prefix', () => {
   assert.equal(isFavoriteCopy('ws:1'), false)
   assert.equal(canonicalKey('fav:ws:1'), 'ws:1')
   assert.equal(canonicalKey('ws:1'), 'ws:1')
-})
-
-test('pruneFavorites drops missing keys and returns null when all exist', () => {
-  const tree = [folder('f', 'work', [ws('p1', 'alpha', { children: [ws('wt1', 'feat', { linked: true })] })])]
-  assert.equal(pruneFavorites(['p1', 'wt1'], tree), null)
-  assert.deepEqual(pruneFavorites(['p1', 'gone', 'wt1'], tree), ['p1', 'wt1'])
 })
 
 test('reorderFavorites moves an item before or after another item', () => {
