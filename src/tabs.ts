@@ -105,6 +105,9 @@ function plainTab(entry: Raw, id: string, worktree: string): WorkspaceTab {
   return { kind, id, worktree, title: text(entry.title), ...(kind === 'chat' ? chatFields(entry) : {}), ...(kind === 'browser' ? faviconField(entry) : {}), ...(kind === 'file' ? diffFields(entry, text(entry.title)) : {}) }
 }
 
+/** The path of a file tab in its workspace, or ''. A combined diff stands for many files, so it has no mark of one. */
+const markedPath = (entry: Raw): string => (KINDS[text(entry.type)] === 'file' && !text(entry.diffSource).startsWith('combined') ? text(entry.relativePath) : '')
+
 async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null, fileIcon?: FileIcon, gitStatus?: GitStatus): Promise<WorkspaceTab[]> {
   const entries = new Map<string, Raw[]>()
   for (const entry of rows(snapshot.tabs)) {
@@ -115,6 +118,8 @@ async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, see
   // A snapshot may come without groups, and a tab just opened may not be in one yet: those follow in the listed order.
   const activeTabId = text(snapshot.activeTabId)
   const ids = new Set([...ordered.filter((id) => entries.has(id)), ...entries.keys()])
+  const paths = [...new Set([...entries.values()].map(([entry]) => markedPath(entry)).filter(Boolean))]
+  const marks = gitStatus?.(worktree, rootOf(worktree), paths)
   return Promise.all([...ids].map(async (id) => {
     const panes = entries.get(id) ?? []
     // Orca has not started a terminal without a handle, so nothing can run in it.
@@ -124,9 +129,7 @@ async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, see
     const tab = panes[0].type === 'terminal' ? terminalTab(panes, id, worktree) : plainTab(panes[0], id, worktree)
     // A diff keeps Orca's compare mark, so only a plain file asks the icon theme.
     const image = tab.kind === 'file' && !tab.diff && text(panes[0].filePath) ? await fileIcon?.(text(panes[0].filePath)) : undefined
-    // A combined diff stands for many files, so it has no mark of one.
-    const path = tab.kind === 'file' && !text(panes[0].diffSource).startsWith('combined') ? text(panes[0].relativePath) : ''
-    const git = path ? await gitStatus?.(rootOf(worktree), path) : undefined
+    const git = (await marks)?.get(markedPath(panes[0]))
     return {
       ...tab,
       ...(git ? { git } : {}),

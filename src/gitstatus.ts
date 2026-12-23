@@ -5,10 +5,13 @@ import { join } from 'node:path'
 import { childEnv } from './catalog/run'
 import type { GitMark } from './types'
 
-/** A slower `git status` leaves the tabs without marks for `RETRY_MS`. */
-const TIMEOUT_MS = 1000
-const MAX_BUFFER = 4 * 1024 * 1024
-const RETRY_MS = 60_000
+/** Nobody waits for git, so a cold cache in a huge repository may take its time. */
+const TIMEOUT_MS = 10_000
+/** How long a tab read waits, so a quick repository's marks come with the tabs; later ones come with the next read. */
+const GRACE_MS = 100
+/** The pause after a run, in its own durations: git is busy at most about 1/40 of the time, and a run under 75 ms fits every tab read. */
+const PAUSE_FACTOR = 40
+const MAX_PAUSE_MS = 5 * 60_000
 
 /** As Orca picks one mark for a path with several states (`git-path-decoration` in its renderer). */
 const PRIORITY: readonly GitMark[] = ['D', 'M', 'A', 'R', 'C']
@@ -39,48 +42,76 @@ export function parseStatus(stdout: string): Map<string, GitMark> {
   return marks
 }
 
-/** The mark of a file by its workspace's folder and its path in it. */
-export type GitStatus = (root: string, path: string) => Promise<GitMark | undefined>
+/** The marks known now of a workspace's open files, by path in its folder `root`. `worktree` tells apart workspaces that share a folder. */
+export type GitStatus = (worktree: string, root: string, paths: readonly string[]) => Promise<ReadonlyMap<string, GitMark>>
 
-function runStatus(root: string): Promise<string> {
+type Run = (root: string, paths: readonly string[]) => Promise<string>
+
+function runStatus(root: string, paths: readonly string[]): Promise<string> {
   // Git would answer for the repository around the folder, with paths from that repository's root.
   if (!existsSync(join(root, '.git'))) return Promise.resolve('')
   return new Promise((done, fail) => {
-    const args = ['-C', root, '--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all']
-    execFile('git', args, { timeout: TIMEOUT_MS, maxBuffer: MAX_BUFFER, env: childEnv() }, (error, stdout) => (error ? fail(error) : done(stdout)))
+    const args = ['-C', root, '--no-optional-locks', '--literal-pathspecs', 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--', ...paths]
+    execFile('git', args, { timeout: TIMEOUT_MS, env: childEnv() }, (error, stdout) => (error ? fail(error) : done(stdout)))
   })
 }
 
-/** Until when a repository too large to read is left alone, by root. An entry stays, so each root is logged once. */
-const skipUntil = new Map<string, number>()
+type Known = {
+  marks: Map<string, GitMark>
+  /** The files of the last run. */
+  asked: ReadonlySet<string>
+  running: Promise<void> | null
+  nextAt: number
+  timedOut: boolean
+}
 
-async function readMarks(root: string, run: (root: string) => Promise<string>): Promise<Map<string, GitMark>> {
-  if (Date.now() < (skipUntil.get(root) ?? 0)) return new Map()
+async function refresh(known: Known, root: string, paths: readonly string[], run: Run): Promise<void> {
+  const startedAt = Date.now()
+  known.asked = new Set(paths)
   try {
-    return parseStatus(await run(root))
+    // macOS may list a name in NFD, while git reports NFC.
+    const found = parseStatus(await run(root, [...new Set(paths.flatMap((path) => [path, path.normalize('NFC')]))]))
+    known.marks = new Map(paths.flatMap((path) => {
+      const mark = found.get(path) ?? found.get(path.normalize('NFC'))
+      return mark ? [[path, mark] as const] : []
+    }))
+    known.timedOut = false
   } catch (reason) {
-    const { killed, code } = reason as { killed?: boolean; code?: number | string }
-    // Any other failure, such as a broken repository, is no marks without a word.
-    if (killed || code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
-      if (!skipUntil.has(root)) console.warn(`No git marks for ${root}: git status ${killed ? 'took too long' : 'printed too much'}`)
-      skipUntil.set(root, Date.now() + RETRY_MS)
-    }
-    return new Map()
+    // Any failure but the time limit, such as a broken repository, is no marks without a word.
+    const timedOut = (reason as { killed?: boolean }).killed === true
+    if (timedOut && !known.timedOut) console.warn(`No git marks for ${root}: git status took too long`)
+    known.marks = new Map()
+    known.timedOut = timedOut
   }
+  known.nextAt = Date.now() + Math.min((Date.now() - startedAt) * PAUSE_FACTOR, MAX_PAUSE_MS)
 }
 
 /**
- * One reader per tab read: each workspace with a file tab is asked once.
+ * One reader for the worker's life: it answers with the marks it has and asks git behind, only about the open files.
  * shortcut: paths are matched from the repository's root, so a workspace that is not one (a folder of
  * repositories) gets no marks; ask git per file's folder if that is ever needed.
  */
-export function createGitStatus(run: (root: string) => Promise<string> = runStatus): GitStatus {
-  const read = new Map<string, Promise<Map<string, GitMark>>>()
-  return async (root, path) => {
-    let marks = read.get(root)
-    if (!marks) read.set(root, (marks = readMarks(root, run)))
-    const known = await marks
-    // macOS may list a name in NFD, while git reports NFC.
-    return known.get(path) ?? known.get(path.normalize('NFC'))
+export function createGitStatus(run: Run = runStatus): GitStatus {
+  const workspaces = new Map<string, Known>()
+  return async (worktree, root, listed) => {
+    // Git refuses the whole question for one path outside the repository.
+    const paths = listed.filter((path) => !path.startsWith('/') && !path.split('/').includes('..'))
+    if (paths.length === 0) {
+      workspaces.delete(worktree)
+      return new Map()
+    }
+    const known = workspaces.get(worktree) ?? { marks: new Map(), asked: new Set(), running: null, nextAt: 0, timedOut: false }
+    workspaces.set(worktree, known)
+    // A file just opened does not wait for the pause, unless git could not answer at all.
+    const opened = !known.timedOut && paths.some((path) => !known.asked.has(path))
+    if (!known.running && (opened || Date.now() >= known.nextAt)) {
+      known.running = refresh(known, root, paths, run).finally(() => (known.running = null))
+    }
+    if (known.running) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([known.running, new Promise<void>((done) => (timer = setTimeout(done, GRACE_MS)))])
+      clearTimeout(timer)
+    }
+    return known.marks
   }
 }

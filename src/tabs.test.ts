@@ -112,7 +112,7 @@ test('a diff tab is marked and named as on Orca\'s tab', async () => {
 })
 
 test('a file tab has the git mark of its file, by its path in the workspace; one on another host has none', async () => {
-  const asked: string[][] = []
+  const asked: unknown[] = []
   const link: OrcaLink = {
     runtime: async () => ({ snapshots: [{ worktree: 'r1::/Users/me/app', tabs: [
       { type: 'file', id: 'f', title: 'a.ts', relativePath: 'src/a.ts' },
@@ -126,10 +126,10 @@ test('a file tab has the git mark of its file, by its path in the workspace; one
     { id: 'ssh', projectId: 'r2', path: '/Users/me/app', hostId: 'ssh:mac' },
     { id: 'same-id', projectId: 'r1', path: '/Volumes/x/app', hostId: 'ssh:mac' }
   ]
-  const found = await loadTabs(link, listed, undefined, async (root, path) => (asked.push([root, path]), 'M'))
+  const found = await loadTabs(link, listed, undefined, async (...args) => (asked.push(args), new Map([['src/a.ts', 'M']])))
   assert.deepEqual(found.ssh.map((tab) => [tab.id, tab.git]), [['f', 'M'], ['all', undefined], ['r', undefined]])
   assert.deepEqual(found['same-id'].map((tab) => [tab.id, tab.git]), [['s', undefined]])
-  assert.deepEqual(asked, [['/Users/me/app', 'src/a.ts']])
+  assert.deepEqual(asked, [['r1::/Users/me/app', '/Users/me/app', ['src/a.ts']]])
 })
 
 test('a chat carries its agent, state and last activity; a new chat has neither state nor time', async () => {

@@ -95,10 +95,11 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => De
     return { texts, agents: parseTabAgents(stdout ?? '') }
   })
   orca.panels.handle('agents.panes', () => (demo() ? null : fetchCliPaneKeys(link)))
+  const gitStatus = createGitStatus()
   orca.panels.handle('tabs.load', async () => {
     if (demo()) return {}
     const { workspaces } = await orca.host.call('workspace.list', {})
-    return loadTabs(link, workspaces.filter((workspace) => workspace.projectId), createFileIcons(), createGitStatus())
+    return loadTabs(link, workspaces.filter((workspace) => workspace.projectId), createFileIcons(), gitStatus)
   })
   orca.panels.handle('agents.installed', () => fetchInstalledAgents(link))
   orca.panels.handle('theme.get', () => readSidebarLooks())
