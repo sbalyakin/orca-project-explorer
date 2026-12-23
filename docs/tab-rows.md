@@ -9,6 +9,7 @@ How the tabs under a workspace look and what they offer. Moved out of `tree.md` 
 - Tabs are not `children` of a workspace node: a workspace with children is a project that only folds (`isProjectFolder`), so it would stop opening on a click. They are a separate map by workspace id, and `visibleRows` puts them right after their workspace's row.
 - The chevron after the workspace name folds them (`.tabs-fold`), and only it: the row still opens the workspace. No arrow cell at the left (the user's earlier request, `tree.md`).
   - It shows only while its row is hovered or has its menu open, folded or not, and nothing else marks a row with folded tabs (user request 2026-12-22: always visible, it was noise). The chevrons of projects with worktrees, groups and sections stay visible.
+  - It has no highlight of its own under the pointer, only its colour changes (user request 2026-12-23). Its background repeats the row's so that text under it does not show through; keep it.
   - It takes no room: it lies over the text 6px after the name, or over the end of a name that leaves no room. CSS anchor positioning places it, since nothing else in CSS knows where a cut name ends.
   - Its background is the highlighted row's colour (`--row-tint` over `--panel-bg`, so also the open workspace's wash), and it fades in. The bare panel colour and no gap after the name were tried and dropped (user requests 2026-12-22, seen on the live panel in dark).
   - The text after the name fades in from under the button (user request 2026-12-22). Cut text in rows fades out: `tree.md`, `Rows and states`.
@@ -46,5 +47,5 @@ How the tabs under a workspace look and what they offer. Moved out of `tree.md` 
 ## Menu, cross and filter
 
 - Menu: `Rename` and `Close` for a chat and a terminal, `Close` for a browser or file tab (file: user request 2026-12-23). None for an unknown kind. Neither item on a terminal without a handle.
-- On hover a tab row shows a close cross where other rows show `…`; the menu opens by right click (or `Shift+F10`). The user chose the cross over `…` after seeing the live panel (2026-12-22). A tab without `Close` in its menu has no cross.
+- On hover a tab row shows a close cross where other rows show `…`; the menu opens by right click (or `Shift+F10`). The user chose the cross over `…` after seeing the live panel (2026-12-22). A tab without `Close` in its menu has no cross. The cross has no background under the pointer, unlike other buttons; only its colour changes (user request 2026-12-23).
 - The filter does not look at tab titles (user decision): it stays a filter of projects and branches. So a filter opens folders but not tabs.

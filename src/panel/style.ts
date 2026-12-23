@@ -167,6 +167,7 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
 /* A pinned tab's pin and a forked chat's GitFork, as on Orca's tabs. */
 .tab-mark { flex: none; width: 12px; height: 12px; color: var(--orca-muted-foreground); }
 .row.tab .tab-close { height: 16px; }
+.row.tab .tab-close:hover { background: none; }
 .row:not(.tab) + .row.tab { margin-top: 2px; }
 .row:not(.tab) + .row.tab .guide { top: -2px; }
 .row.tab:not(:has(+ .row.tab)) { margin-bottom: 9px; }
@@ -279,8 +280,7 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
 }
 .row:hover .tabs-fold, .row.menu-target .tabs-fold { visibility: visible; opacity: 1; }
 .row.rebuilt .tabs-fold { transition: none; }
-.tabs-fold:hover { color: var(--orca-foreground); 
-  background: linear-gradient(color-mix(in srgb, var(--orca-foreground) 8%, transparent) 0 0), linear-gradient(var(--row-tint), var(--row-tint)) var(--panel-bg); }
+.tabs-fold:hover { color: var(--orca-foreground); }
 /* Cut text fades out instead of ending in an ellipsis, as on Orca's card. A self scroll timeline is active only while the
    text overflows, so --cut is set on cut text alone, with no measuring in JS. */
 @keyframes cut-text { from, to { --cut: 24px; } }
