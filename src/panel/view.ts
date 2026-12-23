@@ -21,8 +21,6 @@ export type ViewState = RowMarks & {
   folderMark: FolderMark
   /** Vertical lines through the indent of each ancestor level. */
   guides: GuideMode
-  /** `Group by: None`: the list is flat, so its first level gets room for the status mark. */
-  flat: boolean
   /** The age at the right of a workspace row (`Display options`, `Time`). */
   showTime: boolean
   /** True in `Sort by: Manual` when no filter is active: project rows can be dragged within their container. */
@@ -223,7 +221,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   if (row.expandable) el.setAttribute('aria-expanded', String(row.expanded))
   if (isUnreadRow(row)) el.classList.add('unread')
   // The block of tabs starts level with its workspace's own icon.
-  const layout = rowLayout(node.kind === 'tab' ? row.depth - 1 : row.depth, state.flat)
+  const layout = rowLayout(node.kind === 'tab' ? row.depth - 1 : row.depth)
   el.style.paddingLeft = `${layout.pad}px`
   el.style.setProperty('--row-pad', `${layout.pad}px`)
   if (state.guides !== 'none') {
@@ -282,16 +280,6 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     el.append(label, count, chevron, rest)
     return el
   }
-  // The status (a workspace's own, or what a folded row sums up) sits in the indent left of the row's first mark,
-  // out of the layout, so no row's text moves for it. A tab's takes the place of its age instead, below.
-  if (row.attention !== 'none' && node.kind !== 'tab') {
-    const status = document.createElement('span')
-    status.className = 'status'
-    status.style.left = `${layout.status.left}px`
-    status.style.width = `${layout.status.width}px`
-    status.appendChild(createStatusMark(row.attention))
-    el.appendChild(status)
-  }
   // A folder drops the cells it does not show; a user group and a workspace never have an arrow cell.
   el.append(...(isFolder && showArrow ? [twistie] : []), ...(showGlyph ? [glyph] : []))
   if (node.kind !== 'tab' && isOpenable(node)) {
@@ -344,9 +332,10 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   const end = node.kind === 'tab' ? document.createElement('span') : el
   if (node.kind === 'tab' ? node.close !== 'never' : hasRowActions(node)) end.appendChild(actionSlot(row, isFav))
   const activeAt = node.kind === 'tab' ? node.activeAt : isUserGroup ? latestActiveAt(node) : isOpenable(node) ? node.activeAt : undefined
-  if (node.kind === 'tab' && (row.attention !== 'none' || node.running)) {
+  // The status (a row's own, or what a folded row sums up) takes the place of the age.
+  if (row.attention !== 'none' || (node.kind === 'tab' && node.running)) {
     const status = document.createElement('span')
-    status.className = 'tab-status'
+    status.className = node.kind === 'tab' ? 'tab-status' : 'status'
     status.appendChild(row.attention !== 'none' ? createStatusMark(row.attention) : runningMark())
     end.appendChild(status)
   } else if (node.kind === 'tab' && node.tab.unsaved) {

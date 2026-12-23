@@ -106,7 +106,7 @@ test('switching workspaces alone updates both workspaces but not the folding par
 
 const view = {
   selectedKey: null, currentWorkspaceId: null, menuKey: null, detailMode: 'branch', folderMark: 'arrows',
-  guides: 'none', flat: false, showTime: true, draggable: false, favoritesDraggable: true,
+  guides: 'none', showTime: true, draggable: false, favoritesDraggable: true,
   hiddenDraggable: true, titles: new Map(), favorites: new Set<string>()
 } as const
 

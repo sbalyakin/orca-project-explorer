@@ -23,7 +23,6 @@ The toolbar gear (to the right of the filter field, since options apply to both 
 - A section is a `group` node with `section: true`, drawn `title count chevron` (chevron right folded, down open; no folder mark, no status dot). Its folded state is in `collapsed` under `status:<level>`. 10px of margin separates sections.
 - The filter never matches a section by its title (`filterNodes`), only the projects below it.
 - In `None` and `Status` the folders above a project go into its tooltip (`folder`, set by `groupTree`).
-- In `None` the list starts at 24 px, not 8 (`rowLayout(depth, flat)`, 2026-11-19, user report): projects sit at depth 0 with no folder above, and the 8 px gutter squeezed the status mark to 8 px at `left: 0`. `Folder` mode still has this at depth 0 for a folded top-level folder; not changed, nobody reported it. Checked by node test only, not on the live panel.
 - `Folders` and `Tree guides` show only for `Folder`; guides are also forced off in the other modes.
 - Board status (`todo`, `in-review`) is not used (see `agent-status.md`).
 
@@ -53,7 +52,6 @@ Segments `None`, `Branch` (default), `Title`, `Message`. Text for a workspace ro
 `none` (default), `subtle`, `visible`: a vertical line through the indent of each ancestor level (`.guide`, `pointer-events: none`). Read from code, not checked on the live panel.
 
 - One line per ancestor level at `GUIDE_CENTER` (8 px) under that ancestor's first mark, so lines of touching rows join up (`layout.ts`).
-- A nested row's status mark is centred on its parent's guide line, whether guides show or not.
 - The 8 px assumes every ancestor has a 16 px mark cell. With `Folders: None` there is no cell, so the line may fall under empty space; open question.
 
 ### `Density`

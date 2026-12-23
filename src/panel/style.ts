@@ -104,7 +104,7 @@ body.row-dragging, body.row-dragging * { cursor: grabbing !important; }
 .row.drop-before::before { top: -1px; }
 .row.drop-after::after { bottom: -1px; }
 .row.drop-into { outline: 1.5px solid var(--orca-ring); background: color-mix(in srgb, var(--orca-ring) 10%, transparent); }
-.row.drop-create-group .age, .row.drop-create-group .slot, .row:has(.age).drop-create-group:hover .slot, .row:has(.age).drop-create-group.menu-target .slot { display: none; }
+.row.drop-create-group :is(.age, .status, .slot), .row:has(.age, .status).drop-create-group:is(:hover, .menu-target) .slot { display: none; }
 .drop-hint {
   display: inline-flex; align-items: center; gap: 3px; flex: none; margin: 0 8px 0 4px; padding: 2px 6px;
   border-radius: var(--orca-radius); background: var(--orca-ring);
@@ -224,9 +224,11 @@ html.dark .project-badge.project-letters { background: var(--mark-bg-dark); colo
 .spacer { flex: 1; }
 /* Orca's card time (WorktreeCardSlot): text-3xs (10px, checked against the user's screenshot 2026-11-19), min-w-[22px], right-aligned; colour as the text after the name (.detail); it ends 16px inside the card. */
 .age { flex: none; min-width: 22px; margin: 0 12px 0 4px; text-align: right; font-size: 10px; line-height: 14px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--orca-muted-foreground) 65%, transparent); } /* same colour as .detail */
-/* With an age the hover actions sit to its left instead of covering it, hidden until hovered so text reaches the right. */
-.row:has(> .age) .slot { display: none; }
-.row:has(> .age):hover .slot, .row:has(> .age).menu-target .slot { display: flex; }
+/* With an age or a status the hover actions sit to its left instead of covering it, hidden until hovered so text reaches the right. */
+.row:has(> .age, > .status) .slot { display: none; }
+.row:has(> .age, > .status):hover .slot, .row:has(> .age, > .status).menu-target .slot { display: flex; }
+/* A row's status mark, in the place of .age and on one centre with the marks of tab rows. */
+.status { display: grid; place-items: center; flex: none; width: 14px; margin: 0 12px; }
 /* The right end of a tab row, in the column of .age: its status mark or age, and on hover the cross in the same place. */
 .tab-end { display: grid; place-items: center end; flex: none; min-width: 22px; margin: 0 12px 0 4px; }
 .tab-end > * { grid-area: 1 / 1; margin: 0; }
@@ -234,7 +236,7 @@ html.dark .project-badge.project-letters { background: var(--mark-bg-dark); colo
 /* Marks of 6 to 12px sit in the middle of a box as wide as the cross's glyph (14px), so all share its centre. */
 .tab-status { display: grid; place-items: center; width: 14px; }
 .tab-end > .unsaved-dot { margin-right: 4px; }
-.tab-status .permission-mark { transform: none; }
+:is(.status, .tab-status) .permission-mark { transform: none; }
 .row:hover .tab-end:has(.tab-close) > :not(.slot), .row.menu-target .tab-end:has(.tab-close) > :not(.slot) { visibility: hidden; }
 .slot { display: flex; align-items: center; gap: 2px; flex: none; }
 /* Orca's --agent-question (orange-600, orange-500 in dark; not passed to plugins) on its MessageCircleQuestion glyph. */
@@ -294,7 +296,6 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
 /* A name that reaches the chevron lying at the row's end (100cqw is .row-text) fades out before it. */
 .row-text { container-type: inline-size; }
 .row-text > .label:has(~ .tabs-fold:hover) { mask-image: linear-gradient(to right, #000 calc(100cqw - 34px), transparent calc(100cqw - 18px)); }
-.status { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; pointer-events: none; }
 .fav, .more, .tab-close { width: 20px; height: 20px; visibility: hidden; }
 .row:hover :is(.fav, .more, .tab-close), .row.menu-target :is(.fav, .more, .tab-close) { visibility: visible; }
 .fav svg, .more svg, .tab-close svg { width: 14px; height: 14px; }

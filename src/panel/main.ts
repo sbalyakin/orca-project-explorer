@@ -403,7 +403,6 @@ function render(scrollToSelected = false): void {
           detailMode: display.detail,
           folderMark: display.folders,
           guides: 'none',
-          flat: true,
           showTime: display.time === 'show',
           draggable: false,
           favorites: favoritesSet,
@@ -442,7 +441,6 @@ function render(scrollToSelected = false): void {
           detailMode: display.detail,
           folderMark: display.folders,
           guides: 'none',
-          flat: true,
           showTime: display.time === 'show',
           draggable: false,
           favorites: favoritesSet,
@@ -484,7 +482,6 @@ function render(scrollToSelected = false): void {
       detailMode: display.detail,
       folderMark: display.folders,
       guides: display.group === 'folder' ? display.guides : 'none',
-      flat: display.group === 'none',
       showTime: display.time === 'show',
       draggable: dragOpts.manualReorder,
       favorites: favoritesSet,
@@ -1825,10 +1822,9 @@ function dragOver(clientX: number, clientY: number): void {
       return
     }
     const lineDepth = dropLineDepth(action, rows)
-    const flat = zone === 'favorites' || state.display.group === 'none'
     clearDropIndicator()
     if (lineDepth !== null) {
-      rowEl?.style.setProperty('--drop-line-left', `${rowLayout(lineDepth, flat).pad}px`)
+      rowEl?.style.setProperty('--drop-line-left', `${rowLayout(lineDepth).pad}px`)
     }
     rowEl?.classList.add(action.position === 'before' ? 'drop-before' : 'drop-after')
     pendingDrop = { action, rowEl }
