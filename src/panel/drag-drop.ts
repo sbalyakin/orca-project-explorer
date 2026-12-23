@@ -78,7 +78,7 @@ export function isProjectRow(node: RowNode): boolean {
 }
 
 /** True for a user-made project group row. */
-export function isGroupRow(node: TreeNode): boolean {
+export function isGroupRow(node: RowNode): boolean {
   return node.kind === 'group' && Boolean(node.userGroup)
 }
 

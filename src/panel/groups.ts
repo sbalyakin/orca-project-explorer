@@ -1,6 +1,7 @@
 // User-made project groups: pure state helpers, parsing, creation, editing, and ungrouping. No DOM.
+import type { TreeNode } from '../types'
 import { normalizeGroupColor, rowGroupColor } from './group-color'
-import { canonicalHiddenKey } from './hidden'
+import { canonicalHiddenKey, hideProject } from './hidden'
 import type { ManualOrder } from './manual-order'
 
 export const GROUPS_STORAGE_KEY = 'groups:v1'
@@ -277,6 +278,22 @@ export function syncGroupKeys(
     if (isUserGroupKey(key) && !activeGroupKeys.has(key)) return false
     return true
   })
+}
+
+/** Hides `key` as `hideProject` does and takes a project out of its group. Returns only the lists to save. */
+export function hideWithGroups(
+  hidden: readonly string[],
+  favorites: readonly string[],
+  groups: readonly UserGroup[],
+  nodes: readonly TreeNode[],
+  key: string
+): { hidden: string[]; favorites?: string[]; groups?: UserGroup[] } {
+  const next = hideProject(hidden, favorites, nodes, key, groups)
+  if (groupOfProject(groups, key)) {
+    const nextGroups = removeProjectFromGroup(groups, key)
+    return { hidden: next.hidden, favorites: syncGroupKeys(next.favorites, nextGroups), groups: nextGroups }
+  }
+  return next.favorites.length !== favorites.length ? next : { hidden: next.hidden }
 }
 
 /**

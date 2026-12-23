@@ -16,7 +16,8 @@ import { groupTree } from './grouping'
 import { NEUTRAL_GROUP_COLOR } from './group-color'
 import { dropBand, dropLineDepth, isProjectRow, projectsDragOptions, resolveDropAction, showsCreateGroupHint, type DragSection, type DragSource, type DropAction, type DropTargetInfo } from './drag-drop'
 import { rowLayout } from './layout'
-import { FAVORITES_SECTION_KEY, addFavorite, canonicalKey, isFavoriteCopy, isInFavoriteGroup, parseFavorites, removeFavorite, reorderFavorites, toggleFavorite } from './favorites'
+import { dropSettings } from './drop-settings'
+import { FAVORITES_SECTION_KEY, canonicalKey, isInFavoriteGroup, parseFavorites, toggleFavorite } from './favorites'
 import {
   GROUPS_STORAGE_KEY,
   createGroup,
@@ -24,6 +25,7 @@ import {
   groupIdFromKey,
   groupKey,
   groupOfProject,
+  hideWithGroups,
   isUserGroupKey,
   moveProjectToGroup,
   parseGroups,
@@ -36,8 +38,8 @@ import {
   unhideWithGroups,
   type UserGroup
 } from './groups'
-import { HIDDEN_SECTION_KEY, hasRowActions, hiddenHeaderAttention, hideProject, isHiddenCopy, parseCollapsed, parseHidden, resolveReveal, splitSections } from './hidden'
-import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, reorderProjects, type ManualOrder } from './manual-order'
+import { HIDDEN_SECTION_KEY, hasRowActions, hiddenHeaderAttention, isHiddenCopy, parseCollapsed, parseHidden, resolveReveal, splitSections } from './hidden'
+import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, type ManualOrder } from './manual-order'
 import { allCollapsed, canRename, filterNodes, foldKey, keepLooks, navigate, projectOf, projectsOf, rowMarksOnly, setFolded, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
 import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordChats, recordPane, workspaceIds, type PaneStates } from './monitoring'
 import { lookFor, parseLooks } from './sidebar'
@@ -1246,16 +1248,7 @@ function toggleFavoriteKey(key: string): void {
 }
 
 function hideProjectKey(key: string): void {
-  const next = hideProject(state.hidden, state.favorites, state.tree?.nodes ?? [], key, state.groups)
-  const canonical = canonicalKey(key)
-  const leavingGroup = !isUserGroupKey(canonical) && Boolean(groupOfProject(state.groups, canonical))
-  const nextGroups = leavingGroup ? removeProjectFromGroup(state.groups, canonical) : state.groups
-  const nextFavorites = leavingGroup ? syncGroupKeys(next.favorites, nextGroups) : next.favorites
-  saveSettings({
-    hidden: next.hidden,
-    ...(nextFavorites.length !== state.favorites.length || leavingGroup ? { favorites: nextFavorites } : {}),
-    ...(leavingGroup ? { groups: nextGroups } : {})
-  })
+  saveSettings(hideWithGroups(state.hidden, state.favorites, state.groups, state.tree?.nodes ?? [], key))
 }
 
 function unhideProjectKey(key: string): void {
@@ -1805,31 +1798,6 @@ function drop(clientX: number, clientY: number): void {
   const activeAction = pendingDrop?.action ?? null
   clearDrag(!activeAction || activeAction.kind === 'none')
   if (!activeAction || activeAction.kind === 'none') return
-  if (activeAction.kind === 'add-favorite') {
-    const nextFavorites = addFavorite(state.favorites, activeAction.key, activeAction.targetKey, activeAction.position)
-    if (!isUserGroupKey(activeAction.key) && groupOfProject(state.groups, activeAction.key)) {
-      saveSettings({ favorites: nextFavorites, groups: removeProjectFromGroup(state.groups, activeAction.key) })
-      return
-    }
-    saveSettings({ favorites: nextFavorites })
-    return
-  }
-  if (activeAction.kind === 'remove-favorite') {
-    saveSettings({ favorites: removeFavorite(state.favorites, activeAction.key) })
-    return
-  }
-  if (activeAction.kind === 'reorder-favorites') {
-    saveSettings({ favorites: reorderFavorites(state.favorites, activeAction.draggedKey, activeAction.targetKey, activeAction.position) })
-    return
-  }
-  if (activeAction.kind === 'hide-project') {
-    hideProjectKey(activeAction.key)
-    return
-  }
-  if (activeAction.kind === 'unhide-project') {
-    unhideProjectKey(activeAction.key)
-    return
-  }
   if (activeAction.kind === 'create-group') {
     const targetRow = rowFor(activeAction.targetKey)
     if (targetRow && targetRow.node.kind === 'workspace') {
@@ -1837,86 +1805,8 @@ function drop(clientX: number, clientY: number): void {
     }
     return
   }
-  if (activeAction.kind === 'add-to-group') {
-    const groupId = groupIdFromKey(activeAction.groupKey)
-    if (groupId) {
-      // A group in Favorites shows group.projects in stored order, so keep the drop spot even when Sort by is not Manual.
-      const placement =
-        activeAction.position && (activeDrag.canReorder || state.favorites.includes(activeAction.groupKey))
-          ? { position: activeAction.position, targetKey: activeAction.targetKey }
-          : undefined
-      const nextGroups = moveProjectToGroup(state.groups, activeAction.projectKey, groupId, placement)
-      const nextFavorites = syncGroupKeys(state.favorites, nextGroups, activeAction.projectKey)
-      let nextManualOrder = state.manualOrder
-      if (activeDrag.canReorder && activeAction.position) {
-        const groupChildren = rows
-          .filter(
-            (row) =>
-              isProjectRow(row.node) &&
-              !isFavoriteCopy(row.node.key) &&
-              !isHiddenCopy(row.node.key) &&
-              (row.parentKey ?? '') === activeAction.groupKey
-          )
-          .map((row) => row.node.key)
-        const targetKey = activeAction.targetKey ?? groupChildren[0]
-        const position = activeAction.targetKey ? activeAction.position : 'before'
-        if (targetKey && groupChildren.includes(targetKey)) {
-          const containerKeys = groupChildren.includes(activeAction.projectKey)
-            ? groupChildren
-            : [...groupChildren, activeAction.projectKey]
-          nextManualOrder = {
-            ...state.manualOrder,
-            flat: reorderProjects(state.manualOrder.flat, containerKeys, activeAction.projectKey, targetKey, position)
-          }
-        }
-      }
-      const patch: Partial<Settings> = { groups: nextGroups }
-      if (nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
-      if (nextManualOrder !== state.manualOrder) patch.manualOrder = nextManualOrder
-      saveSettings(patch)
-    }
-    return
-  }
-  if (activeAction.kind === 'remove-from-group') {
-    const nextGroups = removeProjectFromGroup(state.groups, activeAction.projectKey)
-    const nextFavorites = syncGroupKeys(state.favorites, nextGroups)
-    let nextManualOrder = state.manualOrder
-    if (activeDrag.canReorder && activeAction.targetKey && activeAction.position) {
-      const topKeys = rows
-        .filter(
-          (row) =>
-            (isProjectRow(row.node) || (row.node.kind === 'group' && Boolean(row.node.userGroup))) &&
-            !isFavoriteCopy(row.node.key) &&
-            !isHiddenCopy(row.node.key) &&
-            (row.parentKey ?? '') === ''
-        )
-        .map((row) => row.node.key)
-      if (topKeys.includes(activeAction.targetKey)) {
-        const containerKeys = topKeys.includes(activeAction.projectKey) ? topKeys : [...topKeys, activeAction.projectKey]
-        nextManualOrder = {
-          ...state.manualOrder,
-          flat: reorderProjects(state.manualOrder.flat, containerKeys, activeAction.projectKey, activeAction.targetKey, activeAction.position)
-        }
-      }
-    }
-    const patch: Partial<Settings> = { groups: nextGroups }
-    if (nextFavorites.length !== state.favorites.length) patch.favorites = nextFavorites
-    if (nextManualOrder !== state.manualOrder) patch.manualOrder = nextManualOrder
-    saveSettings(patch)
-    return
-  }
-  const bucket = manualOrderBucket(state.display.group)
-  const visibleContainerKeys = rows
-    .filter(
-      (row) =>
-        ((row.node.kind === 'workspace' && !row.node.linked) || (row.node.kind === 'group' && Boolean(row.node.userGroup))) &&
-        !isFavoriteCopy(row.node.key) &&
-        !isHiddenCopy(row.node.key) &&
-        (row.parentKey ?? '') === activeDrag.container
-    )
-    .map((row) => row.node.key)
-  const nextBucket = reorderProjects(state.manualOrder[bucket], visibleContainerKeys, activeAction.draggedKey, activeAction.targetKey, activeAction.position)
-  saveSettings({ manualOrder: { ...state.manualOrder, [bucket]: nextBucket } })
+  const { container, canReorder } = activeDrag
+  saveSettings(dropSettings(state, activeAction, { container, canReorder, nodes: state.tree?.nodes ?? [] }, rows))
 }
 
 
