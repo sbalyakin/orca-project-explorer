@@ -85,10 +85,9 @@ body {
   border-radius: 8px; cursor: pointer; white-space: nowrap;
 }
 /* Two states that must not look alike: hover (as Orca's sidebar rows) and the open workspace. */
-/* --row-tint is the row's highlight, for .tabs-fold to repeat over an opaque panel colour. */
 .row { --hover-tint: color-mix(in srgb, var(--panel-accent) 55%, transparent); }
 html.dark .row { --hover-tint: color-mix(in srgb, var(--orca-foreground) 3.5%, transparent); }
-.row:hover, .row.menu-target { --row-tint: var(--hover-tint); background: var(--row-tint); }
+.row:hover, .row.menu-target { background: var(--hover-tint); }
 .row.dragging { opacity: 0.4; }
 .drag-chip {
   position: fixed; top: 0; left: 0; z-index: 1000; will-change: transform; display: inline-flex; align-items: center; gap: 6px;
@@ -124,7 +123,7 @@ html.dark .row.current, html.dark .row.tab.in-current {
   --card-border: var(--panel-active-border, color-mix(in srgb, var(--orca-foreground) 18%, var(--orca-border)));
   --card-shadow: 0 1px 2px color-mix(in srgb, var(--orca-foreground) 3%, transparent);
 }
-.row.current { --row-tint: var(--card-wash); background: var(--row-tint); box-shadow: inset 0 0 0 1px var(--card-border), var(--card-shadow); }
+.row.current { background: var(--card-wash); box-shadow: inset 0 0 0 1px var(--card-border), var(--card-shadow); }
 /* With its tabs open the card takes them in: the row draws the top, each tab row (.tab-panel) its slice, the last one the bottom. */
 .row.current:has(+ .row.tab), html.dark .row.current:has(+ .row.tab) { border-radius: 8px 8px 0 0; box-shadow: none; }
 .row.current:has(+ .row.tab):not(.drop-after)::after {
@@ -195,11 +194,11 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
   background: color-mix(in srgb, var(--orca-foreground) 6%, var(--panel-accent)); pointer-events: none;
 }
 .row.tab.in-current:not(.drop-before)::before { right: 1px; }
-.row.tab.current-tab:not(.drop-before)::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 16%, transparent); }
-.row.tab.current-tab:is(:hover, .menu-target):not(.drop-before)::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 22%, transparent); }
+.row.tab.current-tab:not(.drop-before)::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 10%, transparent); }
+.row.tab.current-tab:is(:hover, .menu-target):not(.drop-before)::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 15%, transparent); }
 /* Another workspace's row or tab under the pointer lights the whole group, in the shape of the open workspace's card. */
 .row:not(.tab):has(+ .row.tab) { border-radius: 8px 8px 0 0; }
-${LIT_WORKSPACE} { --row-tint: var(--hover-tint); background: var(--row-tint); }
+${LIT_WORKSPACE} { background: var(--hover-tint); }
 ${LIT_TABS} { background: var(--hover-tint); }
 .guide.visible { border-color: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
 .guide.subtle { border-color: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
@@ -269,18 +268,18 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
 .section-count { flex: none; color: var(--orca-muted-foreground); font-weight: 400; }
 .worktrees-mark { display: grid; place-items: center; flex: none; color: var(--orca-muted-foreground); }
 .worktrees-mark svg { width: 13px; height: 13px; }
-/* The only part of a workspace row that folds its tabs, so it takes the row's height as its click area. Shown on hover, out of
-   the layout: it lies over the text 6px after the name's end, or over the end of a name that leaves no room. */
+/* The part of a workspace row that folds its tabs: all from the name's end to the time or the row's buttons, or the last 18px of a
+   name that leaves no room. A clear layer over the text after the name, as high as the row; its chevron, 6px after the name, shows
+   only while the pointer is on it. */
 .row-text { position: relative; anchor-scope: --row-name; }
 .row-text > .label { anchor-name: --row-name; }
-/* Only opacity fades: visibility switches at once, so a button that is not shown takes no clicks. */
 .tabs-fold {
-  position: absolute; z-index: 1; left: min(anchor(--row-name right) + 6px, 100% - 18px); top: calc(50% - 10px);
-  width: 18px; height: 20px; border-radius: 4px; background: linear-gradient(var(--row-tint), var(--row-tint)) var(--panel-bg); visibility: hidden; opacity: 0; transition: opacity .12s;
+  position: absolute; z-index: 1; left: min(anchor(--row-name right), 100% - 18px); right: 0;
+  top: calc(50% - var(--row-height) / 2); height: var(--row-height); color: var(--orca-foreground);
 }
-.row:hover .tabs-fold, .row.menu-target .tabs-fold { visibility: visible; opacity: 1; }
-.row.rebuilt .tabs-fold { transition: none; }
-.tabs-fold:hover { color: var(--orca-foreground); }
+.tabs-fold svg { position: absolute; left: calc(min(6px, 100% - 18px) + 2.5px); opacity: 0; transition: opacity .12s; }
+.tabs-fold:hover svg { opacity: 1; }
+.row.rebuilt .tabs-fold svg { transition: none; }
 /* Cut text fades out instead of ending in an ellipsis, as on Orca's card. A self scroll timeline is active only while the
    text overflows, so --cut is set on cut text alone, with no measuring in JS. */
 @keyframes cut-text { from, to { --cut: 24px; } }
@@ -288,11 +287,11 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
   text-overflow: clip; mask-image: linear-gradient(to right, #000 calc(100% - var(--cut, 0px)), transparent);
   animation: cut-text linear; animation-timeline: scroll(self inline);
 }
-/* The text after the name also fades in from under the button, which ends 20px into it (the text starts 4px after the name). */
-.row:is(:hover, .menu-target) .tabs-fold + .detail { mask-image: linear-gradient(to right, transparent 20px, #000 44px, #000 calc(100% - var(--cut, 0px)), transparent); }
-/* A name that reaches the button lying at the row's end (100cqw is .row-text) fades out before it. */
+/* The text after the name also fades in from under the chevron, whose place ends 20px into it (the text starts 4px after the name). */
+.tabs-fold:hover + .detail { mask-image: linear-gradient(to right, transparent 20px, #000 44px, #000 calc(100% - var(--cut, 0px)), transparent); }
+/* A name that reaches the chevron lying at the row's end (100cqw is .row-text) fades out before it. */
 .row-text { container-type: inline-size; }
-.row:is(:hover, .menu-target) .row-text > .label:has(~ .tabs-fold) { mask-image: linear-gradient(to right, #000 calc(100cqw - 34px), transparent calc(100cqw - 18px)); }
+.row-text > .label:has(~ .tabs-fold:hover) { mask-image: linear-gradient(to right, #000 calc(100cqw - 34px), transparent calc(100cqw - 18px)); }
 .status { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; pointer-events: none; }
 .fav, .more, .tab-close { width: 20px; height: 20px; visibility: hidden; }
 .row:hover :is(.fav, .more, .tab-close), .row.menu-target :is(.fav, .more, .tab-close) { visibility: visible; }
