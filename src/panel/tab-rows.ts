@@ -45,7 +45,7 @@ function tabAttention(state: AgentState | undefined, unread: boolean, pane: { mo
   return unread ? 'unread' : 'none'
 }
 
-/** What the play mark means, for the tooltip and the accessible name. */
+/** What the running mark means, for the tooltip and the accessible name. */
 export function runningText(programs: readonly string[]): string {
   return programs.length > 0 ? `Running: ${programs.join(', ')}` : 'Running in background'
 }

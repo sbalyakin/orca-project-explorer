@@ -70,7 +70,7 @@ const PANEL_ICONS = {
   fileChart: 'FileChartColumn',
   fileLock: 'FileLock',
   appWindow: 'AppWindow',
-  running: 'Play',
+  running: 'Activity',
   fork: 'GitFork',
   pin: 'Pin',
   diff: 'GitCompareArrows'

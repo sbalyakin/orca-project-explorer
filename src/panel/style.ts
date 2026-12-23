@@ -231,7 +231,9 @@ html.dark .project-badge.project-letters { background: var(--mark-bg-dark); colo
 .tab-end { display: grid; place-items: center end; flex: none; min-width: 22px; margin: 0 12px 0 4px; }
 .tab-end > * { grid-area: 1 / 1; margin: 0; }
 .tab-end > .slot { margin-right: -3px; } /* the cross's own padding, so the glyph ends where the age does */
-.tab-status { display: grid; }
+/* Marks of 6 to 12px sit in the middle of a box as wide as the cross's glyph (14px), so all share its centre. */
+.tab-status { display: grid; place-items: center; width: 14px; }
+.tab-end > .unsaved-dot { margin-right: 4px; }
 .tab-status .permission-mark { transform: none; }
 .row:hover .tab-end:has(.tab-close) > :not(.slot), .row.menu-target .tab-end:has(.tab-close) > :not(.slot) { visibility: hidden; }
 .slot { display: flex; align-items: center; gap: 2px; flex: none; }
@@ -242,7 +244,7 @@ html.dark .project-badge.project-letters { background: var(--mark-bg-dark); colo
 /* Orca's Activity glyph for a monitoring agent, in --agent-working-text like the spinner (--spin below). */
 .monitoring-mark { width: 12px; height: 12px; color: var(--spin); }
 /* Tailwind's green-600, green-500 in dark. */
-.running-mark { width: 11px; height: 11px; fill: currentColor; color: oklch(62.7% 0.194 149.214); }
+.running-mark { width: 12px; height: 12px; color: oklch(62.7% 0.194 149.214); }
 html.dark .running-mark { color: oklch(72.3% 0.219 149.579); }
 html.dark .permission-mark { color: oklch(70.5% 0.213 47.604); }
 /* Orca's dot on a file tab with unsaved edits. */
