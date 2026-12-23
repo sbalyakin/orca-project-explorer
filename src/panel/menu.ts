@@ -163,7 +163,7 @@ export type RowMenuOptions = {
    * enters another item of this menu.
    */
   moveToGroup?: { onOpen: (anchor: HTMLElement, byHover: boolean) => void; onHoverOther: () => void }
-  /** Present for any project or worktree row: adds `Add to Favorites` / `Remove from Favorites` below a separator. */
+  /** Present for a project or worktree row, except a project inside a favorited group: adds `Add to Favorites` / `Remove from Favorites` below a separator. */
   favorite?: { active: boolean; onToggle: () => void }
   /** Present for a project row: adds `Hide` (outside Hidden) or `Unhide` (inside Hidden) below a separator. */
   hidden?: { active: boolean; onToggle: () => void }

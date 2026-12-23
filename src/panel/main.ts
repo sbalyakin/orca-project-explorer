@@ -16,7 +16,7 @@ import { groupTree } from './grouping'
 import { NEUTRAL_GROUP_COLOR } from './group-color'
 import { dropBand, dropLineDepth, isProjectRow, projectsDragOptions, resolveDropAction, showsCreateGroupHint, type DragSection, type DragSource, type DropAction, type DropTargetInfo } from './drag-drop'
 import { rowLayout } from './layout'
-import { FAVORITES_SECTION_KEY, addFavorite, canonicalKey, isFavoriteCopy, parseFavorites, pruneFavorites, removeFavorite, reorderFavorites, toggleFavorite } from './favorites'
+import { FAVORITES_SECTION_KEY, addFavorite, canonicalKey, isFavoriteCopy, isInFavoriteGroup, parseFavorites, pruneFavorites, removeFavorite, reorderFavorites, toggleFavorite } from './favorites'
 import {
   GROUPS_STORAGE_KEY,
   createGroup,
@@ -815,11 +815,11 @@ function showMenu(row: Row, x: number, y: number): void {
     return
   }
   if (node.kind !== 'workspace') return
-  showRowMenu(node, x, y)
+  showRowMenu(node, row.parentKey, x, y)
 }
 
 /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
-function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
+function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number): void {
   const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
   const groupMenu = canGroup
     ? projectGroupMenu(
@@ -897,7 +897,7 @@ function showRowMenu(node: WorkspaceNode, x: number, y: number): void {
           }
         }
       : {}),
-    ...(!isHiddenCopy(node.key)
+    ...(!isHiddenCopy(node.key) && !isInFavoriteGroup(parentKey)
       ? {
           favorite: {
             active: state.favorites.includes(canonicalKey(node.key)),

@@ -1,6 +1,6 @@
 // Favorites section: pure state helpers, cloning, pruning and drag-and-drop reordering. No DOM.
 import type { GroupNode, ProjectIcon, TreeNode, WorkspaceNode } from '../types'
-import { groupKey, type UserGroup } from './groups'
+import { GROUP_PREFIX, groupKey, type UserGroup } from './groups'
 
 export const FAVORITES_SECTION_KEY = 'section:favorites'
 export const FAV_PREFIX = 'fav:'
@@ -11,6 +11,11 @@ export function canonicalKey(key: string): string {
 
 export function isFavoriteCopy(key: string): boolean {
   return key.startsWith(FAV_PREFIX)
+}
+
+/** True for a project shown in Favorites through its group: it has no favorite state of its own to toggle. */
+export function isInFavoriteGroup(parentKey: string | null | undefined): boolean {
+  return parentKey?.startsWith(`${FAV_PREFIX}${GROUP_PREFIX}`) ?? false
 }
 
 /** Validates stored favorites as an ordered list of unique non-empty canonical keys. */

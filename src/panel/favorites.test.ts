@@ -7,6 +7,7 @@ import {
   canonicalKey,
   excludeFavorites,
   isFavoriteCopy,
+  isInFavoriteGroup,
   parseFavorites,
   pruneFavorites,
   removeFavorite,
@@ -134,4 +135,9 @@ test('excludeFavorites removes favorited projects and worktrees and drops empty 
     compacted[0].children.map((c) => c.key),
     ['p4']
   )
+})
+
+test('isInFavoriteGroup is true only for direct children of a group shown in Favorites', () => {
+  assert.equal(isInFavoriteGroup('fav:group:g1'), true)
+  for (const parent of ['group:g1', 'fav:p1', FAVORITES_SECTION_KEY, null, undefined]) assert.equal(isInFavoriteGroup(parent), false)
 })

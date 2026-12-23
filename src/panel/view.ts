@@ -4,7 +4,7 @@ import { longAge, shortAge } from './age'
 import { agentLabel } from './agents'
 import { detailFor, type DetailMode, type FolderMark, type GuideMode } from './display'
 import { classifyDraggable, dragContainer } from './drag-drop'
-import { canonicalKey } from './favorites'
+import { canonicalKey, isInFavoriteGroup } from './favorites'
 import { groupPaint } from './group-color'
 import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, browserIcon, icon, imageIcon, projectIcon, terminalIcon, type IconName } from './icons'
@@ -342,7 +342,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
 
   // A tab's cross, status mark and age share one cell at the right, so hover swaps them and moves nothing.
   const end = node.kind === 'tab' ? document.createElement('span') : el
-  if (node.kind === 'tab' ? node.close !== 'never' : hasRowActions(node)) end.appendChild(actionSlot(node, isFav))
+  if (node.kind === 'tab' ? node.close !== 'never' : hasRowActions(node)) end.appendChild(actionSlot(row, isFav))
   const activeAt = node.kind === 'tab' ? node.activeAt : isUserGroup ? latestActiveAt(node) : isOpenable(node) ? node.activeAt : undefined
   if (node.kind === 'tab' && (row.attention !== 'none' || node.running)) {
     const status = document.createElement('span')
@@ -374,10 +374,10 @@ function foldMark(className: string, expanded: boolean): HTMLElement {
   return mark
 }
 
-function actionSlot(node: RowNode, isFav: boolean): HTMLElement {
+function actionSlot({ node, parentKey }: Row, isFav: boolean): HTMLElement {
   const slot = document.createElement('span')
   slot.className = 'slot'
-  if (node.kind !== 'tab' && !isHiddenCopy(node.key)) {
+  if (node.kind !== 'tab' && !isHiddenCopy(node.key) && !isInFavoriteGroup(parentKey)) {
     const fav = document.createElement('button')
     fav.type = 'button'
     fav.className = isFav ? 'tool fav active' : 'tool fav'
