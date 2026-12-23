@@ -275,12 +275,26 @@ test('a chat and a terminal are renamed through the CLI with a trimmed name; a b
   await worker.request('tab.rename', { tab: chatTab, name: '  Release ' })
   await worker.request('tab.rename', { tab: terminalTab, name: 'build\n' })
   assert.deepEqual(order, [
-    ['cli', 'chat', 'rename', '--session', 's1', '--name', 'Release', '--json'],
-    ['cli', 'terminal', 'rename', '--terminal', 'term_1', '--title', 'build', '--json']
+    ['cli', 'chat', 'rename', '--session', 's1', '--name=Release', '--json'],
+    ['cli', 'terminal', 'rename', '--terminal', 'term_1', '--title=build', '--json']
   ])
   await assert.rejects(() => worker.request('tab.rename', { tab: chatTab, name: '  ' }), /name is required/)
   await assert.rejects(() => worker.request('tab.rename', { tab: browserTab, name: 'x' }), /cannot be renamed/)
   assert.equal(order.length, 2)
+  await worker.deactivate()
+})
+
+test('a chat name that starts with -- goes whole in one argument', async () => {
+  const { worker, order } = await mount({})
+  await worker.request('tab.rename', { tab: chatTab, name: '--help me' })
+  assert.deepEqual(order, [['cli', 'chat', 'rename', '--session', 's1', '--name=--help me', '--json']])
+  await worker.deactivate()
+})
+
+test('a terminal name that starts with -- goes whole in one argument', async () => {
+  const { worker, order } = await mount({})
+  await worker.request('tab.rename', { tab: terminalTab, name: '--help me' })
+  assert.deepEqual(order, [['cli', 'terminal', 'rename', '--terminal', 'term_1', '--title=--help me', '--json']])
   await worker.deactivate()
 })
 

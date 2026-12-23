@@ -177,8 +177,9 @@ function handleOf(tab: WorkspaceTab): string {
 
 export async function renameTab(link: OrcaLink, tab: WorkspaceTab, name: string): Promise<void> {
   const fallback = 'Could not rename the tab'
-  if (tab.kind === 'chat' && tab.sessionId) await link.cli(['chat', 'rename', '--session', tab.sessionId, '--name', name, '--json'], fallback)
-  else if (tab.kind === 'terminal') await link.cli(['terminal', 'rename', '--terminal', handleOf(tab), '--title', name, '--json'], fallback)
+  // `--flag=value`: a separate name that starts with `--` is read as a flag.
+  if (tab.kind === 'chat' && tab.sessionId) await link.cli(['chat', 'rename', '--session', tab.sessionId, `--name=${name}`, '--json'], fallback)
+  else if (tab.kind === 'terminal') await link.cli(['terminal', 'rename', '--terminal', handleOf(tab), `--title=${name}`, '--json'], fallback)
   else throw new Error('This tab cannot be renamed')
 }
 

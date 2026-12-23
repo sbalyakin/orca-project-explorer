@@ -5,11 +5,9 @@ test('launch args: model and effort go together, an empty prompt is left out', (
   const base = { workspaceId: 'identity:wt2:local:abc', agent: 'codex', surface: 'chat' as const }
   assert.deepEqual(launchArgs({ ...base, model: 'gpt-6-luna', effort: 'high', prompt: 'Fix it' }), [
     'agent', 'launch', '--agent', 'codex', '--worktree', 'identity:wt2:local:abc', '--focus', '--json', '--surface', 'chat',
-    '--model', 'gpt-6-luna', '--effort', 'high', '--prompt', 'Fix it'
+    '--model=gpt-6-luna', '--effort', 'high', '--prompt=Fix it'
   ])
-  const plain = launchArgs({ ...base, effort: 'high', prompt: '  ' })
-  assert.equal(plain.includes('--effort'), false)
-  assert.equal(plain.includes('--prompt'), false)
+  assert.deepEqual(launchArgs({ ...base, effort: 'high', prompt: '  ' }), launchArgs(base))
 })
 
 test('launch args: no surface flag leaves the choice to Orca', () => {

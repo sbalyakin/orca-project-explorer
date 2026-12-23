@@ -6,15 +6,16 @@ import { worktreeSelector } from './worktree'
 
 const LAUNCH_TIMEOUT_MS = 60_000
 
+/** Text the person can type goes as `--flag=value`: a separate value that starts with `--` is read as a flag. */
 export function launchArgs(launch: AgentLaunch): string[] {
   const args = ['agent', 'launch', '--agent', launch.agent, '--worktree', worktreeSelector(launch.workspaceId), '--focus', '--json']
   if (launch.surface) args.push('--surface', launch.surface)
   // The CLI refuses an effort without a model.
   if (launch.model) {
-    args.push('--model', launch.model)
+    args.push(`--model=${launch.model}`)
     if (launch.effort) args.push('--effort', launch.effort)
   }
-  if (launch.prompt?.trim()) args.push('--prompt', launch.prompt)
+  if (launch.prompt?.trim()) args.push(`--prompt=${launch.prompt}`)
   return args
 }
 

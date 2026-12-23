@@ -10,6 +10,8 @@
 - Every `orca` command of the worker goes through `runOrca` (`src/catalog/run.ts`), reached as `link.cli` (`src/orca-link.ts`), so a test can replace it; do not start `orca` elsewhere.
 - `src/launch.ts` runs `orca agent launch --agent --worktree --focus --json` with optional `--model`, `--effort`, `--prompt`, `--surface`. The host API `agent.launch` takes only agent and prompt, which is why the CLI is used.
 - `--effort` needs `--model`; the CLI refuses it alone. An empty prompt is left out.
+- Text the person can type (prompt, model id, tab name) goes as `--flag=value` in one argument, never as `--flag`, `value`. Orca's parser takes a separate value that starts with `--` for the next flag: `--prompt` then `--help me` gives an empty prompt and an unknown flag.
+  - In the `=` form it splits at the first `=` only, so a leading `--`, `=`, line breaks and a value equal to `--json` arrive unchanged (`out/cli/arguments/args.js`, checked for `--prompt`, `--model`, `--name`, `--title` in Orca 1.4.321 on 2026-12-23).
 - Worktree selector: `identity:...` ids as they are, other ids (folders) as `id:<id>`.
 - Without `--surface` Orca uses the person's Chat | CLI choice for that agent. The plugin cannot read that setting. A row click and `Enter` in the menu search launch without a surface; the flyout buttons and `Enter` in its fields pass `chat` or `terminal` explicitly. Chat is drawn as the primary button by assumption.
 - Fast mode has no CLI flag, so the flyout has no Fast toggle.

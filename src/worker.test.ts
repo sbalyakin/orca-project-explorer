@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { OrcaLink } from './orca-link'
-import type { ProjectTree } from './types'
+import type { AgentLaunch, ProjectTree } from './types'
 import * as main from './worker'
 
 const project = { id: 'p1', name: 'app', kind: 'git', hostId: 'local', path: '/Users/me/Space/app' }
@@ -152,9 +152,44 @@ test('an agent launch goes to the CLI with its options', async () => {
   await worker.request('agent.launch', { workspaceId: 'identity:w1', agent: 'codex', surface: 'chat', model: 'gpt-6-luna', effort: 'high', prompt: 'Fix it' })
   assert.deepEqual(calls, [[[
     'agent', 'launch', '--agent', 'codex', '--worktree', 'identity:w1', '--focus', '--json', '--surface', 'chat',
-    '--model', 'gpt-6-luna', '--effort', 'high', '--prompt', 'Fix it'
+    '--model=gpt-6-luna', '--effort', 'high', '--prompt=Fix it'
   ], 60_000]])
   await worker.deactivate()
+})
+
+/** The arguments a launch of `pi` in `w1` adds to those every launch has. */
+async function launchOptions(options: Partial<AgentLaunch>): Promise<string[]> {
+  const { worker, calls } = await mountLinked(() => '')
+  await worker.request('agent.launch', { workspaceId: 'identity:w1', agent: 'pi', ...options })
+  await worker.deactivate()
+  assert.equal(calls.length, 1)
+  const [args] = calls[0]!
+  const always = ['agent', 'launch', '--agent', 'pi', '--worktree', 'identity:w1', '--focus', '--json']
+  assert.deepEqual(args.slice(0, always.length), always)
+  return args.slice(always.length)
+}
+
+test('a prompt that starts with -- goes whole in one argument', async () => {
+  assert.deepEqual(await launchOptions({ prompt: '--help me' }), ['--prompt=--help me'])
+})
+
+test('a prompt with line breaks, a list with dashes and = arrives unchanged', async () => {
+  const prompt = 'Fix these:\n- a=b\n-- c\n\n--json\n'
+  assert.deepEqual(await launchOptions({ prompt }), [`--prompt=${prompt}`])
+})
+
+test('a model id that starts with -- goes whole in one argument', async () => {
+  assert.deepEqual(await launchOptions({ model: '--my-model' }), ['--model=--my-model'])
+})
+
+test('an empty prompt is left out of a launch', async () => {
+  assert.deepEqual(await launchOptions({ prompt: '' }), [])
+  assert.deepEqual(await launchOptions({ prompt: ' \n' }), [])
+})
+
+test('an effort is sent only together with a model', async () => {
+  assert.deepEqual(await launchOptions({ effort: 'high' }), [])
+  assert.deepEqual(await launchOptions({ model: 'opus', effort: 'high' }), ['--model=opus', '--effort', 'high'])
 })
 
 test('a deletion goes to the CLI, forced only when asked', async () => {
