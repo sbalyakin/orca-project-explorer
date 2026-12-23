@@ -2,7 +2,7 @@
 // agent in a workspace. Orca wraps this module in a page; there is no build step.
 import type {} from 'orca/frame'
 import '../protocol'
-import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTabs } from '../types'
+import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SidebarLooks, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTabs } from '../types'
 import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, recordTitle, settingsWritable, type DisplayOptions, type SettingsLoad, type WorkspaceTexts } from './display'
 import { agentLabel, defaultAgents, parseStoredAgents } from './agents'
 import { agentIcon, icon, projectIcon, type IconName } from './icons'
@@ -297,6 +297,8 @@ function errorText(error: unknown): string {
 let footerOwner = 0
 /** The failed reload on screen, cleared by the next good one. */
 let loadErrorOwner: number | null = null
+/** The last failed deletion; it is on screen while `footerOwner` is the same. */
+let deleteErrorOwner: number | null = null
 
 function showFooter(text: string, isError: boolean): number {
   footerText.textContent = text
@@ -313,6 +315,11 @@ function clearFooter(owner = footerOwner): void {
 /** Shows a failure under the tree until it is dismissed or the next action starts; the tree itself stays as it was. */
 function flash(error: unknown): number {
   return showFooter(errorText(error), true)
+}
+
+/** Shows a failed read of the tree or the tabs, but never over the reason of a failed deletion; then answers 0, no message's number. */
+function flashRead(error: unknown): number {
+  return footerOwner === deleteErrorOwner ? 0 : flash(error)
 }
 
 /** Runs a host request, saying what is going on under the tree while it takes. */
@@ -676,7 +683,7 @@ const { request: loadTabs, poll: pollTabs, open: showTabWhile } = tabReader({
     if (JSON.stringify([...panes]) !== before && !remarkTree()) render()
   },
   draw: (tabs) => setState({ tabs }),
-  tell: (error) => flash(`Could not read tabs: ${errorText(error)}`),
+  tell: (error) => flashRead(`Could not read tabs: ${errorText(error)}`),
   clear: clearFooter
 })
 
@@ -719,7 +726,7 @@ const { request: loadTree, poll: pollTree } = treeReader({
     if (!timed && !pendingReveal && state.currentWorkspaceId && !state.selectedKey) reveal(state.currentWorkspaceId)
   },
   fail: (error) => {
-    if (state.tree) loadErrorOwner = flash(error)
+    if (state.tree) loadErrorOwner = flashRead(error)
     else setState({ error: errorText(error) })
   }
 })
@@ -1109,9 +1116,9 @@ function showEditDetails(node: WorkspaceNode, x: number, y: number): void {
 }
 
 /**
- * Confirmation popover before deleting a linked worktree or non-root folder workspace. When a plain delete is refused
+ * Confirmation popover before deleting a linked worktree or non-root folder workspace. When a delete is refused
  * over changed files it opens again with the file list and Force Delete, as Orca's own toast does; Orca offers force
- * only for refusals it recognises, so any other error (timeout, not found) is just shown under the tree.
+ * only for refusals it recognises, so any other error (timeout, not found) is shown under the tree, which is reread.
  */
 function showDeleteConfirm(node: WorkspaceNode, x: number, y: number, failure?: string): void {
   const dialog = buildDeleteConfirm({
@@ -1122,17 +1129,17 @@ function showDeleteConfirm(node: WorkspaceNode, x: number, y: number, failure?: 
       popover.close()
       const force = failure !== undefined
       const owner = showFooter('Deleting…', false)
-      orca.plugin.request('workspace.delete', { workspaceId: node.workspaceId, force }).then(
+      orca.plugin.request('workspace.delete', { workspaceId: node.workspaceId, force }, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS }).then(
         () => {
           clearFooter(owner)
           reloadSoon()
         },
         (error: unknown) => {
           const text = errorText(error)
-          if (force || !text.includes(CHANGED_FILES_NOTE)) {
-            flash(error)
-            // A failed --force may still have removed part of the workspace.
-            if (force) reloadSoon()
+          if (!text.includes(CHANGED_FILES_NOTE)) {
+            deleteErrorOwner = flash(error)
+            // The deletion may still have removed all or part of the workspace.
+            reloadSoon()
             return
           }
           clearFooter(owner)

@@ -1,6 +1,6 @@
 // Runs the `orca` CLI from the worker: the one place that starts it. A GUI-launched Orca has a thin PATH, so the
 // command is looked up in the usual install folders too.
-import { execFile } from 'node:child_process'
+import { execFile, type ExecError } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -47,6 +47,15 @@ export function parseOrcaJsonError(stdout: string, stderr: string, error: Error 
   const message = typeof reply?.error?.message === 'string' ? reply.error.message.trim() : ''
   const text = message || (stderr.trim() || error?.message.trim() || fallback).slice(-300)
   return reply?.ok === false ? new OrcaRefusal(text) : new Error(text, { cause: error })
+}
+
+/** Says how a command run with this time limit ended where Node's own text is only `Command failed: …`. */
+export function endedError(error: Error, timeoutMs: number): Error {
+  if (!(error.cause instanceof Error)) return error
+  const { killed, signal, code } = error.cause as ExecError
+  if (killed) return new Error(`timed out after ${timeoutMs / 1000} s`)
+  if (error.message.startsWith('Command failed')) return new Error(`the orca command ended with ${signal ?? `exit code ${code}`}`)
+  return error
 }
 
 /** Runs `orca <args>` and answers its output; rejects with Orca's message, or `fallback` when there is none. */

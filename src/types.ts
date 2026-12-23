@@ -1,6 +1,8 @@
 // Data shared by the worker, which builds the tree, and the panel, which draws it.
 
 export const AGENT_REQUEST_TIMEOUT_MS = 90_000
+/** The most Orca allows a panel request. */
+export const DELETE_REQUEST_TIMEOUT_MS = 120_000
 
 /** Marks a `workspace.delete` error the panel may answer with Force Delete; other errors are only shown. */
 export const CHANGED_FILES_NOTE = 'It has changed files. Use Force Delete to delete it anyway.'

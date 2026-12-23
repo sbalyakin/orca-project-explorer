@@ -1,6 +1,10 @@
 // Workspace metadata commands of the `orca` CLI that have no plugin host method.
+import { endedError } from './catalog/run'
 import type { OrcaLink } from './orca-link'
 import { CHANGED_FILES_NOTE } from './types'
+
+/** Below `DELETE_REQUEST_TIMEOUT_MS`, so the panel still gets the worker's reason. */
+const DELETE_TIMEOUT_MS = 110_000
 
 /** Turns a `workspace.list` id into the `--worktree` selector `orca` accepts. */
 export function worktreeSelector(workspaceId: string): string {
@@ -33,7 +37,8 @@ export async function setWorkspaceUnread(link: OrcaLink, workspaceId: string, un
 }
 
 export async function deleteWorkspace(link: OrcaLink, workspaceId: string, force: boolean): Promise<void> {
-  await link.cli(deleteWorktreeArgs(workspaceId, force), 'Could not delete workspace').catch((error: Error) => {
-    throw new Error(deleteFailureText(error.message))
+  await link.cli(deleteWorktreeArgs(workspaceId, force), 'Could not delete workspace', DELETE_TIMEOUT_MS).catch((error: Error) => {
+    const ended = endedError(error, DELETE_TIMEOUT_MS)
+    throw new Error(ended === error ? deleteFailureText(error.message) : `Could not delete workspace: ${ended.message}`)
   })
 }

@@ -5,7 +5,7 @@ import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { parseOrcaJsonError } from './catalog/run'
 import type { OrcaLink } from './orca-link'
-import type { AgentLaunch, ProjectTree } from './types'
+import { CHANGED_FILES_NOTE, type AgentLaunch, type ProjectTree } from './types'
 import * as main from './worker'
 
 const project = { id: 'p1', name: 'app', kind: 'git', hostId: 'local', path: '/Users/me/Space/app' }
@@ -262,15 +262,51 @@ test('an effort is sent only together with a model', async () => {
   assert.deepEqual(await launchOptions({ model: 'opus', effort: 'high' }), ['--model=opus', '--effort', 'high'])
 })
 
-test('a deletion goes to the CLI, forced only when asked', async () => {
+test('a deletion goes to the CLI with 110 seconds, forced only when asked', async () => {
   const { worker, calls } = await mountLinked(() => '')
-  await worker.request('workspace.delete', { workspaceId: 'r1::/Users/me/hacks', force: false })
-  await worker.request('workspace.delete', { workspaceId: 'identity:w1', force: true })
+  assert.deepEqual(await worker.request('workspace.delete', { workspaceId: 'r1::/Users/me/hacks', force: false }), { ok: true })
+  assert.deepEqual(await worker.request('workspace.delete', { workspaceId: 'identity:w1', force: true }), { ok: true })
   assert.deepEqual(calls, [
-    [['worktree', 'rm', '--worktree', 'id:r1::/Users/me/hacks', '--json'], undefined],
-    [['worktree', 'rm', '--worktree', 'identity:w1', '--force', '--json'], undefined]
+    [['worktree', 'rm', '--worktree', 'id:r1::/Users/me/hacks', '--json'], 110_000],
+    [['worktree', 'rm', '--worktree', 'identity:w1', '--force', '--json'], 110_000]
   ])
   await worker.deactivate()
+})
+
+/** Why a deletion failed, as the panel gets it, when `orca` ended this way. */
+async function deletionError(answer: () => string): Promise<string> {
+  const { worker, calls } = await mountLinked(answer)
+  const reason = await worker.request('workspace.delete', { workspaceId: 'identity:w1' }).then(() => 'deleted', (error: Error) => error.message)
+  assert.equal(calls.length, 1)
+  await worker.deactivate()
+  return reason
+}
+
+test('a deletion that runs out of time answers the time limit, whatever was printed', async () => {
+  const error = Object.assign(new Error('Command failed: orca worktree rm\n'), { killed: true, signal: 'SIGTERM', code: null })
+  assert.equal(await deletionError(ended('', '', error)), 'Could not delete workspace: timed out after 110 s')
+  assert.equal(await deletionError(ended('', 'Failed to delete worktree at /x. M a.ts', error)), 'Could not delete workspace: timed out after 110 s')
+})
+
+test('a deletion that crashes without a word answers how it ended', async () => {
+  const error = Object.assign(new Error('Command failed: orca worktree rm\n'), { killed: false, signal: 'SIGSEGV', code: null })
+  assert.equal(await deletionError(ended('', '', error)), 'Could not delete workspace: the orca command ended with SIGSEGV')
+})
+
+/** An `orca` that answers `ok: false` with this message. */
+const refusal = (message: string) => ended(JSON.stringify({ ok: false, error: { code: 'runtime_error', message } }), '', new Error('Command failed'))
+
+test('a deletion refused over changed files answers the note that offers Force Delete, with the files', async () => {
+  assert.equal(
+    await deletionError(refusal('Failed to delete worktree at /Users/me/ws/a. M README.md\n?? new.txt')),
+    `${CHANGED_FILES_NOTE}\nM README.md\n?? new.txt`
+  )
+})
+
+test('a deletion that fails for another reason answers that reason alone', async () => {
+  const locked = 'Failed to delete worktree at /x. fatal: locked'
+  assert.equal(await deletionError(refusal(locked)), locked)
+  assert.equal(await deletionError(missingCommand), 'the orca command was not found')
 })
 
 test('marking read or unread goes to the CLI', async () => {
