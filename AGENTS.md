@@ -39,7 +39,7 @@ A doc is a starting point, not proof. Every fact has a date or a version; check 
 ## Commands
 
 ```sh
-scripts/check.sh                      # tsc + `orca plugin test .`; run before every commit
+scripts/check.sh                      # tsc + `orca plugin test .` + the icon generator's tests (`build_test.py`); run before every commit
 git config core.hooksPath .githooks   # once per clone: the pre-commit hook runs check.sh
 orca plugin logs local.project-explorer   # first stop when the panel is blank
 ```

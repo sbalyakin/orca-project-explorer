@@ -59,7 +59,7 @@ Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-
 - Rerun it after updating the Orca checkout; set `ORCA_SRC` for another path.
 - Newer Orca icons have a `monochrome` option; `to_svg` keeps the colour branch, so the default checkout works and needs no older tag. Full run checked 2026-12-22 on `d672a08f449`. `v1.4.261` no longer works: it has no `GrokIcon`.
 - After a run, compare the agent ids in `agent-icon-data.ts` with the committed file. An agent Orca moves from a PNG to a component drops out silently and gets a letter, as Grok did (2026-12-22): add it to `SVG_SOURCES`.
-- `ExpatError: not well-formed (invalid token)` or `JSX left in SVG` means Orca's icons use JSX that `to_svg` does not know: teach it that form and add a case to `build_test.py` (`python3 -m unittest build_test`; `scripts/check.sh` does not run it).
+- `ExpatError: not well-formed (invalid token)` or `JSX left in SVG` means Orca's icons use JSX that `to_svg` does not know: teach it that form and add a case to `build_test.py` (`python3 -m unittest build_test`; `scripts/check.sh` runs it too).
 - An agent with no icon gets a letter in a box, as in Orca. `currentColor` glyphs (Pi, OpenCode, Codex) follow the theme.
 
 ## The `+` menu (2026-11-18)

@@ -73,7 +73,7 @@ The first load prints an approval fingerprint; pass it back with `--approve <fin
 orca plugin dev reload . --approve <fingerprint>
 orca plugin open local.project-explorer --panel project-explorer
 orca plugin shot local.project-explorer --panel project-explorer --width 360   # needs the window hidden for --theme
-scripts/check.sh              # type-check (tsc) + orca plugin test .
+scripts/check.sh              # type-check (tsc) + orca plugin test . + icon generator tests (build_test.py)
 orca plugin validate .        # validate manifest and images
 python3 build.py              # regenerate agent icons from an Orca checkout (ORCA_SRC)
 ```
