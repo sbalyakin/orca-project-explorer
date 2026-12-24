@@ -5,7 +5,7 @@ What a dropped project row does, and what is drawn while it is dragged. The grou
 ## Any row drag
 
 - Every row drag shows a compact chip (`.drag-chip`, icon and name only, content-sized) that follows the cursor, so it does not cover the target row's right-side hint.
-- Drag runs on pointer events, not HTML5 drag-and-drop (see `platform-limits.md`): 4 px threshold, pointer capture on `.scroll`, target found by `elementFromPoint`, edge autoscroll in `autoscroll()`, `Escape` cancels, the click after a drop is swallowed.
+- Drag runs on pointer events, not HTML5 drag-and-drop (see `platform-limits.md`), in `src/panel/drag.ts`: 4 px threshold, pointer capture on `.scroll`, target found by `elementFromPoint`, edge autoscroll in `autoscroll()`, `Escape` cancels, the click after a drop is swallowed. `scripts/drag-scenario.mjs` drives these drags in a headless browser.
 
 ## Into a group
 

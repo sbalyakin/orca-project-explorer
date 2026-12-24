@@ -15,9 +15,8 @@ import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { groupTree } from './grouping'
 import { NEUTRAL_GROUP_COLOR } from './group-color'
-import { dropBand, dropHint, dropLineDepth, dropLine, dropMovesNothing, dropOwnerIndex, isProjectRow, lastRowUnder, projectsDragOptions, resolveDropAction, sameDrop, type DragSection, type DragSource, type DrawnDrop, type DropAction, type DropTargetInfo } from './drag-drop'
-import { rowLayout } from './layout'
-import { dropSettings } from './drop-settings'
+import { rowDrag } from './drag'
+import { isProjectRow, projectsDragOptions } from './drag-drop'
 import { FAVORITES_SECTION_KEY, canonicalKey, isFavoriteCopy, isInFavoriteGroup, parseFavorites, toggleFavorite } from './favorites'
 import {
   GROUPS_STORAGE_KEY,
@@ -273,11 +272,11 @@ function createSection(key: string, prefix: SectionView['prefix'], label: string
 }
 
 const favView = createSection(FAVORITES_SECTION_KEY, 'fav', 'Favorites')
-const { element: favSectionEl, count: favCount, chevron: favChevron, list: favListEl } = favView
+const { element: favSectionEl, list: favListEl } = favView
 const hiddenStatusEl = document.createElement('span')
 hiddenStatusEl.className = 'hidden-status'
 const hiddenView = createSection(HIDDEN_SECTION_KEY, 'hidden', 'Hidden', hiddenStatusEl)
-const { element: hiddenSectionEl, count: hiddenCount, chevron: hiddenChevron, list: hiddenListEl } = hiddenView
+const { element: hiddenSectionEl, list: hiddenListEl } = hiddenView
 
 const scrollEl = document.createElement('div')
 scrollEl.className = 'scroll'
@@ -334,21 +333,8 @@ async function run(action: () => Promise<unknown>, pending = ''): Promise<void> 
   }
 }
 
-type DragState = DragSource & { revealedFavorites: boolean; revealedHidden: boolean }
-type PendingDrop = DrawnDrop & { rowEl: HTMLElement | null }
-let dragState: DragState | null = null
-let pendingDrop: PendingDrop | null = null
-let renderDeferred = false
-let deferredScrollToSelected = false
-
 function render(scrollToSelected = false): void {
-  if (dragState !== null) {
-    renderDeferred = true
-    if (scrollToSelected) deferredScrollToSelected = true
-    return
-  }
-  renderDeferred = false
-  deferredScrollToSelected = false
+  if (drag.defersRender(scrollToSelected)) return
   const display = activeDisplay()
   treeEl.dataset.density = display.density
   favListEl.dataset.density = display.density
@@ -490,7 +476,7 @@ function setFilter(filter: string): void {
 function setState(next: Partial<State>, scrollToSelected = false): void {
   const before = state
   state = { ...state, ...next }
-  if (state.tree && !dragState && !renderDeferred && rowMarksOnly(next)) {
+  if (state.tree && !drag.holdsRows() && rowMarksOnly(next)) {
     refreshRowMarks(scrollEl, rows, before, state)
     syncSelection(scrollToSelected)
   } else {
@@ -1349,7 +1335,7 @@ function defaultProject(): WorkspaceNode | null {
 function openRowMenu(node: RowNode | null, x: number, y: number, content: HTMLElement, onClose: () => void = () => {}, select = true): Popover {
   const menuSeq = ++menuCount
   // A menu opened while the left button is held (right click, ContextMenu key) must not turn into a drag.
-  pressed = null
+  drag.cancelPress()
   if (node) setState({ ...(select ? { selectedKey: node.key } : {}), menuKey: node.key })
   const popover = openPopover(
     {
@@ -1509,337 +1495,24 @@ scrollEl.addEventListener('click', (event) => {
 
 scrollEl.addEventListener('contextmenu', (event) => {
   event.preventDefault()
-  if (dragState) return
+  if (drag.active()) return
   const rowEl = event.target instanceof Element ? event.target.closest<HTMLElement>('.row') : null
   const row = rowFor(rowEl?.dataset.key)
   if (row) showMenu(row, event.clientX, event.clientY)
 })
 
-function clearDropIndicator(): void {
-  pendingDrop?.rowEl?.classList.remove('drop-before', 'drop-after', 'drop-into', 'drop-hinted')
-  pendingDrop?.rowEl?.querySelector('.drop-hint')?.remove()
-  pendingDrop?.rowEl?.style.removeProperty('--drop-line-left')
-  favSectionEl.classList.remove('drop-target')
-  hiddenSectionEl.classList.remove('drop-target')
-  projectsSectionEl.classList.remove('drop-remove')
-  pendingDrop = null
-}
-
-function clearDrag(flush = true): void {
-  clearDropIndicator()
-  for (const el of scrollEl.querySelectorAll('.row.dragging')) el.classList.remove('dragging')
-  dragChip?.remove()
-  dragChip = null
-  document.body.classList.remove('row-dragging')
-  cancelAnimationFrame(autoscrollFrame)
-  if (dragState?.revealedFavorites) {
-    favSectionEl.classList.remove('drop-reveal')
-    favSectionEl.hidden = true
-  }
-  if (dragState?.revealedHidden) {
-    hiddenSectionEl.classList.remove('drop-reveal')
-    hiddenSectionEl.hidden = true
-  }
-  dragState = null
-  if (flush && renderDeferred) {
-    const scroll = deferredScrollToSelected
-    renderDeferred = false
-    deferredScrollToSelected = false
-    render(scroll)
-  }
-}
-
-// Rows drag on pointer events, not HTML5 drag-and-drop: in Orca's <webview> guest the native drag image lags the cursor under load.
-const DRAG_THRESHOLD = 4
-const AUTOSCROLL_EDGE = 24
-let pressed: { rowEl: HTMLElement; pointerId: number; x: number; y: number } | null = null
-let dragChip: HTMLElement | null = null
-let lastPointer = { x: 0, y: 0 }
-let autoscrollFrame = 0
-
-scrollEl.addEventListener('pointerdown', (event) => {
-  if (event.button !== 0 || event.ctrlKey || dragState) return
-  // A row's own buttons keep their click even if the pointer shakes.
-  if (event.target instanceof Element && event.target.closest('button')) return
-  const rowEl = event.target instanceof Element ? event.target.closest<HTMLElement>('.row[data-draggable="true"]') : null
-  if (rowEl) pressed = { rowEl, pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+// Here, between the listeners above and below: listeners of one event run in the order they were added.
+const drag = rowDrag({
+  scrollEl,
+  projectsSectionEl,
+  favorites: favView,
+  hidden: hiddenView,
+  rows: () => rows,
+  state: () => state,
+  render,
+  save: saveSettings,
+  newGroup: showNewGroupForm
 })
-
-scrollEl.addEventListener('pointermove', (event) => {
-  lastPointer = { x: event.clientX, y: event.clientY }
-  // A release outside the panel sends no pointerup here; a move without the button ends the press or the drag.
-  const buttonUp = (event.buttons & 1) === 0
-  if (pressed && !dragState && event.pointerId === pressed.pointerId) {
-    if (buttonUp) {
-      pressed = null
-      return
-    }
-    if (Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < DRAG_THRESHOLD) return
-    const rowEl = pressed.rowEl
-    pressed = null
-    try {
-      scrollEl.setPointerCapture(event.pointerId)
-    } catch {
-      return
-    }
-    if (!startDrag(rowEl)) {
-      scrollEl.releasePointerCapture(event.pointerId)
-      return
-    }
-    autoscrollFrame = requestAnimationFrame(autoscroll)
-  }
-  if (!dragState) return
-  if (buttonUp) {
-    clearDrag()
-    return
-  }
-  if (dragChip) dragChip.style.transform = `translate(${event.clientX - 12}px, ${event.clientY - dragChip.offsetHeight / 2}px)`
-  dragOver(event.clientX, event.clientY)
-})
-
-scrollEl.addEventListener('pointerup', (event) => {
-  pressed = null
-  if (!dragState) return
-  swallowNextClick()
-  drop(event.clientX, event.clientY)
-})
-
-scrollEl.addEventListener('pointercancel', () => {
-  pressed = null
-  clearDrag()
-})
-
-// pointerup runs before capture is lost, so a drop has already cleared dragState here.
-scrollEl.addEventListener('lostpointercapture', () => {
-  if (dragState) clearDrag()
-})
-
-for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, () => (pressed = null))
-// Capture runs before the list's own pointerdown, so a stale press never outlives a new one.
-window.addEventListener('pointerdown', () => (pressed = null), true)
-
-// The wheel moves rows under a resting pointer; keep the drop target in step.
-scrollEl.addEventListener('scroll', () => {
-  if (dragState) dragOver(lastPointer.x, lastPointer.y)
-})
-
-window.addEventListener('blur', () => {
-  pressed = null
-  if (dragState) clearDrag()
-})
-
-window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && dragState) clearDrag()
-})
-
-/** The click that follows a drop must not open the dragged row. */
-function swallowNextClick(): void {
-  const swallow = (event: Event): void => event.stopPropagation()
-  window.addEventListener('click', swallow, { capture: true, once: true })
-  setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 0)
-}
-
-/** Native drag scrolled the list near its edges; keep that while the pointer rests there. */
-function autoscroll(): void {
-  if (!dragState) return
-  const rect = scrollEl.getBoundingClientRect()
-  const step =
-    lastPointer.x < rect.left || lastPointer.x > rect.right
-      ? 0
-      : lastPointer.y < rect.top + AUTOSCROLL_EDGE
-        ? -8
-        : lastPointer.y > rect.bottom - AUTOSCROLL_EDGE
-          ? 8
-          : 0
-  if (step !== 0) scrollEl.scrollTop += step
-  autoscrollFrame = requestAnimationFrame(autoscroll)
-}
-
-function startDrag(rowEl: HTMLElement): boolean {
-  // The tree may have re-rendered between the press and the move.
-  if (!rowEl.isConnected) return false
-  const key = rowEl?.dataset.key
-  const section = rowEl?.dataset.dragSection as DragSection | undefined
-  if (!key || (section !== 'favorites' && section !== 'projects' && section !== 'hidden')) return false
-  const isProject = rowEl.dataset.dragProject === 'true'
-  const isGroup = rowEl.dataset.dragGroup === 'true'
-  const canFavorite = rowEl.dataset.canFavorite === 'true'
-  const revealedFavorites = section === 'projects' && (isProject || isGroup) && canFavorite && Boolean(favSectionEl.hidden)
-  if (revealedFavorites) {
-    favSectionEl.hidden = false
-    favSectionEl.classList.add('drop-reveal')
-    favCount.textContent = '0'
-    favChevron.replaceChildren(icon('chevron'))
-    favListEl.hidden = true
-  }
-  const revealedHidden = section !== 'hidden' && (isProject || isGroup) && Boolean(hiddenSectionEl.hidden)
-  if (revealedHidden) {
-    hiddenSectionEl.hidden = false
-    hiddenSectionEl.classList.add('drop-reveal')
-    hiddenCount.textContent = '0'
-    hiddenChevron.replaceChildren(icon('chevron'))
-    hiddenStatusEl.replaceChildren()
-    hiddenListEl.hidden = true
-  }
-  dragState = {
-    key,
-    container: rowEl.dataset.container ?? '',
-    section,
-    isProject,
-    isGroup,
-    canReorder: rowEl.dataset.canReorder === 'true',
-    canFavorite,
-    revealedFavorites,
-    revealedHidden
-  }
-  const chip = document.createElement('div')
-  chip.className = 'drag-chip'
-  const glyph = rowEl.querySelector('.glyph')?.cloneNode(true)
-  const label = rowEl.querySelector('.label')?.cloneNode(true)
-  if (glyph) chip.appendChild(glyph)
-  if (label) chip.appendChild(label)
-  document.body.appendChild(chip)
-  dragChip = chip
-  document.body.classList.add('row-dragging')
-  // What is open under the row moves with it, so the whole block fades; the row alone would leave its card half faded.
-  const rowEls = scrollEl.getElementsByClassName('row')
-  const from = rows.findIndex(({ node }) => node.key === key)
-  for (let i = from; from !== -1 && i <= lastRowUnder(from, rows); i++) rowEls[i].classList.add('dragging')
-  return true
-}
-
-function dragOver(clientX: number, clientY: number): void {
-  if (!dragState) return
-  const target = document.elementFromPoint(clientX, clientY)
-  if (!target || !scrollEl.contains(target)) {
-    clearDropIndicator()
-    return
-  }
-  const zone =
-    favSectionEl.contains(target)
-      ? 'favorites'
-      : hiddenSectionEl.contains(target)
-        ? 'hidden'
-        : 'outside-favorites'
-  const hoveredEl = target.closest<HTMLElement>('.row')
-  // `rows` and the row elements run in the same order; drawing waits for the end of the drag.
-  const rowEls = scrollEl.getElementsByClassName('row') as HTMLCollectionOf<HTMLElement>
-  const rowIndex = hoveredEl?.dataset.key ? dropOwnerIndex(dragState, hoveredEl.dataset.key, rows) : -1
-  const rowEl = rowIndex === -1 ? null : rowEls[rowIndex]
-  const rowKey = rowEl?.dataset.key
-  let targetRow: DropTargetInfo['row']
-  if (rowEl && rowKey) {
-    const rect = rowEl.getBoundingClientRect()
-    const isGroup = rowEl.dataset.userGroup === 'true'
-    const isProject = rowEl.dataset.dragProject === 'true'
-    const expanded = rowEl.getAttribute('aria-expanded') === 'true'
-    // Inside what is open under the row, the only place left is after it.
-    const band = rowEl === hoveredEl ? dropBand(clientY - rect.top, rect.height) : 'after'
-    const inBottomQuarter = band === 'after'
-    const inMiddleBand = band === 'middle'
-    const intoGroup =
-      dragState.isProject &&
-      isGroup &&
-      rowKey !== dragState.container &&
-      // Favorites is always ordered by hand, so its edge bands insert around the group whatever Sort by says.
-      ((zone === 'favorites' ? rowEl.dataset.canReorder === 'true' : dragState.canReorder)
-        ? inMiddleBand
-        : !(expanded && inBottomQuarter))
-    targetRow = {
-      key: rowKey,
-      container: rowEl.dataset.container ?? '',
-      canReorder: rowEl.dataset.canReorder === 'true',
-      position: clientY < rect.top + rect.height / 2 ? 'before' : 'after',
-      isProject,
-      isGroup,
-      expanded,
-      intoGroup,
-      inMiddleBand
-    }
-  }
-  const action = resolveDropAction(dragState, { zone, row: targetRow })
-  if (action.kind === 'none' || dropMovesNothing(action, dragState.key, rows)) {
-    clearDropIndicator()
-    return
-  }
-  if ((action.kind === 'add-to-group' && !action.position) || action.kind === 'create-group') {
-    if (
-      pendingDrop?.action.kind === action.kind &&
-      (action.kind === 'create-group' || !('position' in pendingDrop.action && pendingDrop.action.position)) &&
-      pendingDrop.rowEl === rowEl
-    ) {
-      return
-    }
-    clearDropIndicator()
-    rowEl?.classList.add('drop-into')
-    const hintText = dropHint(action)
-    if (rowEl && hintText) {
-      rowEl.classList.add('drop-hinted')
-      const hint = document.createElement('span')
-      hint.className = 'drop-hint'
-      hint.append(icon('add'), hintText)
-      rowEl.appendChild(hint)
-    }
-    pendingDrop = { action, rowEl }
-    return
-  }
-  if (
-    action.kind === 'reorder-favorites' ||
-    action.kind === 'reorder-projects' ||
-    (action.kind === 'add-favorite' && action.position) ||
-    (action.kind === 'add-to-group' && action.position) ||
-    (action.kind === 'remove-from-group' && action.position)
-  ) {
-    const line = rowIndex === -1 ? null : dropLine(action, action.position ?? 'after', rowIndex, dragState.key, rows)
-    const lineEl = line && rowEls[line.index]
-    const drop = { action, side: line?.side, rowEl: lineEl }
-    if (pendingDrop && pendingDrop.rowEl === lineEl && sameDrop(pendingDrop, drop)) return
-    const lineDepth = dropLineDepth(action, rows)
-    clearDropIndicator()
-    if (lineDepth !== null) {
-      lineEl?.style.setProperty('--drop-line-left', `${rowLayout(lineDepth).pad}px`)
-    }
-    lineEl?.classList.add(`drop-${line?.side}`)
-    pendingDrop = drop
-    return
-  }
-  if (action.kind === 'add-favorite') {
-    if (pendingDrop?.action.kind === 'add-favorite' && !pendingDrop.action.position) return
-    clearDropIndicator()
-    favSectionEl.classList.add('drop-target')
-    pendingDrop = { action, rowEl: null }
-    return
-  }
-  if (action.kind === 'hide-project') {
-    if (pendingDrop?.action.kind === 'hide-project') return
-    clearDropIndicator()
-    hiddenSectionEl.classList.add('drop-target')
-    pendingDrop = { action, rowEl: null }
-    return
-  }
-  if (pendingDrop?.action.kind === action.kind && pendingDrop.rowEl === null) return
-  clearDropIndicator()
-  projectsSectionEl.classList.add('drop-remove')
-  pendingDrop = { action, rowEl: null }
-}
-
-function drop(clientX: number, clientY: number): void {
-  if (!dragState) return
-  const activeDrag = dragState
-  const activeAction = pendingDrop?.action ?? null
-  clearDrag(!activeAction || activeAction.kind === 'none')
-  if (!activeAction || activeAction.kind === 'none') return
-  if (activeAction.kind === 'create-group') {
-    const targetRow = rowFor(activeAction.targetKey)
-    if (targetRow && targetRow.node.kind === 'workspace') {
-      showNewGroupForm(targetRow.node, clientX, clientY, activeAction.draggedKey)
-    }
-    return
-  }
-  const { container, canReorder } = activeDrag
-  saveSettings(dropSettings(state, activeAction, { container, canReorder, nodes: state.tree?.nodes ?? [] }, rows))
-}
-
 
 const NAV_KEYS: Record<string, NavKey> = {
   ArrowUp: 'up',
@@ -1851,7 +1524,7 @@ const NAV_KEYS: Record<string, NavKey> = {
 }
 
 treeEl.addEventListener('keydown', (event) => {
-  if (dragState) return
+  if (drag.active()) return
   const nav = NAV_KEYS[event.key]
   if (nav) {
     event.preventDefault()
