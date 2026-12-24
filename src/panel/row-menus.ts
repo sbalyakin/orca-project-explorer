@@ -8,7 +8,6 @@ import { copyText } from './dom'
 import { isProjectRow } from './drag-drop'
 import type { Arrangement } from './drop-settings'
 import { canonicalKey, isFavoriteCopy, isInFavoriteGroup } from './favorites'
-import { NEUTRAL_GROUP_COLOR } from './group-color'
 import {
   createGroup,
   favoritesWithNewGroup,
@@ -409,15 +408,22 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     const popover = openRowMenu(node, x, y, dialog, undefined, false)
   }
 
-  /** Menu for a user-made project group row: Edit, Ungroup all projects, Favorites, Hide/Unhide. */
+  /** Menu for a user-made project group row: Favorites, Hide/Unhide, Ungroup all projects, Rename and the colours. */
   function showGroupMenu(node: GroupNode, x: number, y: number): void {
     const groupId = groupIdFromKey(node.key)
     if (!groupId) return
     const hidden = isHiddenCopy(node.key)
     const menu = buildGroupMenu({
-      onEdit: () => {
+      onRename: () => {
         popover.close()
-        showEditGroupForm(node, groupId, x, y)
+        showRenameGroup(node, groupId, x, y)
+      },
+      color: {
+        selected: state().groups.find((group) => group.id === groupId)?.color ?? null,
+        onPick: (color) => {
+          popover.close()
+          editGroupId(groupId, { color })
+        }
       },
       onUngroup: () => {
         popover.close()
@@ -452,7 +458,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       name: '',
       title: 'New group',
       submitLabel: 'Create',
-      color: NEUTRAL_GROUP_COLOR,
+      color: null,
       onSave: (name, color) => {
         popover.close()
         createGroupForProject(node.key, name, color, secondProjectKey)
@@ -461,15 +467,14 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     const popover = openRowMenu(node, x, y, form)
   }
 
-  /** `Edit…` on a group row: name and colour; keeps the group id so Favorites, Hidden, manual order and collapsed state stay intact. */
-  function showEditGroupForm(node: GroupNode, groupId: string, x: number, y: number): void {
+  /** Keeps the group id, so Favorites, Hidden, manual order and collapsed state stay intact. */
+  function showRenameGroup(node: GroupNode, groupId: string, x: number, y: number): void {
     const form = buildEditForm({
       name: node.label,
-      title: 'Edit group',
-      color: state().groups.find((group) => group.id === groupId)?.color ?? NEUTRAL_GROUP_COLOR,
-      onSave: (name, color) => {
+      title: 'Rename group',
+      onSave: (name) => {
         popover.close()
-        editGroupId(groupId, name, color)
+        if (name !== node.label) editGroupId(groupId, { name })
       }
     })
     const popover = openRowMenu(node, x, y, form)
@@ -549,7 +554,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     saveSettings({ display: { ...state().display, ...patch } })
   }
 
-  function createGroupForProject(projectKey: string, name: string, color: string, secondProjectKey?: string): void {
+  function createGroupForProject(projectKey: string, name: string, color: string | null, secondProjectKey?: string): void {
     const { groups, favorites, display, manualOrder } = state()
     const keys = secondProjectKey ? [projectKey, secondProjectKey] : [projectKey]
     // Only a drop makes a group inside Favorites; the menu's `New group from project` puts it in Projects.
@@ -581,8 +586,12 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     saveSettings({ groups: next.groups, ...(next.favoritesChanged ? { favorites: next.favorites } : {}) })
   }
 
-  function editGroupId(groupId: string, name: string, color: string): void {
-    const next = editGroup(state().groups, groupId, name, color)
+  function editGroupId(groupId: string, change: { name?: string; color?: string | null }): void {
+    const { groups } = state()
+    const group = groups.find(({ id }) => id === groupId)
+    if (!group) return
+    const { name, color } = { ...group, ...change }
+    const next = editGroup(groups, groupId, name, color)
     if (next) saveSettings({ groups: next })
   }
 

@@ -1,6 +1,6 @@
 // User-made project groups: pure state helpers, parsing, creation, editing, and ungrouping. No DOM.
 import type { TreeNode } from '../types'
-import { normalizeGroupColor, rowGroupColor } from './group-color'
+import { normalizeGroupColor } from './group-color'
 import { canonicalHiddenKey, hideProject } from './hidden'
 import type { ManualOrder } from './manual-order'
 
@@ -11,14 +11,14 @@ export type UserGroup = {
   id: string
   name: string
   projects: string[]
-  /** One of `GROUP_COLORS` (`group-color.ts`); absent or neutral draws the group uncoloured. */
+  /** One of `TAB_COLORS`; absent draws the group uncoloured. */
   color?: string
 }
 
-/** `group` with `color` set, or without a colour field when `color` is neutral or not a palette colour. */
+/** `group` with `color` set, or without a colour field when `color` is not a palette colour. */
 function withColor(group: UserGroup, color: unknown): UserGroup {
   const base: UserGroup = { id: group.id, name: group.name, projects: group.projects }
-  const kept = rowGroupColor(color)
+  const kept = normalizeGroupColor(color)
   return kept ? { ...base, color: kept } : base
 }
 
@@ -146,7 +146,7 @@ export function createGroup(
   name: string,
   projectKeys: string | readonly string[],
   id?: string,
-  color?: string
+  color?: string | null
 ): { groups: UserGroup[]; group: UserGroup } | null {
   const trimmed = name.trim()
   if (trimmed === '') return null
@@ -167,10 +167,10 @@ export function createGroup(
 }
 
 /**
- * `Edit…`: sets a group's name and colour while keeping its id and projects; neutral or no colour clears it.
+ * Sets a group's name and colour while keeping its id and projects; no colour clears it.
  * Returns `null` when `name` is empty or whitespace-only.
  */
-export function editGroup(groups: readonly UserGroup[], groupId: string, name: string, color?: string): UserGroup[] | null {
+export function editGroup(groups: readonly UserGroup[], groupId: string, name: string, color?: string | null): UserGroup[] | null {
   const trimmed = name.trim()
   if (trimmed === '') return null
   return groups.map((group) => (group.id === groupId ? withColor({ ...group, name: trimmed }, color) : group))

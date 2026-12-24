@@ -41,14 +41,14 @@ Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-
 - Rows are plain group names, no icon. The item shows a right chevron and keeps the hover wash (`.menu-item.open`) while the submenu is open.
 - Entering another item of the menu closes it after 250 ms (`SUBMENU_GRACE_MS`, `row-menus.ts`) unless the pointer is then over the submenu, so a diagonal path across the next item keeps it open.
 
-## Group forms: `New group` and `Edit group` (2026-12-10)
+## The `New group` form (2026-12-10)
 
-`buildEditForm` in `menu.ts` with `color` set. Not checked live yet.
+`buildEditForm` in `menu.ts` with `color` set. Not checked live yet. A group's `Rename` is the same form without colours, as a tab's; its colour is picked in the menu (`groups.md`).
 
-- Opened by `New group from project`, the create-group drop onto a project row (title `New group`, button `Create`, neutral preselected) and the group row's `Edit…` (title `Edit group`, button `Save`, the group's colour preselected, neutral when it has none). `Edit…` replaced `Rename…` (user request).
-- Below `Name`: a `Color` label and one row of 8 round swatches in `GROUP_COLORS` order, after Orca's `settings/repository/identity/RepositoryIconColorSection.tsx` (ring on the selected one), but round and with neutral a plain grey circle instead of Orca's `Sparkles` / conic "auto" swatch, since the plugin has no automatic colour.
-- A `radiogroup` of `radio` buttons (`aria-checked`, `aria-label` = colour name) with a roving tab stop on the selected swatch. Left/Right move the selection (wrapping). A click only selects; `Create`/`Save` or Enter (also on a swatch) saves name and colour; Escape closes and changes nothing.
-- Tab / Shift+Tab cycle name field -> selected swatch -> `Save` (a disabled `Save` is skipped) and never close the form. The workspace `Edit Details…` form has no `color`, so Tab still closes it.
+- Opened by `New group from project` and the create-group drop onto a project row (title `New group`, button `Create`, `None` preselected).
+- Below `Name`: a `Color` label and the swatches of the `Tab Color` row (`TAB_COLORS`, `None` first).
+- A `radiogroup` of `radio` buttons (`aria-checked`, `aria-label` = colour name) with a roving tab stop on the selected swatch. Left/Right move the selection (wrapping). A click only selects; `Create` or Enter (also on a swatch) saves name and colour; Escape closes and changes nothing.
+- Tab / Shift+Tab cycle name field -> selected swatch -> `Create` (skipped while disabled) and never close the form. The forms without `color` close on Tab.
 
 ## The `+` menu (2026-11-18)
 

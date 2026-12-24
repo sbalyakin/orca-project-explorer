@@ -38,14 +38,14 @@ function shape(nodes: readonly TreeNode[]): string[] {
 }
 
 const ALL = ['p1', 'p2', 'p3', 'p4']
-const CORE: UserGroup = { id: 'g1', name: 'Core', projects: ['p2', 'p3'], color: '#8b5cf6' }
+const CORE: UserGroup = { id: 'g1', name: 'Core', projects: ['p2', 'p3'], color: '#a855f7' }
 
 test('a group whose projects leave the tree is not drawn, and returns with its name, colour and place', () => {
   const saved: Saved = { ...NOTHING_SAVED, groups: [CORE], order: { folder: [], flat: ['p4', 'group:g1', 'p1', 'p3', 'p2'] } }
   const before = sections(treeOf(...ALL), saved)
   assert.deepEqual(shape(before.mainNodes), ['p4', 'group:g1[p3 p2]', 'p1[p1:primary wt1]'])
   const group = before.mainNodes[1] as GroupNode
-  assert.deepEqual([group.label, group.color], ['Core', '#8b5cf6'])
+  assert.deepEqual([group.label, group.color], ['Core', '#a855f7'])
 
   assert.deepEqual(shape(sections(treeOf('p1', 'p2', 'p4'), saved).mainNodes), ['p4', 'group:g1[p2]', 'p1[p1:primary wt1]'])
   assert.deepEqual(shape(sections(treeOf('p1', 'p4'), saved).mainNodes), ['p4', 'p1[p1:primary wt1]'])

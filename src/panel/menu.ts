@@ -3,7 +3,6 @@
 // draw outside its frame, so both live inside the panel and are kept in view.
 import { el } from './dom'
 import { agentFlyoutWidth, fitFlyoutWidth, FLYOUT_EDGE, flyoutCovers as coversMenu, flyoutLeft, flyoutTop } from './flyout'
-import { GROUP_COLORS, NEUTRAL_GROUP_COLOR, normalizeGroupColor } from './group-color'
 import { icon, type IconName } from './icons'
 import { TAB_COLORS } from '../tab-colors'
 import { setTip } from './tooltip'
@@ -283,22 +282,21 @@ function handleMenuKeys(menu: HTMLElement, items: readonly HTMLElement[], onLeft
 }
 
 export type GroupMenuOptions = {
-  onEdit: () => void
+  onRename: () => void
+  color: ColorOptions
   onUngroup: () => void
   favorite?: { active: boolean; onToggle: () => void }
   hidden: { active: boolean; onToggle: () => void }
 }
 
-/** The menu of a user group row: Edit (name and colour), Ungroup all projects, Favorites, Hide/Unhide; no New tab or New workspace. */
-export function buildGroupMenu(options: GroupMenuOptions): HTMLElement {
-  const top: PlainEntry[] = [
-    ['edit', 'Edit…', options.onEdit],
-    ['folderX', 'Ungroup all projects', options.onUngroup]
-  ]
-  const bottom: PlainEntry[] = []
-  if (options.favorite) bottom.push(['star', options.favorite.active ? 'Remove from Favorites' : 'Add to Favorites', options.favorite.onToggle])
-  bottom.push([options.hidden.active ? 'eye' : 'eye-off', options.hidden.active ? 'Unhide' : 'Hide', options.hidden.onToggle])
-  return buildPlainMenu(top, bottom)
+/** The menu of a user group row: no New tab or New workspace; it ends as a tab's menu does, with Rename and the colours. */
+export function buildGroupMenu({ favorite, hidden, onUngroup, onRename, color }: GroupMenuOptions): HTMLElement {
+  const place: PlainEntry[] = []
+  if (favorite) place.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', favorite.onToggle])
+  place.push([hidden.active ? 'eye' : 'eye-off', hidden.active ? 'Unhide' : 'Hide', hidden.onToggle])
+  const menu = buildPlainMenu(place, [['folderX', 'Ungroup all projects', onUngroup]], [['edit', 'Rename', onRename]])
+  addColorRow(menu, 'Group Color', color)
+  return menu
 }
 
 export type TabMenuOptions = {
@@ -310,10 +308,10 @@ export type TabMenuOptions = {
   onCopySessionId?: () => void
   onRename?: () => void
   onClose?: () => void
-  color?: TabColorOptions
+  color?: ColorOptions
 }
 
-type TabColorOptions = { selected: string | null; onPick: (color: string | null) => void }
+type ColorOptions = { selected: string | null; onPick: (color: string | null) => void }
 
 /** The menu of a tab row: only the actions Orca can do to that tab. Grouped and ordered as the menu of Orca's own tab. */
 export function buildTabMenu({ onOpen, markRead, pin, onCopyId, onCopySessionId, onRename, onClose, color }: TabMenuOptions): HTMLElement {
@@ -324,27 +322,22 @@ export function buildTabMenu({ onOpen, markRead, pin, onCopyId, onCopySessionId,
   if (onCopyId) copy.push(['copy', 'Copy Tab ID', onCopyId])
   if (onCopySessionId) copy.push(['copy', 'Copy Session ID', onCopySessionId])
   const menu = buildPlainMenu(tab, copy, onClose ? [['close', 'Close', onClose]] : [], onRename ? [['edit', 'Rename', onRename]] : [])
-  if (color) addTabColors(menu, color)
+  if (color) addColorRow(menu, 'Tab Color', color)
   return menu
 }
 
-/** Orca's `Tab Color` row at the end of a tab's menu. A click applies the colour; Left and Right move along it, Up returns to the items. */
-function addTabColors(menu: HTMLElement, { selected, onPick }: TabColorOptions): void {
+/** Orca's `Tab Color` row at the end of a menu, of a tab or of a group. A click applies the colour; Left and Right move along it, Up returns to the items. */
+function addColorRow(menu: HTMLElement, title: string, { selected, onPick }: ColorOptions): void {
   const lastItem = menu.lastElementChild as HTMLElement
-  const caption = el('div', 'tab-colors-title')
-  caption.id = 'tab-colors-title'
-  caption.textContent = 'Tab Color'
-  const row = el('div', 'swatches tab-colors')
+  const caption = el('div', 'color-row-title')
+  caption.id = 'color-row-title'
+  caption.textContent = title
+  const row = el('div', 'swatches color-row')
   row.setAttribute('role', 'group')
   row.setAttribute('aria-labelledby', caption.id)
-  const swatches = TAB_COLORS.map(({ value, name }) => {
-    const swatch = el('button', value ? 'swatch' : 'swatch none')
-    swatch.type = 'button'
+  const swatches = colorSwatches('menuitemradio').map(({ swatch, value }) => {
     swatch.tabIndex = -1
-    swatch.setAttribute('role', 'menuitemradio')
-    swatch.setAttribute('aria-label', name)
     swatch.setAttribute('aria-checked', String(value === selected))
-    if (value) swatch.style.backgroundColor = value
     swatch.addEventListener('click', () => onPick(value))
     return swatch
   })
@@ -366,6 +359,18 @@ function addTabColors(menu: HTMLElement, { selected, onPick }: TabColorOptions):
   })
   row.append(...swatches)
   menu.append(caption, row)
+}
+
+/** A round button for each of `TAB_COLORS`, `None` first. */
+function colorSwatches(role: 'menuitemradio' | 'radio'): { swatch: HTMLButtonElement; value: string | null }[] {
+  return TAB_COLORS.map(({ value, name }) => {
+    const swatch = el('button', value ? 'swatch' : 'swatch none')
+    swatch.type = 'button'
+    swatch.setAttribute('role', role)
+    swatch.setAttribute('aria-label', name)
+    if (value) swatch.style.backgroundColor = value
+    return { swatch, value }
+  })
 }
 
 type PlainEntry = readonly [IconName, string, () => void]
@@ -447,31 +452,24 @@ export type EditFormOptions = {
   name: string
   title?: string
   submitLabel?: string
-  /** A group form: adds a `Color` swatch row with this colour selected, and Tab moves focus instead of closing. */
-  color?: string
-  /** Called with the trimmed name when it is not blank, and the selected colour in a group form. */
-  onSave: (name: string, color: string) => void
+  /** The `New group` form: adds a `Color` swatch row with this colour selected (null: `None`), and Tab moves focus instead of closing. */
+  color?: string | null
+  /** Called with the trimmed name when it is not blank, and the selected colour in `New group`. */
+  onSave: (name: string, color: string | null) => void
 }
 
-/** The `Color` row of a group form: Orca's 8 project colours as round swatches, one selected (a radio group). */
-function buildSwatchRow(selected: string): { field: HTMLElement; row: HTMLElement; value: () => string } {
+/** The `Color` row of a group form: Orca's tab colours as round swatches, one selected (a radio group). */
+function buildSwatchRow(selected: string | null): { field: HTMLElement; row: HTMLElement; value: () => string | null } {
   const field = el('div', 'edit-label')
   const caption = el('span', '')
   caption.id = 'group-color-label'
   caption.textContent = 'Color'
-  const row = el('div', 'swatches')
+  const row = el('div', 'swatches color-row')
   row.setAttribute('role', 'radiogroup')
   row.setAttribute('aria-labelledby', caption.id)
-  const swatches = GROUP_COLORS.map(({ value, name }) => {
-    const swatch = el('button', 'swatch')
-    swatch.type = 'button'
-    swatch.setAttribute('role', 'radio')
-    swatch.setAttribute('aria-label', name)
-    swatch.dataset.color = value
-    swatch.style.backgroundColor = value
-    return swatch
-  })
-  let at = Math.max(0, swatches.findIndex((swatch) => swatch.dataset.color === (normalizeGroupColor(selected) ?? NEUTRAL_GROUP_COLOR)))
+  const colors = colorSwatches('radio')
+  const swatches = colors.map(({ swatch }) => swatch)
+  let at = Math.max(0, colors.findIndex(({ value }) => value === selected))
   const select = (index: number): void => {
     at = index
     swatches.forEach((swatch, i) => {
@@ -490,12 +488,12 @@ function buildSwatchRow(selected: string): { field: HTMLElement; row: HTMLElemen
   select(at)
   row.append(...swatches)
   field.append(caption, row)
-  return { field, row, value: () => swatches[at].dataset.color ?? NEUTRAL_GROUP_COLOR }
+  return { field, row, value: () => colors[at].value }
 }
 
 /**
- * Name form (`Edit Details…`, and with `color` the group forms `New group` and `Edit group`). Enter saves, Escape cancels;
- * Tab cancels the one-field form and moves between name, swatch row and Save in a group form.
+ * Name form (`Edit Details…`, `Rename` of a tab or a group, and with `color` the `New group` form). Enter saves, Escape cancels;
+ * Tab cancels the one-field form and moves between name, swatch row and Save in `New group`.
  */
 export function buildEditForm(options: EditFormOptions): HTMLElement {
   const form = el('form', 'edit-form')
@@ -521,7 +519,7 @@ export function buildEditForm(options: EditFormOptions): HTMLElement {
   form.addEventListener('submit', (event) => {
     event.preventDefault()
     const name = input.value.trim()
-    if (name !== '') options.onSave(name, swatches?.value() ?? '')
+    if (name !== '') options.onSave(name, swatches?.value() ?? null)
   })
   form.addEventListener('keydown', (event) => {
     if (event.key !== 'Tab') {

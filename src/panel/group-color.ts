@@ -1,34 +1,25 @@
-// Colours of user-made project groups: Orca's 8 project colours and the contrast-shifted name shade. No DOM.
-// Palette and hex normalizer live in `../repo-mark.ts` (Orca's `REPO_COLORS` and `T_`).
-import { DEFAULT_BADGE_COLOR, normalizeBadgeColor, PALETTE } from '../repo-mark'
+// Colours of user-made project groups: Orca's tab colours and the contrast-shifted name shade. No DOM.
+import { normalizeBadgeColor } from '../repo-mark'
+import { TAB_COLORS } from '../tab-colors'
 
-const COLOR_NAMES = ['Neutral', 'Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Purple', 'Pink']
-
-/** Orca's `REPO_COLORS`, in the order its colour section shows them. */
-export const GROUP_COLORS = PALETTE.map((value, index) => ({ value, name: COLOR_NAMES[index] }))
-
-/** Orca's `DEFAULT_REPO_BADGE_COLOR`: a group with it (or with none) draws as an uncoloured group. */
-export const NEUTRAL_GROUP_COLOR = DEFAULT_BADGE_COLOR
+/** Groups had Orca's project colours before its tab colours; only the purple differs. */
+const OLD_PURPLE = '#8b5cf6'
+const PURPLE = '#a855f7'
 
 export type GroupPaint = { icon: string; nameLight: string; nameDark: string }
 
 /** How a group row is painted: the raw colour for the icon and a name shade per theme; `null` keeps the default look. */
 export function groupPaint(value: unknown): GroupPaint | null {
-  const color = rowGroupColor(value)
+  const color = normalizeGroupColor(value)
   if (!color) return null
   return { icon: color, nameLight: groupNameShade(color, 'light'), nameDark: groupNameShade(color, 'dark') }
 }
 
-/** The palette colour `value` names (case-insensitive, 3-digit hex expanded), else `null`. */
+/** The one of `TAB_COLORS` that `value` names (case-insensitive, 3-digit hex expanded), else `null`: an uncoloured group. */
 export function normalizeGroupColor(value: unknown): string | null {
   const hex = normalizeBadgeColor(value)
-  return hex && PALETTE.includes(hex) ? hex : null
-}
-
-/** The colour a group row is painted with, or `null` for an uncoloured (absent, unknown or neutral) group. */
-export function rowGroupColor(value: unknown): string | null {
-  const color = normalizeGroupColor(value)
-  return color === NEUTRAL_GROUP_COLOR ? null : color
+  const color = hex === OLD_PURPLE ? PURPLE : hex
+  return TAB_COLORS.some((entry) => entry.value === color) ? color : null
 }
 
 const NAME_MIN_CONTRAST = 4.5 // WCAG AA for normal text

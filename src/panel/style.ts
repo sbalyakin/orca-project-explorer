@@ -509,8 +509,8 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
 .btn.destructive:hover, html.dark .btn.destructive:hover { background: color-mix(in srgb, var(--orca-destructive) 90%, transparent); }
 .edit-save { align-self: flex-end; margin: 0 6px 4px; }
 .edit-save:disabled { opacity: .5; pointer-events: none; }
-/* Group colour swatches, after Orca's RepositoryIconColorSection (gap-2, ring-2 ring-foreground ring-offset-2 when selected,
-   hover:ring-1 muted-foreground) but round, and neutral a plain grey circle. */
+/* Colour swatches of a tab's and a group's menu and of New group, after Orca's RepositoryIconColorSection (gap-2, ring-2 ring-foreground ring-offset-2 when selected,
+   hover:ring-1 muted-foreground) but round. */
 .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 2px; }
 .swatch {
   width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; outline: none; cursor: pointer; transition: box-shadow .15s;
@@ -518,10 +518,11 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
 .swatch:hover { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3px var(--orca-muted-foreground); }
 .swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 4px var(--orca-foreground); }
 .swatch:focus-visible { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 4px var(--orca-foreground), 0 0 0 7px color-mix(in srgb, var(--orca-ring) 50%, transparent); }
-/* The colours of a tab's menu: smaller, so Orca's ten fit in one line. */
-.tab-colors-title { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--orca-muted-foreground); }
-.tab-colors { padding: 6px 10px; }
-.tab-colors .swatch { width: 16px; height: 16px; }
+/* Smaller, so Orca's ten fit in one line. */
+.color-row-title { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--orca-muted-foreground); }
+.color-row { padding: 6px 10px; }
+.edit-label .color-row { padding: 4px 2px; }
+.color-row .swatch { width: 16px; height: 16px; }
 .swatch.none {
   border: 1px solid var(--orca-muted-foreground);
   background: linear-gradient(to top right, transparent calc(50% - .5px), var(--orca-muted-foreground) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px));

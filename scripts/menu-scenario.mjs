@@ -135,7 +135,7 @@ const CASES = [
   ['the menu of a tab with an agent', TABS, async (page) => {
     await openMenu(page, tabKey(CHAT))
     same(await items(page), ['Open', 'Mark Unread', 'Pin', '-', 'Copy Tab ID', 'Copy Session ID', '-', 'Close', '-', 'Rename', 'Tab Color', ''], 'the items')
-    const colors = await page.locator('.tab-colors button').evaluateAll((all) => all.map((color) => color.getAttribute('aria-label')))
+    const colors = await page.locator('.color-row button').evaluateAll((all) => all.map((color) => color.getAttribute('aria-label')))
     same(colors, ['None', 'Blue', 'Purple', 'Pink', 'Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Gray'], 'the colors')
   }],
 
@@ -149,7 +149,7 @@ const CASES = [
 
   ['the menu of a user group', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
     await openMenu(page, 'group:team')
-    same(await items(page), ['Edit…', 'Ungroup all projects', '-', 'Add to Favorites', 'Hide'], 'the items')
+    same(await items(page), ['Add to Favorites', 'Hide', '-', 'Ungroup all projects', '-', 'Rename', 'Group Color', ''], 'the items')
   }],
 
   ['the + menu', {}, async (page) => {
@@ -340,7 +340,7 @@ const CASES = [
   ['new group', { storage: { 'display:v1': { sort: 'manual' }, 'manualOrder:v1': { folder: [], flat: [DOCS, ROUTER] } } }, async (page) => {
     await openMenu(page, DOCS)
     await pick(page, 'New group from project')
-    same([await page.locator('.popover .options-title').textContent(), await page.locator('.popover [aria-checked="true"]').getAttribute('aria-label')], ['New group', 'Neutral'], 'the form')
+    same([await page.locator('.popover .options-title').textContent(), await page.locator('.popover [aria-checked="true"]').getAttribute('aria-label')], ['New group', 'None'], 'the form')
     await page.keyboard.type('Texts')
     await page.getByRole('radio', { name: 'Green' }).click()
     same(await saved(page), [], 'what is saved before Create')
@@ -352,15 +352,22 @@ const CASES = [
     same(changes[1][1], { folder: [], flat: [`group:${id}`, ROUTER] }, 'the saved order: the group takes the place of its project')
   }],
 
-  ['edit group', { storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+  ['rename a group and pick its colour', { storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+    const color = (name) => page.getByRole('menuitemradio', { name, exact: true })
     await openMenu(page, 'group:team')
-    await pick(page, 'Edit…')
-    const form = [page.locator('.popover .options-title').textContent(), page.locator('.edit-input').inputValue(), page.locator('.popover [aria-checked="true"]').getAttribute('aria-label')]
-    same(await Promise.all(form), ['Edit group', 'Team', 'Red'], 'the form')
+    same(await page.locator('.popover [aria-checked="true"]').getAttribute('aria-label'), 'Red', 'the colour before')
+    await pick(page, 'Rename')
+    same([await page.locator('.popover .options-title').textContent(), await page.locator('.edit-input').inputValue(), await page.locator('.popover .swatch').count()], ['Rename group', 'Team', 0], 'the form')
     await page.keyboard.type('Crew')
-    await page.getByRole('radio', { name: 'Pink' }).click()
     await press(page, 'Save')
-    same(await saved(page), [['groups:v1', [{ ...TEAM, name: 'Crew', color: '#ec4899' }, OTHERS]]], 'what is saved')
+    const crew = { ...TEAM, name: 'Crew' }
+    await openMenu(page, 'group:team')
+    await color('Blue').click()
+    same(await popovers(page), 0, 'open menus after a colour')
+    await openMenu(page, 'group:team')
+    await color('None').click()
+    const { color: _color, ...plain } = crew
+    same(await saved(page), [crew, { ...crew, color: '#3b82f6' }, plain].map((team) => ['groups:v1', [team, OTHERS]]), 'what is saved')
   }],
 
   ['ungroup', { storage: { 'groups:v1': [TEAM, OTHERS], 'favorites:v1': ['group:team', GATEWAY], 'hidden:v1': [], 'manualOrder:v1': { folder: [], flat: ['group:team', GATEWAY] } } }, async (page) => {

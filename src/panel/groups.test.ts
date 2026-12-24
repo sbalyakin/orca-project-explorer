@@ -3,7 +3,7 @@ import type { Attention, GroupNode, TreeNode, WorkspaceNode } from '../types'
 import { classifyDraggable, resolveDropAction } from './drag-drop'
 import { FAVORITES_SECTION_KEY, addFavorite, removeFavorite } from './favorites'
 import { groupTree } from './grouping'
-import { NEUTRAL_GROUP_COLOR, groupPaint } from './group-color'
+import { groupPaint } from './group-color'
 import {
   GROUPS_STORAGE_KEY,
   createGroup,
@@ -91,7 +91,7 @@ test('parseGroups keeps a palette colour (any case) and drops any other colour b
   ])
   assert.deepEqual(parsed, [
     { id: 'g1', name: 'Red', projects: ['p1'], color: '#ef4444' },
-    { id: 'g2', name: 'Neutral', projects: ['p2'], color: '#737373' },
+    { id: 'g2', name: 'Neutral', projects: ['p2'] },
     { id: 'g3', name: 'Off palette', projects: ['p3'] },
     { id: 'g4', name: 'Number', projects: ['p4'] },
     { id: 'g5', name: 'Garbage', projects: ['p5'] },
@@ -111,16 +111,16 @@ test('groups:v1 data saved before colours loads with the same groups, names and 
   assert.equal(GROUPS_STORAGE_KEY, 'groups:v1')
 })
 
-test('createGroup stores the chosen colour; neutral or no colour gives an uncoloured group', () => {
+test('createGroup stores the chosen colour; no colour gives an uncoloured group', () => {
   const green = createGroup([], 'Green', 'p1', 'g1', '#22C55E')
   assert.deepEqual(green!.group, { id: 'g1', name: 'Green', projects: ['p1'], color: '#22c55e' })
-  const neutral = createGroup([], 'Plain', 'p1', 'g1', NEUTRAL_GROUP_COLOR)
+  const neutral = createGroup([], 'Plain', 'p1', 'g1', null)
   assert.deepEqual(neutral!.group, { id: 'g1', name: 'Plain', projects: ['p1'] })
   assert.equal(groupPaint(neutral!.group.color), null)
   assert.deepEqual(createGroup([], 'None', 'p1', 'g1')!.group, { id: 'g1', name: 'None', projects: ['p1'] })
 })
 
-test('editGroup keeps the id and projects and updates name and colour; neutral clears the colour', () => {
+test('editGroup keeps the id and projects and updates name and colour; null clears the colour', () => {
   const groups: UserGroup[] = [
     { id: 'g1', name: 'Old', projects: ['p1', 'p2'] },
     { id: 'g2', name: 'Other', projects: ['p3'], color: '#ec4899' }
@@ -130,7 +130,7 @@ test('editGroup keeps the id and projects and updates name and colour; neutral c
     { id: 'g1', name: 'New', projects: ['p1', 'p2'], color: '#14b8a6' },
     { id: 'g2', name: 'Other', projects: ['p3'], color: '#ec4899' }
   ])
-  assert.deepEqual(editGroup(edited!, 'g1', 'New', NEUTRAL_GROUP_COLOR)![0], { id: 'g1', name: 'New', projects: ['p1', 'p2'] })
+  assert.deepEqual(editGroup(edited!, 'g1', 'New', null)![0], { id: 'g1', name: 'New', projects: ['p1', 'p2'] })
 })
 
 test('createGroup and editGroup reject empty or whitespace-only names', () => {
@@ -225,13 +225,13 @@ test('groupTree shows groups in None mode with worktrees and hides grouped proje
 })
 
 test('a group colour reaches its row node in Projects, Favorites and Hidden', () => {
-  const colored: UserGroup[] = [{ ...sampleGroups[0], color: '#8b5cf6' }]
+  const colored: UserGroup[] = [{ ...sampleGroups[0], color: '#a855f7' }]
   const grouped = groupTree(sampleTree, 'none', 'name', 'asc', [], colored)
-  assert.equal((grouped[0] as GroupNode).color, '#8b5cf6')
+  assert.equal((grouped[0] as GroupNode).color, '#a855f7')
   const fav = splitSections(sampleTree, grouped, ['group:g1'], [], colored)
-  assert.equal((fav.favSection!.children[0] as GroupNode).color, '#8b5cf6')
+  assert.equal((fav.favSection!.children[0] as GroupNode).color, '#a855f7')
   const hid = splitSections(sampleTree, grouped, [], ['group:g1'], colored)
-  assert.equal((hid.hiddenSection!.children[0] as GroupNode).color, '#8b5cf6')
+  assert.equal((hid.hiddenSection!.children[0] as GroupNode).color, '#a855f7')
 })
 
 test('groupTree omits group rows in Folder and Status modes without mutating stored groups', () => {
