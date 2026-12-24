@@ -1,6 +1,6 @@
 # Agent status
 
-Where a workspace's status mark comes from. Moved out of `host-data.md` on 2026-12-22; facts keep their dates. A chat's or terminal's own state in the tab list: `tabs.md`.
+Where a workspace's status mark comes from. Facts keep their original dates. A chat's or terminal's own state in the tab list: `tabs.md`.
 
 - `workspace.list` `status.state` is `working | permission | done | active | inactive`. Orca's sidebar also has `monitoring` (a yellow `Activity` glyph: the main agent finished its turn, a timer or background task still runs); the plugin API folds it into `working` (checked 2026-11-18, `orca agent list` does too).
 - No plugin event was found for an already open workspace being marked read (seen 2026-12-22, Orca 1.4.317): the panel kept the blue dot while `orca worktree list --json` gave `isUnread: false`. So a visible panel re-reads the marks every 5 s (`STATUS_POLL_MS`), with `Tabs` on or off.

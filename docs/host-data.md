@@ -1,6 +1,6 @@
 # The data the tree is built from
 
-What `workspace.list`, `project.list` and `orca project list` give, and the quirks in them. Moved out of `platform.md` on 2026-11-19; dates are original. The methods themselves and their capabilities: `host-api.md`.
+What `workspace.list`, `project.list` and `orca project list` give, and the quirks in them. Dates are original. The methods themselves and their capabilities: `host-api.md`.
 
 ## Host data
 

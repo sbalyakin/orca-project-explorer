@@ -109,7 +109,7 @@ export type DisplayOptions = {
   fileTabs: TabsMode
 }
 
-/** The title of each setting in the Display options window; `docs/display-options.md` must describe every one (see `docs.test.ts`). */
+/** The title of each setting in the Display options window; `docs/display-options.md` or, for `Details`, `docs/details.md` must describe every one (see `docs.test.ts`). */
 export const SETTING_TITLES: Record<Exclude<keyof DisplayOptions, 'sort' | 'sortDir'>, string> = {
   group: 'Group by',
   detail: 'Details',

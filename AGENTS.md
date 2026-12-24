@@ -13,21 +13,28 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/agent-status.md` | Changing how a workspace's agent status is found, read or drawn: monitoring, failed, unread |
 | `docs/timing.md` | Changing how rows are rebuilt or reused, or the cost of `applyMonitoring`/`assignMarks`; before measuring render speed |
 | `docs/tree.md` | Changing rows, the tree's node kinds, status marks, indent or guides, the `Hidden` section |
-| `docs/groups.md` | Changing user-made project groups or dragging projects |
-| `docs/tab-rows.md` | Changing how a tab row looks, its menu or its cross |
+| `docs/groups.md` | Changing user-made project groups: storage, look, colour, order, their menu items |
+| `docs/group-drag.md` | Changing how project rows are dragged: drops into, out of and inside groups, a new group by a drop, the insertion line, the drag chip |
+| `docs/tab-rows.md` | Changing where tab rows stand, how they fold, or their look: the card, the line, size, hover, the active tab |
+| `docs/tab-marks.md` | Changing a tab's icon or marks: pin, colour flag, file icon, git letter, unsaved dot, fork, running terminal |
+| `docs/tab-menu.md` | Changing a tab row's menu, when it has a cross, or whether the filter sees tabs |
 | `docs/tab-close.md` | Changing what is asked before a tab closes |
 | `docs/tabs.md` | Changing where tab rows get their data, `tabs.load` or its polling; the tabs vanished after an Orca update |
 | `docs/tab-calls.md` | Changing how a tab is opened, renamed or closed, or how a running terminal is told from an idle one |
-| `docs/display-options.md` | Changing the Display options window or one of its settings: group by, text after the name, folder marks, tree guides, density, tabs |
+| `docs/display-options.md` | Changing the Display options window or one of its settings: group by, folder marks, tree guides, density, activity time and animation, tabs |
+| `docs/details.md` | Changing the text after a workspace's name (`Details`): agent titles and replies, how they are matched and cached |
 | `docs/sorting.md` | Changing the `Sort by` list, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |
-| `docs/menu.md` | Changing the menu, the flyout, icons, or comparing with Orca's own menu |
+| `docs/menu.md` | Changing the menu, the flyout, the group forms, or comparing with Orca's own menu |
+| `docs/icons.md` | Adding an icon to the panel, running `build.py`, or after updating the Orca checkout |
 | `docs/launching.md` | Changing agent launch, model probes, the model cache, reasoning levels, or after an agent CLI update |
 | `docs/platform.md` | Changing the manifest, worker, protocol or imports; the panel is blank; Orca refuses panel requests (`rate_limited`) |
+| `docs/platform-limits.md` | Planning something outside the panel's frame, a window, network or native drag; changing the `Create new workspace` shortcut |
 | `docs/dev-env.md` | A reload fails; testing on the live panel; reading Orca's source; which Orca and `PATH` the plugin sees; releasing a version |
 | `docs/decisions.md` | Before adding a feature or reverting a choice; it lists what was rejected and what is unverified |
+| `docs/writing.md` | Before you write or split a file in `docs/` |
 
-A doc is a starting point, not proof. Every fact has a date or a version; check the live file, command or Orca build before you rely on it, and fix the doc when reality differs. Orca's behaviour is read from the installed app (`dev-env.md`, `Machine environment`); the `_external/orca` checkout lags it.
+A doc is a starting point, not proof. Every fact has a date or a version; check the live file, command or Orca build before you rely on it, and fix the doc when reality differs. Orca's behaviour is read from the installed app (`dev-env.md`, `Machine environment`); the `~/Space/Development/_external/orca` checkout lags it.
 
 ## Layout
 
@@ -41,6 +48,8 @@ A doc is a starting point, not proof. Every fact has a date or a version; check 
 ```sh
 scripts/check.sh                      # tsc + `orca plugin test .` + the icon generator's tests (`build_test.py`); run before every commit
 node scripts/panel.mjs shot.png light  # the real panel in headless Chromium on demo data; import `openPanel` from it for clicks and drags
+scripts/orca-grep.sh <pattern>         # search the installed Orca's code (app.asar and app.asar.unpacked/out); prints each match with its file
+scripts/orca-call.cjs <method> [json]  # call an internal method of the running Orca, print its result as JSON; read-only methods only, it is the user's live app
 git config core.hooksPath .githooks   # once per clone: the pre-commit hook runs check.sh
 orca plugin logs local.project-explorer   # first stop when the panel is blank
 ```
@@ -50,18 +59,14 @@ Orca reloads the plugin when its files change, so no manual reload is needed. `p
 ## Rules
 
 - New non-trivial logic gets a node test beside it. The panel is covered only where it is pure (`rows.ts`, `grouping.ts`, `display.ts`, `layout.ts`, `tab-rows.ts`, `tree-reader.ts`); put new arithmetic or decisions there, not in `view.ts`, and check the rest with `scripts/panel.mjs` (do not write another harness) and on the live panel.
+- After a change to how the panel looks or to dragging, take a screenshot with `scripts/panel.mjs`, with the changed state reproduced in it (`openPanel` for clicks, hover and drags), and open the image and look at it before you report.
+- A change to a menu or a setting updates `README.md` in the same edit.
 - Never put secrets in code or docs. Never close or delete a user's tabs, sessions or data except test tabs you opened.
 
 ## Keeping docs current
 
 Update `docs/` in the same session that teaches you something lasting. Do not postpone it.
-
-- **Filter:** would the next agent learn this by reading the code or the config? Then do not write it. Write what the code hides: a reason, a quirk of Orca or an agent CLI, what was tried and rejected, where the source of truth is, the exact text of an error with its cause and fix.
-- **Where:** edit the file whose trigger fits. A new `docs/<topic>.md` only for a topic that fits none, with its row in the table above in the same edit. Split a file by `##` section when it passes about 8 KB (`wc -c docs/*.md`; lines here run long, so line counts mislead); never compress it by dropping facts. Break a bullet that runs past about 600 characters into sub-bullets.
-- **How:** terse lists and tables. Identifiers, paths, commands and error texts in backticks. Date what can go stale: `(2026-11-17)`. After checking a fact on the live system, write `checked YYYY-MM-DD`.
-- **In place:** change the fact where it lives; do not append a contradicting line. A cancelled decision keeps one line saying what was dropped and why, so nobody proposes it again. Close an open question by deleting it or turning it into a fact.
-- **Conflicts:** newer data beats older; the live system beats any doc; a correction from the user applies at once.
-- Machine-wide notes (Orca version on this Mac, shared paths, session findings) live in `~/Space/Development/various/docs/orca.md`; code facts live here.
+Read `docs/writing.md` first: what to write, where and how.
 
 ## Agent skills
 
@@ -75,4 +80,4 @@ The five default roles, written as a `Status:` line in the issue file. See `docs
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context. `GLOSSARY.md` at the repo root and the ADR folder (`adr/` in `docs/`) do not exist yet; decisions are in `docs/decisions.md`. See `docs/agents/domain.md`.

@@ -1,6 +1,6 @@
 # Tabs in the tree: data and refresh
 
-Where the tab rows get their data and when it is read. The calls that open, rename and close a tab are in `tab-calls.md`; the rows in `tab-rows.md`; the switch in `display-options.md`. Facts checked on live Orca 1.4.317, 2026-12-22, unless marked.
+Where the tab rows get their data and when it is read. The calls that open, rename and close a tab are in `tab-calls.md`; the rows in `tab-rows.md`, their icons and marks in `tab-marks.md`; the switch in `display-options.md`. Facts checked on live Orca 1.4.317, 2026-12-22, unless marked.
 
 ## The link to Orca
 

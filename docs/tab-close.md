@@ -1,6 +1,6 @@
 # Closing a tab from its row
 
-What is asked before a tab closes. Moved out of `tab-rows.md` on 2026-12-23. The calls are in `tab-calls.md`.
+What is asked before a tab closes. The calls are in `tab-calls.md`.
 
 - Closing, by the cross or the menu, asks first for a chat that works or waits, and for a terminal unless Orca proves nothing runs in any of its panes (user decision 2026-12-22; it asked for every terminal before).
   - The check (`tab.activity`) runs at the click, not in the poll, and the question names the program. A failed check asks too.

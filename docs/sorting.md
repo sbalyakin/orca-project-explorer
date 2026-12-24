@@ -1,6 +1,6 @@
 # Sorting
 
-The `Sort by` list and the manual order. Split from `display-options.md` on 2026-12-15 when that file passed 8 KB; facts keep their dates.
+The `Sort by` list and the manual order. Facts keep their original dates.
 
 ## Sort list
 

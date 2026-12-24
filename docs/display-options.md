@@ -1,6 +1,6 @@
 # Display options
 
-The settings of the gear window and of the `Project settings` window, and what each does. Rows and the checks for a changed tree are in `tree.md`; the `Sort by` list is in `sorting.md`. Moved here from `menu.md` on 2026-11-19; facts keep their dates. Nothing here is checked on the live panel unless it says so.
+The settings of the gear window and of the `Project settings` window, and what each does. Rows and the checks for a changed tree are in `tree.md`; the `Sort by` list is in `sorting.md`; the `Details` setting is in `details.md`. Moved here from `menu.md` on 2026-11-19; facts keep their dates. Nothing here is checked on the live panel unless it says so.
 
 ## Adding a setting
 
@@ -27,26 +27,13 @@ The toolbar gear (to the right of the filter field, since options apply to both 
 - `Folders` and `Tree guides` show only for `Folder`; guides are also forced off in the other modes.
 - Board status (`todo`, `in-review`) is not used (see `agent-status.md`).
 
-### `Details`
-
-Segments `None`, `Branch` (default), `Title`, `Message`. Text for a workspace row only.
-
-- `Title` and `Message` read the agents' words (checked 2026-11-18). The host's `agents.list` leaves out native chats, so `agents.text` (`src/titles.ts`) reads `orca agent list --json`, which has terminal agents and chats with `title`, `lastAssistantMessage` and `updatedAt`.
-- Matching: its `worktreeId` is `<repo id>::<path>`; the path is matched to `workspace.list` rows (the panel's ids are `identity:...`) after `realPath` on both sides (`fs.realpath`, about 17 µs a call, measured 2026-11-18; symlinks such as `/tmp` -> `/private/tmp` are resolved; a folder that is gone keeps its path with trailing `/` removed by `normalizePath`). The symlink case has a node test with a real symlink; not checked on the live panel.
-- Folder workspaces (2026-11-19, user report: `MMM1` showed no title): several can share one folder, e.g. `hacks` and `MMM1`. The CLI tells them apart only by a suffix: `worktreeId` is `<repo id>::<path>::workspace:<uuid>`, and the host id is the same string; both have `path` equal to the plain folder. So the key is the real path plus `::workspace:<uuid>` (`agentKey`, `workspaceSuffix` in `titles.ts`); matching by path alone gave `MMM1` nothing. Checked on the live `orca agent list` and `orca worktree list` 2026-11-19; the panel itself not re-checked.
-- Which agent wins: the one that changed last. Terminal agents often have an empty reply and chats usually have one (CLI, 2026-11-18), so the title and the reply are each taken from the newest agent that has one.
-- `Message` shows the reply as one line (`oneLine`: line breaks to spaces, `*` and backticks dropped, cut at 240 characters; the row's ellipsis does the rest). `oneLine` also drops real `*` characters (`2 * 3` shows as `2 3`); a known cosmetic limit.
-- `Message` needs the CLI. Without it the worker falls back to `agents.list` per workspace, which has titles only, so the column is empty. Orca's plugin API has no "active tab" flag, so an idle shell tab gives nothing (not checked). Events `agent.status.changed` also set a title at once; the next `tree.load` replaces them.
-- Rate and cache: the CLI is started at most once per `TITLES_MIN_MS` (3 s; the last request runs after the pause), and an answer that is not the latest read is dropped (`titleSeq`). The last answer is kept in `orca.storage` (`texts:v1`, `parseTexts`) and drawn before the first read finishes, since a cold read takes seconds. A changed answer replaces all texts and the cache; a tree load drops none, since a returned workspace would stay without text until the agent list changes (2026-12-23).
-- The names `loadTitles`, `titles`, `recordTitle`, `titleSeq` and `TITLES_MIN_MS` predate `Message` and cover both fields; renaming was left for later.
-
 ### `Folders`
 
 2026-11-18, user request: what marks a group row. Segments `None`, `Arrows` (default), `Icons`, `Both` (`FolderMark`). It only touches group rows.
 
 - A hidden chevron or icon leaves no cell (user request 2026-11-18), so the folder's name moves left: `Arrows` and `Icons` by one cell, `None` by two.
 - The indent per level is 20 for folders and projects in every mode (`INDENT` in `layout.ts`, user 2026-11-18), with no extra pull for projects in `None` (a 12 px pull was tried and dropped by the user).
-- Not checked: `Both`, `Arrows`, `Icons` on the live panel (see `Before you change it`).
+- Not checked: `Both`, `Arrows`, `Icons` on the live panel (see `tree.md`, `Before you change it`).
 
 ### `Tree guides`
 

@@ -3,7 +3,7 @@
 ## Decisions
 
 - Own plugin, not a fork of `woodfishhhh/better-project-tree`. Same tree behaviour (folder grouping, filter, refresh, collapse and expand, status dots), own right-click menu. The left sidebar toggle button and the toolbar refresh button were dropped at the user's request (2026-11-17); the tree reloads on events and when the panel is looked at, and its marks also every 5 s (2026-12-22, see `agent-status.md`). The user removed better-project-tree from Orca (2026-11-17).
-- The menu lives in the right-sidebar HTML panel because the platform has no hook in the left list (see `platform.md`).
+- The menu lives in the right-sidebar HTML panel because the platform has no hook in the left list (see `platform-limits.md`).
 - Folder layout: the first folder under `~` is the root (`~/Space`), then every folder down to the project; a project outside `~` hangs off its parent folder. Folders first, then projects, via `Intl.Collator`. A row's own mark: permission > failed > working > unread, as on Orca's card; a result not yet read then shows only as the bold name (user request 2026-12-22, replaces unread > working). Between rows a folded folder sums `unread` over `working`, also as Orca.
 - Launch through the `orca` CLI so model, effort, prompt and surface fit in one call.
 - Menu fidelity to Orca beats extra features: the flyout has no refresh button and no workspace subtitle, because Orca's has neither. Background refresh keeps lists fresh. One exception, when the flyout covers the menu: no hover-open and a back arrow (see `menu.md`, 2026-11-17).
@@ -30,7 +30,7 @@
 ## Not verified
 
 
-- Dark theme of the panel: checked live 2026-11-17 for the filter ring, `×`, the menu and the panel colour (see `platform.md`). Not checked there: row hover (the pointer did not reach the panel in that session), the unread dot's blue, the back arrow.
+- Dark theme of the panel: checked live 2026-11-17 for the filter ring, `×`, the menu and the panel colour (see `theme-font.md`). Not checked there: row hover (the pointer did not reach the panel in that session), the unread dot's blue, the back arrow.
 - Launching Claude, Codex, OpenCode and Cursor from the menu on the live panel (Pi is verified).
 - Which surface Orca treats as default for each agent; the plugin draws chat as primary.
 
@@ -38,7 +38,7 @@
 
 - Right-click or `…` on a project (a main checkout, `linked: false`) shows two items, New tab and New workspace. A folder row has no menu.
   - A linked worktree row shows New tab only (user request, 2026-11-17). New tab opens the workspace menu for it (checked live by the user, 2026-11-18).
-  - New tab on a project replaces the project menu with the workspace menu of the main checkout (same point). New workspace shows that checkout (`workspace.open`) and then sends Orca's create-worktree shortcut (see `platform.md`).
+  - New tab on a project replaces the project menu with the workspace menu of the main checkout (same point). New workspace shows that checkout (`workspace.open`) and then sends Orca's create-worktree shortcut (see `platform-limits.md`).
   - `Edit Details…` (2026-11-18, user request): on a linked worktree row (not the `primary` child), below a separator. A name field that calls `workspace.rename` (max 200 characters, one line, see `host-api.md`) and reloads the tree. Not checked on the live panel.
   - Only the name: Orca's own dialog also edits comment and links, which exist only in the CLI (`orca worktree set`); not added. Project rows and the primary child draw the project's name, not the workspace's, so a rename would not show there and they get no item.
 - Orca's window starts on the shown project (checked by the user, 2026-11-17), so the `workspace.open` step is how the project is passed in; there is no API for it.

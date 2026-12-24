@@ -1,6 +1,6 @@
 # Dev loop, machine environment and releasing
 
-Moved out of `platform.md` on 2026-12-16; facts keep their original dates. The manifest, worker and panel facts stay in `platform.md`.
+Facts keep their original dates. The manifest, worker and panel facts stay in `platform.md`.
 
 ## Dev loop
 
@@ -16,7 +16,10 @@ Moved out of `platform.md` on 2026-12-16; facts keep their original dates. The m
 ## Machine environment
 
 - A GUI-started Orca has a thin `PATH` and does not read `~/.zshenv`. `src/catalog/run.ts` takes the app's own `orca` first, then searches `PATH`, `~/.local/bin`, `/opt/homebrew/bin` and the like; the same folders go on the `PATH` of the `orca` and `git` child processes.
-- Which Orca to read (2026-11-19): the installed app is the source of truth, `/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/` (compiled but readable JS; `defaults read /Applications/Orca.app/Contents/Info CFBundleShortVersionString` gives the version, 1.4.263). The checkout `~/Space/Development/_external/orca` is for `.tsx` components and `build.py` only (checked 2026-12-22: `d672a08f449`; icon generation works from it as is, see `menu.md`). Run `git -C ~/Space/Development/_external/orca describe --tags` and compare it with the app's version before you trust a comparison; on `main` its `package.json` version lagged the app.
+- Which Orca to read (2026-11-19): the installed app is the source of truth, `/Applications/Orca.app/Contents/Resources/app.asar.unpacked/out/` (compiled but readable JS; `defaults read /Applications/Orca.app/Contents/Info CFBundleShortVersionString` gives the version, 1.4.321). The checkout `~/Space/Development/_external/orca` is for `.tsx` components and `build.py` only (checked 2026-12-22: `d672a08f449`; icon generation works from it as is, see `icons.md`). Run `git -C ~/Space/Development/_external/orca describe --tags` and compare it with the app's version before you trust a comparison; on `main` its `package.json` version lagged the app.
+- Do not dig in the installed app by hand:
+  - `scripts/orca-grep.sh <pattern>` searches `app.asar` and `app.asar.unpacked/out` and prints each match with its file and the text around it. The two hold different files: about half of the main process is only in `app.asar` (1.4.321, checked 2026-12-24).
+  - `scripts/orca-call.cjs <method> [json]` calls an internal method of the running Orca (`session.tabs.listAll`, see `tabs.md`). It is the user's live app: call read-only methods only, and pipe the answer into something that prints key names or types, since it holds the user's tab titles and texts.
 - Plugins get only 5 events (`PLUGIN_EVENT_NAMES`, same on 1.4.261; not rechecked on 1.4.263): no event for project add, rename, icon or colour. Orca's own `repos:changed` goes to its window only (checked 2026-11-17).
 
 ## Releasing

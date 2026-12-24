@@ -1,8 +1,8 @@
 # Tab rows
 
-How the tabs under a workspace look and what they offer. Moved out of `tree.md` on 2026-12-22.
+How the tabs under a workspace look.
 
-2026-12-22, user request; shown by the `Tabs` switch, on by default. Data and refresh: `tabs.md`. What is asked before a close: `tab-close.md`.
+2026-12-22, user request; shown by the `Tabs` switch, on by default. Icons and marks in a row: `tab-marks.md`. The menu, the cross and the filter: `tab-menu.md`. Data and refresh: `tabs.md`. What is asked before a close: `tab-close.md`.
 
 ## Place and folding
 
@@ -17,7 +17,7 @@ How the tabs under a workspace look and what they offer. Moved out of `tree.md` 
 - Tabs start folded (user request 2026-12-22), so `collapsed` lists the workspaces whose tabs are open, as `tabs-open:<row key>` (`foldKey`); each section's copy folds by itself. A bare workspace key there is left from when tabs started open, and is ignored.
 - A tab row has no favourite button and no drag. A drop on it, as on a worktree row, goes after its project (`dropOwnerIndex`), and the insertion line is under the last open row of that project (`dropLine`): right under the project's name it read as a drop inside (user report 2026-12-23, checked live by the user 2026-12-24). A gap has one line, drawn above the row below it: a line per side stood a few pixels apart in the air under the tabs (user report 2026-12-24).
 
-## Look and marks
+## Look
 
 - Look (2026-12-22, user request): a workspace's tabs are a group under its name, with a smaller font, dimmer text, lower rows and air below it (none above: the workspace's row jumped when its tabs folded, 2026-12-23). Drawn as plain tree rows they were confused with worktrees.
   - The open workspace's card takes in the row and its tabs; the tabs of every other workspace have no background. A faint shaded block under them was dropped on 2026-12-23 (its shape clashed with the card's), brought back and dropped again (user requests). Also shown and not chosen for the others: an outline, a faint card, a grey edge line, a grey mark on their last tab.
@@ -31,33 +31,3 @@ How the tabs under a workspace look and what they offer. Moved out of `tree.md` 
   - Checked 2026-12-23 with `orca plugin shot`, guides off: the card in both themes, the line and other workspaces' tabs in light. Not checked: guides, hover, a drop on a tab.
 - The open workspace's active tab is filled from the line to the card's right border, square, the full row height (`.row.tab.current-tab::before`, user request 2026-12-23; before it, a rounded pill with a gap at both ends): 10% (16% was too bright, user request 2026-12-23) of the theme's active-border colour, else `--orca-ring`, with brighter text. In other workspaces the tab Orca would show has no mark: a grey pill there was dropped (user request 2026-12-23). Checked 2026-12-23 with `orca plugin shot` in light; dark, hover and a drop on the row are not checked. Tried and dropped the same day: the thick stretch of the line, a pill that began at the icon and ended at the card's edge (the row looked shifted to the right), a tint fading out to the right, an even tint across the card, a line at the card's left edge, and the tint and line on the workspace's own row while its tabs are folded. A tab under the pointer brightens and has the same fill in the theme's hover colour (`--panel-accent`) with 6% of the text colour: the plain colour nearly equals the open card's wash in a dark theme (`#2E2E2B` on `#2D2C28`); the active tab's own fill goes to 15% (user request 2026-12-23).
 - The pointer on a workspace's row or on any of its tabs lights the whole group in the card's shape, without a border, in the hover colour of any row, Orca's own (`--hover-tint`; 5% of the text colour was tried and dropped, user requests 2026-12-23). CSS only (`LIT_TABS` in `style.ts`), so a rebuilt row keeps it; the open workspace's card does not change.
-- A pinned tab has a pin before its title, before the fork mark, and `Pinned` in its tooltip (2026-12-22, user request). The host API cannot pin or unpin (`host-api.md`); the internal `session.tabs.setTabProps` can (`tab-calls.md`).
-- A tab's colour set in Orca is a flag on the line along the tabs, rounded at its right (`.tab-flag`, user decision 2026-12-24), for chats and terminals only: Orca's file and browser tabs have neither the palette nor the mark. It shows with tab icons off too. 4px wide: at 5px it crowded the icon on the live panel.
-  - Rejected: Orca's own dot (reads as the status mark), a filled plate under the icon (Claude's orange logo is lost on it), an outline round the icon (built, and dropped by the user the same day).
-  - Shown and not chosen: on the line a full-height stretch, a short pill, a square bead, a wider tongue, a fade; elsewhere a bar before the title, a tint of the title or the row, a coloured title.
-  - Checked 2026-12-24: the flag with `orca plugin shot` in dark; the menu row in headless Chromium in both themes. Not checked: a click on a swatch in the live panel, the flag in light and in `Compact`.
-- A diff (`mode: 'diff'` of a `file` entry, seen live 2026-12-22 for `unstaged`) has Orca's `GitCompareArrows` instead of the file icon. The entry's title is the bare file name, so the worker adds Orca's suffix: `(diff)` for `unstaged`/`staged`, `(branch diff)`, `(commit diff)`; none for `combined-*` (read in the 1.4.317 bundle).
-- A file tab (not a diff) has the icon of the icon theme chosen in Orca (2026-12-22, user request; `src/icontheme.ts`). The choice is `pluginIconTheme` (`plugin:<key>/<theme id>`) in the profile database; the theme file maps `fileNames` and `fileExtensions` to images, with paths from the plugin's root. Without a theme, or for an image that does not load, the tab has Orca's lucide icon by name and extension (`src/panel/file-type-icons.ts`, copied from `FileTypeIcon` in the 1.4.317 bundle; user request 2026-12-22).
-- A file tab, a diff too, has the git mark of its file (2026-12-22, user request; `src/gitstatus.ts`): the letter after the title, the title in Orca's `--git-decoration-*` colour. Orca's tab list has no such field, so the worker asks `git status`, only about the open files; a workspace without a file tab runs no git. One mark per path, `D` > `M` > `A`/`U` > `R` > `C`, as Orca's `git-path-decoration`; a conflict is `M`, `DD` is `D`.
-  - None for `combined-*`, projects on another host, or a workspace without its own `.git`: inside a larger repository git prints paths from that repository's root, so marks there would be wrong, not just missing. Limiting git to the folder (`-- .`) is not enough: `pkg/README.md` would still match the tab of `pkg/pkg/README.md`.
-  - Only the open files, since a full `git status` of `ultimate` takes 12-13 s, and 0.25-0.28 s for two named files (measured 2026-12-23). The price: git cannot see the old name, so a staged rename is `A`, not `R`.
-  - The tabs wait for git 100 ms at most; later marks come with the next tab read. After a run git rests 40 times as long as it took, up to 5 minutes, so a change in `ultimate` shows after about 10-15 s. A file just opened skips the rest.
-  - Git is stopped after 10 s: no marks, the next try after 5 minutes, and `orca plugin logs` says `No git marks for <root>` once.
-  - Orca's own marks cannot be taken: its internal `git.status` call starts git anew, 9.5-10.4 s on `ultimate` (1.4.321, 2026-12-23), and plugins get no event for file changes. Orca itself asks after file changes, only for the open workspace.
-- A file tab with unsaved edits has Orca's grey dot at the right, in the cell of the status or age (2026-12-23, user request). It is `isDirty` of the tab's entry, seen live `true` on a `markdown` tab; up to 3 s late, and Orca's autosave can clear it before it shows.
-- A forked chat has Orca's `GitFork` mark between the agent's icon and the title, as on Orca's own tab (user request 2026-12-22).
-- Terminals (user decision 2026-12-22): the icon is always Orca's black tile (`GenericTerminalIcon`), in both themes; something running is a green `Activity` mark (a play triangle before, user request 2026-12-23; a monitoring agent has the same glyph in amber) at the right, in the place of the status or age, and the tooltip names the program. Dropped: telling busy from idle by the icon (filled or outline, or coloured), since Orca's tab bar uses the tile for every terminal.
-  - Only in a terminal without a known agent: the agent is itself a running program, and its status or age says more.
-  - The mark needs proof of work, the close without a question needs proof of none; a failed check gives neither.
-
-## Menu, cross and filter
-
-- Menu: `Rename` and `Close` for a chat and a terminal, `Close` for a browser or file tab (file: user request 2026-12-23). None for an unknown kind. Neither item on a terminal without a handle.
-  - Also (user request 2026-12-24): `Pin`/`Unpin` on every known kind; `Mark Read`/`Mark Unread`, `Copy Tab ID` (named as in Orca's tab bar) and `Copy Session ID` (the agent's own session) on an agent's tab.
-    - `Mark Read`/`Mark Unread` only once the agent's turn is over: the implementer's choice, kept by default, not a user decision. Orca offers it a bit wider, e.g. while the agent waits; here the dot itself needs `done`.
-    - `Copy Tab ID` gives the text of Orca's own item. For a chat that is the window's tab id, `structured-agent-session-<session id>`, not the `agent-session:<session id>` of the tab list. 3 of 26 chats in the profile database had another window id (2026-12-24), so there the text differs; Orca's CLI finds the tab by either prefix and by the `orcaSessionId` line.
-    - In a split terminal both copies work whichever pane has the agent. `Copy Session ID` looks in other panes only when the shown one has no agent: a shown agent without an ID yet gives an error, not another agent's ID.
-  - Groups and their order follow the menu of Orca's own tab (user request 2026-12-24): `Open` (as in Orca's sidebar menu of an agent, same request), mark and pin; the two copies, apart from them (user request 2026-12-24); `Close`; `Rename` and the `Tab Color` row last.
-  - `Continue in terminal` was left out: no single call for it (`tab-calls.md`).
-- On hover a tab row shows a close cross where other rows show `…`; the menu opens by right click (or `Shift+F10`). The user chose the cross over `…` after seeing the live panel (2026-12-22). A tab without `Close` in its menu has no cross. The cross has no background under the pointer, unlike other buttons; only its colour changes (user request 2026-12-23).
-- The filter does not look at tab titles (user decision): it stays a filter of projects and branches. So a filter opens folders but not tabs.

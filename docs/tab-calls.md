@@ -1,7 +1,5 @@
 # Calls that list, open, rename and close a tab
 
-Moved out of `host-api.md` on 2026-12-22.
-
 Checked live 2026-12-22, Orca 1.4.317. `session.tabs.*` is an internal, undocumented runtime RPC; how the worker reaches it and the shape of the list are in `tabs.md`. `worktree` below is `id:<snapshot's worktree value>`.
 
 - List: `session.tabs.listAll` `{}`, 7 ms and 55 KB for 34 tabs. No live updates: `session.tabs.subscribeAll` on the local socket answers `method_not_supported` `requires a streaming transport`; the websocket transport needs a paired device (read from the CLI code, not tried).
