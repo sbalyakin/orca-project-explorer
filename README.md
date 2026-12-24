@@ -36,7 +36,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 
 ### Workspace actions and the `+` menu
 - Rename workspaces, mark them read or unread, and delete linked worktrees or non-root folder workspaces directly from the tree.
-- Close a tab with the cross that appears when you hover its row. Right-click the row for its menu: `Rename` and `Close` for a chat or a terminal, `Close` for a browser or file tab. Closing a terminal where something is running, or a chat whose agent is working or waiting for you, asks first. So does closing a file with unsaved changes: `Don’t Save` drops them, `Show File` opens the file so you can save it. Closing a pinned tab always asks.
+- Close a tab with the cross that appears when you hover its row. Right-click the row for its menu: `Open`, `Pin` / `Unpin` and `Close` for every tab, and `Rename` for a chat or a terminal (a terminal Orca has not started yet has no `Close` or `Rename`). A tab with an agent also has `Copy Tab ID` (Orca's ID, so another agent can find the tab) and `Copy Session ID` (the agent's own ID, as `claude --resume` takes it), and `Mark Read` / `Mark Unread` once the agent has finished its turn. Closing a terminal where something is running, or a chat whose agent is working or waiting for you, asks first. So does closing a file with unsaved changes: `Don’t Save` drops them, `Show File` opens the file so you can save it. Closing a pinned tab always asks.
 - The header `+` button lets you trigger Orca's **Create new workspace** dialog or **Create new tab** with an inline project picker.
 
 ### Grouping, sorting, and display options

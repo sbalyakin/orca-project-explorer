@@ -39,6 +39,12 @@ declare module 'orca' {
     'tab.open': { input: { workspaceId: string; tab: WorkspaceTab }; output: { opened: true } }
     /** Renames a chat or a terminal. */
     'tab.rename': { input: { tab: WorkspaceTab; name: string }; output: { ok: true } }
+    /** Marks the finished agents of a tab (its `endedPanes`) read or unread. */
+    'tab.setUnread': { input: { tab: WorkspaceTab; unread: boolean }; output: { ok: true } }
+    /** The agent's own session ID (what `claude --resume` takes), not Orca's; rejects when the agent has none yet. */
+    'tab.sessionId': { input: { tab: WorkspaceTab }; output: { sessionId: string } }
+    /** Pins or unpins a tab in Orca. */
+    'tab.setPinned': { input: { tab: WorkspaceTab; pinned: boolean }; output: { ok: true } }
     /** What runs in a terminal tab now, asked before closing it. */
     'tab.activity': { input: { tab: WorkspaceTab }; output: TerminalActivity }
     /** Closes a chat, a terminal (all its panes), a browser or a file tab. A file with unsaved edits stays open and answers `unsaved`, unless `discard` drops them. */

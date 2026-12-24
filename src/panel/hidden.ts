@@ -16,7 +16,7 @@ export function isHiddenCopy(key: string): boolean {
 
 /** Every workspace, even a hidden linked checkout, offers New tab; a tab only what Orca can do to it. */
 export function hasRowActions(node: RowNode): boolean {
-  if (node.kind === 'tab') return node.canRename || node.close !== 'never'
+  if (node.kind === 'tab') return node.canRename || node.canPin || node.close !== 'never'
   return node.kind === 'workspace' || node.userGroup === true
 }
 

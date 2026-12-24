@@ -75,15 +75,15 @@ function chatPaneKey(entry: Raw, snapshot: Raw): string {
   return text(senders.find((sender) => sender.sessionId === entry.sessionId)?.paneKey)
 }
 
-/** An agent's turn is unread when it ended after the user's last look at its pane, also while its background work still runs: Orca marks the workspace then too. */
-function isUnread(entry: Raw, snapshot: Raw, seen: Raw | null): boolean {
+/** The agent of an entry whose own turn is over, also while its background work still runs: Orca marks the workspace then too. Null for any other. */
+function endedTurn(entry: Raw, snapshot: Raw): { paneKey: string; endedAt: number } | null {
   const isChat = entry.type === 'agent-session'
   const status = isChat ? entry.chatStatus : entry.agentStatus
-  if (!seen || !isRaw(status)) return false
+  if (!isRaw(status)) return null
   const main = isRaw(status.mainAgent) ? status.mainAgent : status
-  if (agentState(text(main.state)) !== 'done' || status.restoredUnconfirmed === true || status.sessionBoundary === true) return false
+  if (agentState(text(main.state)) !== 'done' || status.restoredUnconfirmed === true || status.sessionBoundary === true) return null
   const paneKey = isChat ? chatPaneKey(entry, snapshot) : `${text(entry.parentTabId)}:${text(entry.leafId)}`
-  return paneKey !== '' && typeof main.stateStartedAt === 'number' && main.stateStartedAt > Number(seen[paneKey] ?? 0)
+  return paneKey !== '' && typeof main.stateStartedAt === 'number' ? { paneKey, endedAt: main.stateStartedAt } : null
 }
 
 /** Only an image Orca has ready: the panel cannot load a web address, and `data:,` stands for a page without an icon. */
@@ -129,6 +129,7 @@ async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, see
     const tab = panes[0].type === 'terminal' ? terminalTab(panes, id, worktree) : plainTab(panes[0], id, worktree)
     // A diff keeps Orca's compare mark, so only a plain file asks the icon theme.
     const image = tab.kind === 'file' && !tab.diff && text(panes[0].filePath) ? await fileIcon?.(text(panes[0].filePath)) : undefined
+    const ended = seen ? panes.flatMap((entry) => endedTurn(entry, snapshot) ?? []) : []
     const git = (await marks)?.get(markedPath(panes[0]))
     return {
       ...tab,
@@ -140,7 +141,9 @@ async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, see
       // For a terminal `activeTabId` names a pane, `<parentTabId>::<leafId>`.
       ...(activeTabId === id || activeTabId.startsWith(`${id}::`) ? { active: true as const } : {}),
       ...(panes.some((entry) => entry.isPinned === true) ? { pinned: true as const } : {}),
-      ...(panes.some((entry) => isUnread(entry, snapshot, seen)) ? { unread: true as const } : {}),
+      ...(ended.length > 0 ? { endedPanes: ended.map((turn) => turn.paneKey) } : {}),
+      // Unread: the turn ended after the user's last look at its pane.
+      ...(ended.some((turn) => turn.endedAt > Number(seen?.[turn.paneKey] ?? 0)) ? { unread: true as const } : {}),
       ...(running ? { running: programs } : {})
     }
   }))
@@ -184,6 +187,16 @@ export async function renameTab(link: OrcaLink, tab: WorkspaceTab, name: string)
   if (tab.kind === 'chat' && tab.sessionId) await link.cli(['chat', 'rename', '--session', tab.sessionId, `--name=${name}`, '--json'], fallback)
   else if (tab.kind === 'terminal') await link.cli(['terminal', 'rename', '--terminal', handleOf(tab), `--title=${name}`, '--json'], fallback)
   else throw new Error('This tab cannot be renamed')
+}
+
+export async function setTabPinned(link: OrcaLink, tab: WorkspaceTab, isPinned: boolean): Promise<void> {
+  await link.runtime('session.tabs.setTabProps', { ...address(tab), isPinned })
+}
+
+/** Marks the tab's agents, not its workspace. Orca answers before its marks change, so a read right after can still give the old ones. */
+export async function setTabUnread(link: OrcaLink, tab: WorkspaceTab, unread: boolean): Promise<void> {
+  if (!tab.endedPanes?.length) throw new Error('This tab has no finished agent')
+  await link.runtime('agentActivity.setRead', { paneKeys: tab.endedPanes, read: !unread })
 }
 
 const UNKNOWN: TerminalActivity = { idle: false, running: false, programs: [] }
@@ -235,6 +248,26 @@ export async function tabActivity(link: OrcaLink, tab: WorkspaceTab): Promise<Te
   return panesActivity(link, panes)
 }
 
+const providerSessionId = (source: unknown): string => (isRaw(source) && isRaw(source.providerSession) ? text(source.providerSession.id) : '')
+
+/** The ID the agent's own CLI knows its session by; a split terminal answers for the agent in its shown pane or, without one there, for the first pane that has an ID. Read at the click: the tab list has none for a chat. */
+export async function agentSessionId(link: OrcaLink, tab: WorkspaceTab): Promise<string> {
+  let id: string | undefined
+  if (tab.kind === 'chat') {
+    id = providerSessionId(await link.runtime('agentSession.history', { sessionId: tab.sessionId, direction: 'tail', limit: 1 }))
+  } else {
+    // Orca keeps a quit agent's status and ID on its pane, marked `resumeRetired`.
+    // shortcut: an agent ended by a signal has no such mark, let the panel send the pane key of the agent it found if that ever matters
+    const panes = (await entriesNow(link, tab)).filter((entry) => text(entry.parentTabId) === tab.id && !(isRaw(entry.agentStatus) && entry.agentStatus.resumeRetired === true))
+    const shown = panes.find((entry) => entry.leafId === tab.leafId)
+    // The row shows the shown pane's agent, so another agent's ID must not stand in for its missing one.
+    const from = shown && isRaw(shown.agentStatus) ? [shown] : panes
+    id = from.map((entry) => providerSessionId(entry.agentStatus)).find(Boolean)
+  }
+  if (!id) throw new Error('This agent has no session ID yet')
+  return id
+}
+
 /** Closes a tab; a split terminal goes with all its panes. A file with unsaved edits stays, unless `discard`. The panel has asked about a pinned one. */
 export async function closeTab(link: OrcaLink, tab: WorkspaceTab, discard = false): Promise<'closed' | 'unsaved'> {
   if (tab.kind === 'other') throw new Error('This tab cannot be closed')
@@ -250,13 +283,12 @@ export async function closeTab(link: OrcaLink, tab: WorkspaceTab, discard = fals
     return 'closed'
   }
   // Orca refuses to close a pinned terminal, and asks its own question about any other pinned tab.
-  const pin = (isPinned: boolean): Promise<unknown> => link.runtime('session.tabs.setTabProps', { ...address(tab), isPinned })
-  await pin(false)
+  await setTabPinned(link, tab, false)
   try {
     await closeUnpinned(link, tab, discard)
   } catch (error) {
     // shortcut: the tab comes back as the last pinned one, restore its place with `session.tabs.move` if that ever bothers someone
-    await pin(true).catch(() => {
+    await setTabPinned(link, tab, true).catch(() => {
       throw new Error(`${error instanceof Error ? error.message : String(error)}; the tab was left unpinned`)
     })
     throw error

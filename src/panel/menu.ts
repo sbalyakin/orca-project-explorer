@@ -280,18 +280,32 @@ export function buildGroupMenu(options: GroupMenuOptions): HTMLElement {
   return buildPlainMenu(top, bottom)
 }
 
-/** The menu of a tab row: only the actions Orca can do to that tab, at least one. */
-export function buildTabMenu(options: { onRename?: () => void; onClose?: () => void }): HTMLElement {
-  return buildPlainMenu([
-    ...(options.onRename ? [['edit', 'Rename', options.onRename] as const] : []),
-    ...(options.onClose ? [['close', 'Close', options.onClose] as const] : [])
-  ])
+export type TabMenuOptions = {
+  onOpen: () => void
+  /** Present for a tab with a finished agent. */
+  markRead?: { unread: boolean; onToggle: () => void }
+  pin?: { active: boolean; onToggle: () => void }
+  onCopyId?: () => void
+  onCopySessionId?: () => void
+  onRename?: () => void
+  onClose?: () => void
+}
+
+/** The menu of a tab row: only the actions Orca can do to that tab. Grouped and ordered as the menu of Orca's own tab. */
+export function buildTabMenu({ onOpen, markRead, pin, onCopyId, onCopySessionId, onRename, onClose }: TabMenuOptions): HTMLElement {
+  const tab: PlainEntry[] = [['open', 'Open', onOpen]]
+  if (markRead) tab.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', markRead.onToggle])
+  if (pin) tab.push([pin.active ? 'unpin' : 'pin', pin.active ? 'Unpin' : 'Pin', pin.onToggle])
+  const copy: PlainEntry[] = []
+  if (onCopyId) copy.push(['copy', 'Copy Tab ID', onCopyId])
+  if (onCopySessionId) copy.push(['copy', 'Copy Session ID', onCopySessionId])
+  return buildPlainMenu(tab, copy, onClose ? [['close', 'Close', onClose]] : [], onRename ? [['edit', 'Rename', onRename]] : [])
 }
 
 type PlainEntry = readonly [IconName, string, () => void]
 
-/** A menu of plain items, with a separator above `bottom`. */
-function buildPlainMenu(top: readonly PlainEntry[], bottom: readonly PlainEntry[] = []): HTMLElement {
+/** A menu of plain items, with a separator between groups; an empty group is skipped. */
+function buildPlainMenu(...groups: (readonly PlainEntry[])[]): HTMLElement {
   const menu = el('div', 'menu')
   menu.setAttribute('role', 'menu')
   const makeItem = ([name, text, onPress]: PlainEntry): HTMLElement => {
@@ -304,16 +318,19 @@ function buildPlainMenu(top: readonly PlainEntry[], bottom: readonly PlainEntry[
     item.addEventListener('click', onPress)
     return item
   }
-  const topItems = top.map(makeItem)
-  const bottomItems = bottom.map(makeItem)
-  const items = [...topItems, ...bottomItems]
-  items[0].dataset.autofocus = ''
-  menu.append(...topItems)
-  if (bottomItems.length > 0) {
-    const separator = el('div', 'menu-separator')
-    separator.setAttribute('role', 'separator')
-    menu.append(separator, ...bottomItems)
+  const items: HTMLElement[] = []
+  for (const group of groups) {
+    if (group.length === 0) continue
+    if (items.length > 0) {
+      const separator = el('div', 'menu-separator')
+      separator.setAttribute('role', 'separator')
+      menu.append(separator)
+    }
+    const made = group.map(makeItem)
+    menu.append(...made)
+    items.push(...made)
   }
+  items[0].dataset.autofocus = ''
   handleMenuKeys(menu, items)
   return menu
 }

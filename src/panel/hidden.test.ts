@@ -9,6 +9,7 @@ import {
   canonicalHiddenKey,
   excludeHidden,
   hiddenHeaderAttention,
+  hasRowActions,
   hideProject,
   isHiddenCopy,
   parseCollapsed,
@@ -17,6 +18,7 @@ import {
   splitSections
 } from './hidden'
 import { filterNodes } from './rows'
+import { NO_TABS, shownTabs } from './tab-rows'
 
 function ws(key: string, label: string, extra: Partial<WorkspaceNode> = {}): WorkspaceNode {
   return { kind: 'workspace', key, workspaceId: key, label, linked: false, attention: 'none', children: [], ...extra }
@@ -25,6 +27,12 @@ function ws(key: string, label: string, extra: Partial<WorkspaceNode> = {}): Wor
 function folder(key: string, label: string, children: (GroupNode | WorkspaceNode)[]): GroupNode {
   return { kind: 'group', key, label, children }
 }
+
+test('a terminal Orca has not started still has a menu, a tab of an unknown kind has none', () => {
+  const tab = (kind: 'terminal' | 'other') => ({ kind, id: kind, worktree: 'r::/x', title: kind })
+  const nodes = shownTabs(ws('w', 'app'), { ...NO_TABS, byWorkspace: { w: [tab('terminal'), tab('other')] } })
+  assert.deepEqual(nodes.map(hasRowActions), [true, false])
+})
 
 test('parseHidden validates stored keys as unique non-empty canonical strings', () => {
   assert.deepEqual(parseHidden(null), [])

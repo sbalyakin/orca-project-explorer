@@ -38,7 +38,7 @@ PANEL_LUCIDE = [
     "SlidersHorizontal", "Plus", "Pencil", "MessageCircleQuestion", "Activity", "House", "ChevronDown", "Clock", "Bell", "BellOff", "Trash2",
     "ArrowUp", "ArrowDown", "ListX", "Star", "Eye", "EyeOff",
     "FolderPlus", "FolderInput", "FolderOutput", "FolderX", "CircleX",
-    "Globe", "FileText", "AppWindow", "Play", "GitFork", "Pin", "GitCompareArrows",
+    "Globe", "FileText", "AppWindow", "Play", "GitFork", "Pin", "PinOff", "Copy", "GitCompareArrows",
     "File", "FileArchive", "FileMusic", "FileAxis3d", "FileBox", "FileImage", "FileKey", "FileCode", "FilePlay", "FileTerminal", "FileSliders", "FileType", "FileSpreadsheet", "Database", "FileDiff", "FileBraces", "FileCog", "FileChartColumn", "FileLock",
 ]
 

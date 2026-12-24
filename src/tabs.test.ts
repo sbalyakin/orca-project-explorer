@@ -169,6 +169,46 @@ test('only a browser tab carries a favicon', async () => {
   ])
 })
 
+test('the tab menu pins a tab and marks its finished agents, in every pane of a split terminal, not a working one nor its workspace', async () => {
+  const agent = { agentStatus: { state: 'done', stateStartedAt: 1000 } }
+  const tabs = [pane('t1', 'l1', 'l1', agent), pane('t1', 'l2', 'l1', agent), pane('t1', 'l3', 'l1', { agentStatus: { state: 'working', stateStartedAt: 1000 } }), pane('t2', 'l1', 'l1')]
+  const { worker, order } = await mount({ snapshots: [snapshot('r1::/Users/me/app', tabs)], runtime: { 'agentActivity.marks': { marks: { acknowledgedAgentsByPaneKey: {} } }, 'agentActivity.setRead': { applied: true } } })
+  const [split, shell] = (await worker.request('tabs.load'))['identity:wt2:local:app']
+  assert.deepEqual([split.endedPanes, shell.endedPanes], [['t1:l1', 't1:l2'], undefined])
+  order.length = 0
+  await worker.request('tab.setUnread', { tab: split, unread: true })
+  await worker.request('tab.setUnread', { tab: split, unread: false })
+  await worker.request('tab.setPinned', { tab: shell, pinned: true })
+  assert.deepEqual(order, [
+    ['runtime', 'agentActivity.setRead', { paneKeys: ['t1:l1', 't1:l2'], read: false }],
+    ['runtime', 'agentActivity.setRead', { paneKeys: ['t1:l1', 't1:l2'], read: true }],
+    ['runtime', 'session.tabs.setTabProps', { worktree: 'id:r1::/Users/me/app', tabId: 't2', isPinned: true }]
+  ])
+  await assert.rejects(() => worker.request('tab.setUnread', { tab: shell, unread: true }), /no finished agent/)
+  await worker.deactivate()
+})
+
+test('the session ID copied is the agent\'s own: a chat\'s from its history, a terminal\'s from its shown pane, from another only when no agent is shown', async () => {
+  const agent = (id: string) => ({ agentStatus: { state: 'done', providerSession: { key: 'session_id', id } } })
+  const tabs = [
+    chat('a'), pane('t1', 'l1', 'l2', agent('first')), pane('t1', 'l2', 'l2', agent('shown')), pane('t2', 'l1', 'l1'),
+    pane('t3', 'l1', 'l2', agent('behind')), pane('t3', 'l2', 'l2'),
+    pane('t4', 'l1', 'l2', agent('other')), pane('t4', 'l2', 'l2', { agentStatus: { state: 'working' } }),
+    pane('t5', 'l1', 'l2', agent('live')), pane('t5', 'l2', 'l2', { agentStatus: { ...agent('quit').agentStatus, resumeRetired: true } })
+  ]
+  const { worker, order } = await mount({ snapshots: [snapshot('r1::/Users/me/app', tabs)], runtime: { 'agentSession.history': { ok: true, page: {}, providerSession: { id: 'claude-1' } } } })
+  const [talk, split, shell, behind, starting, quit] = (await worker.request('tabs.load'))['identity:wt2:local:app']
+  order.length = 0
+  assert.deepEqual(await worker.request('tab.sessionId', { tab: talk }), { sessionId: 'claude-1' })
+  assert.deepEqual(order, [['runtime', 'agentSession.history', { sessionId: 'a', direction: 'tail', limit: 1 }]])
+  assert.deepEqual(await worker.request('tab.sessionId', { tab: split }), { sessionId: 'shown' })
+  assert.deepEqual(await worker.request('tab.sessionId', { tab: behind }), { sessionId: 'behind' })
+  assert.deepEqual(await worker.request('tab.sessionId', { tab: quit }), { sessionId: 'live' })
+  await assert.rejects(() => worker.request('tab.sessionId', { tab: shell }), /no session ID yet/)
+  await assert.rejects(() => worker.request('tab.sessionId', { tab: starting }), /no session ID yet/)
+  await worker.deactivate()
+})
+
 test('the active tab comes from the snapshot, a split terminal by its parent; pinned tabs say so', async () => {
   const tabs = [chat('a', { isPinned: true, isActive: true }), pane('t1', 'l1', 'l1'), pane('t1', 'l2', 'l1')]
   const marks = async (activeTabId: string) => (await appTabs(tabs, { activeTabId })).map(({ id, active, pinned }) => [id, active, pinned])

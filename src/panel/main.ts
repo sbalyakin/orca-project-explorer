@@ -9,6 +9,7 @@ import { agentIcon, icon, projectIcon, type IconName } from './icons'
 import { readPluginFontCache, restorePluginFont, syncPluginFont } from './fontload'
 import { retry } from './retry'
 import { buildLauncher, type LauncherChoice } from './launcher'
+import { copyText } from './dom'
 import { buildCloseConfirm, buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRowMenu, buildTabMenu, buildUnsavedConfirm, closePopover, openPopover, type Popover } from './menu'
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
@@ -771,7 +772,7 @@ const SUBMENU_GRACE_MS = 250
 /** Counts menus opened, so closing an older one (when a new one replaces it) does not unmark the new row. */
 let menuCount = 0
 
-/** The menu for a row, opened at a screen point: a project gets New tab / New workspace, a worktree New tab only, a user group its group menu, a tab Rename and Close. */
+/** The menu for a row, opened at a screen point: a project gets New tab / New workspace, a worktree New tab only, a user group its group menu, a tab the items of `buildTabMenu`. */
 function showMenu(row: Row, x: number, y: number): void {
   const { node } = row
   if (!hasRowActions(node)) return
@@ -929,8 +930,59 @@ function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y
   const popover = openRowMenu(node, x, y, menu, () => window.clearTimeout(submenuCloseTimer))
 }
 
+/** Orca took 137 to 163 ms (measured 2026-12-24). */
+const MARK_DELAY_MS = 500
+
 function showTabMenu(node: TabNode, x: number, y: number): void {
+  const { tab, reference } = node
   const menu = buildTabMenu({
+    onOpen: () => {
+      popover.close()
+      void openTab(node)
+    },
+    ...(tab.endedPanes
+      ? {
+          markRead: {
+            unread: tab.unread === true,
+            onToggle: () => {
+              popover.close()
+              const unread = !tab.unread
+              void run(() => orca.plugin.request('tab.setUnread', { tab, unread }), unread ? 'Marking unread…' : 'Marking read…').then(() => {
+                window.setTimeout(() => void loadTabs(), MARK_DELAY_MS)
+              })
+            }
+          }
+        }
+      : {}),
+    ...(node.canPin
+      ? {
+          pin: {
+            active: tab.pinned === true,
+            onToggle: () => {
+              popover.close()
+              void run(() => orca.plugin.request('tab.setPinned', { tab, pinned: !tab.pinned }), tab.pinned ? 'Unpinning…' : 'Pinning…').then(loadTabs)
+            }
+          }
+        }
+      : {}),
+    ...(reference
+      ? {
+          onCopyId: () => {
+            popover.close()
+            void run(async () => {
+              if (!copyText(reference)) throw new Error('Could not copy the ID')
+            })
+          },
+          onCopySessionId: () => {
+            popover.close()
+            void run(async () => {
+              const { sessionId } = await orca.plugin.request('tab.sessionId', { tab })
+              // The click still counts for a few seconds, so the copy may wait for the answer.
+              if (!copyText(sessionId)) throw new Error('Could not copy the session ID')
+            })
+          }
+        }
+      : {}),
     ...(node.canRename
       ? {
           onRename: () => {

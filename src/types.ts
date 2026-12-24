@@ -186,6 +186,8 @@ export type WorkspaceTab = {
   monitoring?: true
   /** An agent in the tab finished a turn the user has not looked at. */
   unread?: true
+  /** The pane keys of the tab's agents whose turn is over, so it can be marked read or unread; absent when Orca does not say what was read. */
+  endedPanes?: string[]
   /** Orca's key for the agent: of a chat, or of a terminal's shown pane. */
   paneKey?: string
   /** A terminal's shown pane, and its CLI handle (absent until Orca has started it). */

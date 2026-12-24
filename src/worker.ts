@@ -13,7 +13,7 @@ import { createCatalogs } from './catalog/catalogs'
 import { probeModels } from './catalog/probe'
 import { launchAgent } from './launch'
 import { orcaLink, type OrcaLink } from './orca-link'
-import { closeTab, loadTabs, parseTabAgents, renameTab, showTab, tabActivity } from './tabs'
+import { agentSessionId, closeTab, loadTabs, parseTabAgents, renameTab, setTabPinned, setTabUnread, showTab, tabActivity } from './tabs'
 import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
 import { deleteWorkspace, setWorkspaceUnread } from './worktree'
@@ -118,6 +118,20 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => De
 
   orca.panels.handle('tab.rename', async ({ tab, name }) => {
     await renameTab(link, tab, requireName(name))
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('tab.setUnread', async ({ tab, unread }) => {
+    if (typeof unread !== 'boolean') throw invalidParams('unread must be a boolean')
+    await setTabUnread(link, tab, unread)
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('tab.sessionId', async ({ tab }) => ({ sessionId: await agentSessionId(link, tab) }))
+
+  orca.panels.handle('tab.setPinned', async ({ tab, pinned }) => {
+    if (typeof pinned !== 'boolean') throw invalidParams('pinned must be a boolean')
+    await setTabPinned(link, tab, pinned)
     return { ok: true as const }
   })
 

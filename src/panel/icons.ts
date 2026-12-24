@@ -73,6 +73,8 @@ const PANEL_ICONS = {
   running: 'Activity',
   fork: 'GitFork',
   pin: 'Pin',
+  unpin: 'PinOff',
+  copy: 'Copy',
   diff: 'GitCompareArrows'
 } as const
 

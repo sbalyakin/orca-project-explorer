@@ -331,6 +331,24 @@ test('a tab says what its marks mean: forked, pinned, git state, unsaved', () =>
   assert.deepEqual(rows.map(rowDescription), ['Chat a', 'Chat b · Forked chat', 'Chat c · Pinned', 'a.ts · Modified · Unsaved'])
 })
 
+test('every known tab can be pinned, and only an agent has an ID to copy', () => {
+  const plain = (kind: WorkspaceTab['kind']): WorkspaceTab => ({ kind, id: kind, worktree: 'r::/x', title: kind })
+  const list = [chatTab('a', { sessionId: 's1' }), terminalTab('t1', { paneKey: 't1:l' }), terminalTab('t2'), plain('browser'), plain('other')]
+  const nodes = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: list }, { agents: [{ paneKey: 't1:l', state: 'done' }] })).slice(1).map(({ node }) => node)
+  assert.deepEqual(nodes.map((node) => node.kind === 'tab' && [node.canPin, node.reference]), [
+    [true, 'orcaTabId: structured-agent-session-s1\ntabKind: chat\norcaSessionId: s1'],
+    [true, `orcaTabId: ${list[1].id}\ntabKind: terminal`],
+    [true, undefined],
+    [true, undefined],
+    [false, undefined]
+  ])
+})
+
+test('a split terminal has an ID to copy also when its agent is not in the shown pane', () => {
+  const [split, other] = tabRows([terminalTab('t1', { leafId: 'l2', paneKey: 't1:l2' }), terminalTab('t')], { agents: [{ paneKey: 't1:l1', state: 'done' }] })
+  assert.deepEqual([split.reference, other.reference], ['orcaTabId: t1\ntabKind: terminal', undefined])
+})
+
 test('a tab row offers only what its kind allows, and asks before a close that could stop work', () => {
   const other = (kind: WorkspaceTab['kind'], rest?: Partial<WorkspaceTab>): WorkspaceTab => ({ kind, id: kind, worktree: 'r::/x', title: kind, ...rest })
   const offers = (tab: WorkspaceTab) => {
