@@ -1,0 +1,800 @@
+// Opens the menus and forms of the panel and does what their items say: of a row, a tab, a group, `+`, the two settings
+// windows, and the menu that starts a terminal or an agent. `menu.ts`, `launcher.ts` and `options-menu.ts` draw them.
+import '../protocol'
+import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type TreeNode, type WorkspaceNode } from '../types'
+import { agentLabel } from './agents'
+import { needsAgentText, type DisplayOptions } from './display'
+import { copyText } from './dom'
+import { isProjectRow } from './drag-drop'
+import type { Arrangement } from './drop-settings'
+import { canonicalKey, isFavoriteCopy, isInFavoriteGroup } from './favorites'
+import { NEUTRAL_GROUP_COLOR } from './group-color'
+import {
+  createGroup,
+  favoritesWithNewGroup,
+  editGroup,
+  groupIdFromKey,
+  groupKey,
+  hideWithGroups,
+  moveProjectToGroup,
+  projectGroupMenu,
+  removeProjectFromGroupWithFavorites,
+  replaceInManualOrder,
+  syncGroupKeys,
+  ungroup,
+  unhideWithGroups
+} from './groups'
+import { hasRowActions, isHiddenCopy } from './hidden'
+import { agentIcon, projectIcon } from './icons'
+import { buildLauncher, type LauncherChoice } from './launcher'
+import { manualOrderBucket } from './manual-order'
+import { buildCloseConfirm, buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRowMenu, buildTabMenu, buildUnsavedConfirm, openPopover, type Popover } from './menu'
+import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
+import { buildProjectPicker } from './project-picker'
+import { retry } from './retry'
+import { canRename, projectOf, projectsOf, type Row, type RowMarks } from './rows'
+import { closeQuestion, terminalCloseNote, type RowNode, type TabNode } from './tab-rows'
+
+/** The settings the menus change. */
+type MenuSettings = Arrangement & { display: DisplayOptions }
+
+/** What the menus need from the panel. */
+export type RowMenusPanel = {
+  /** Takes the focus when a menu closes. */
+  treeEl: HTMLElement
+  state: () => MenuSettings & Pick<RowMarks, 'selectedKey' | 'currentWorkspaceId'> & { tree: ProjectTree | null; agents: readonly InstalledAgent[] }
+  setState: (marks: Partial<RowMarks>) => void
+  saveSettings: (patch: Partial<MenuSettings>) => void
+  /** The display options as drawn, which the demo may override. */
+  activeDisplay: () => DisplayOptions
+  /** What the `Projects` section draws. */
+  projectsNodes: () => TreeNode[]
+  /** The row on screen with this key. */
+  rowFor: (key: string | null) => Row | undefined
+  /** Forgets a press on a row that has not become a drag. */
+  cancelPress: () => void
+  toggleFavoriteKey: (key: string) => void
+  openWorkspace: (workspaceId: string) => Promise<void>
+  openTab: (node: TabNode) => Promise<void>
+  /** Runs a host request, showing `pending` under the tree while it takes, and its error if it fails. */
+  run: (action: () => Promise<unknown>, pending?: string) => Promise<void>
+  /** Shows a message under the tree and returns its number, by which `clearFooter` takes away only this one. */
+  showFooter: (text: string, isError: boolean) => number
+  clearFooter: (owner: number) => void
+  flash: (error: unknown) => void
+  /** As `flash`, but a failed read of the tree or the tabs does not replace it. */
+  showDeleteError: (error: unknown) => void
+  reloadSoon: () => void
+  loadTabs: () => Promise<void>
+  loadTitles: (now: boolean) => void
+  /** Drops the tab list and the marks that came from it. */
+  forgetTabs: () => void
+}
+
+export type RowMenus = {
+  /** The menu for a row, opened at a screen point: a project gets New tab / New workspace, a worktree New tab only, a user group its group menu, a tab the items of `buildTabMenu`. */
+  showMenu: (row: Row, x: number, y: number) => void
+  /** Closes a tab, first asking when that stops a process or a turn, or drops unsaved edits. */
+  closeTabRow: (node: TabNode, x: number, y: number) => void
+  showNewGroupForm: (node: WorkspaceNode, x: number, y: number, secondProjectKey?: string) => void
+  showAddMenu: (anchor: HTMLElement) => void
+  showProjectSettings: (anchor: HTMLElement) => void
+  showOptions: (anchor: HTMLElement) => void
+}
+
+/** How long the `Move to group` submenu stays open after the pointer enters another item of its menu. */
+const SUBMENU_GRACE_MS = 250
+
+/** Orca took 137 to 163 ms (measured 2026-12-24). */
+const MARK_DELAY_MS = 500
+
+type LastChoice = { model?: string; effort?: string }
+const lastKey = (agent: string): string => `last:${agent}`
+
+/** The model and effort an agent was last launched with, to start the launcher on them again; null when the read failed, so the caller must not save over it. */
+async function loadLast(agent: string): Promise<LastChoice | null> {
+  try {
+    const stored = await retry(() => orca.storage.get(lastKey(agent)))
+    if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return {}
+    const { model, effort } = stored as Record<string, unknown>
+    return { ...(typeof model === 'string' ? { model } : {}), ...(typeof effort === 'string' ? { effort } : {}) }
+  } catch {
+    return null
+  }
+}
+
+export function rowMenus(panel: RowMenusPanel): RowMenus {
+  const { treeEl, state, setState, saveSettings, activeDisplay, projectsNodes, rowFor, cancelPress, toggleFavoriteKey, openWorkspace, openTab } = panel
+  const { run, showFooter, clearFooter, flash, showDeleteError, reloadSoon, loadTabs, loadTitles, forgetTabs } = panel
+
+  /** Counts menus opened, so closing an older one (when a new one replaces it) does not unmark the new row. */
+  let menuCount = 0
+
+  function showMenu(row: Row, x: number, y: number): void {
+    const { node } = row
+    if (!hasRowActions(node)) return
+    if (node.kind === 'tab') {
+      showTabMenu(node, x, y)
+      return
+    }
+    if (node.kind === 'group' && node.userGroup) {
+      showGroupMenu(node, x, y)
+      return
+    }
+    if (node.kind !== 'workspace') return
+    showRowMenu(node, row.parentKey, x, y)
+  }
+
+  /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
+  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number): void {
+    const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
+    const groupMenu = canGroup
+      ? projectGroupMenu(
+          state().groups.filter((group) => !state().hidden.includes(groupKey(group.id))),
+          node.key,
+          activeDisplay().group,
+          new Set(projectsOf(state().tree?.nodes ?? []).map((project) => project.key))
+        )
+      : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
+    let submenuCloseTimer = 0
+    const menu = buildRowMenu({
+      onNewTab: () => {
+        popover.close()
+        showWorkspaceMenu(node, x, y)
+      },
+      ...(groupMenu.showNewGroup
+        ? {
+            onNewGroup: () => {
+              popover.close()
+              showNewGroupForm(node, x, y)
+            }
+          }
+        : {}),
+      ...(groupMenu.showRemoveFromGroup
+        ? {
+            onRemoveFromGroup: () => {
+              popover.close()
+              removeProjectFromGroupKey(node.key)
+            }
+          }
+        : {}),
+      ...(groupMenu.moveToGroups.length > 0
+        ? {
+            moveToGroup: {
+              onOpen: (anchor, byHover) => {
+                window.clearTimeout(submenuCloseTimer)
+                const open = popover.flyoutElement()
+                if (open) {
+                  // Already open: a click, Enter or Right moves the keyboard into it.
+                  if (!byHover) open.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+                  return
+                }
+                const submenu = (showBack: boolean): HTMLElement =>
+                  buildMoveToGroupMenu({
+                    groups: groupMenu.moveToGroups.map((group) => ({ id: group.id, name: group.name })),
+                    onPick: (groupId) => {
+                      popover.close()
+                      moveProjectToGroupId(node.key, groupId)
+                    },
+                    onBack: () => popover.closeFlyout(true),
+                    showBack
+                  })
+                const plain = submenu(false)
+                const covers = popover.flyoutCovers(popover.measureFlyout(plain))
+                // Over the menu it would hide the item under the pointer, so only a click or a key opens it then.
+                if (byHover && covers) return
+                anchor.classList.add('open')
+                anchor.setAttribute('aria-expanded', 'true')
+                popover.flyout(
+                  anchor,
+                  covers ? submenu(true) : plain,
+                  () => {
+                    anchor.classList.remove('open')
+                    anchor.setAttribute('aria-expanded', 'false')
+                  },
+                  { fit: true, focus: !byHover }
+                )
+              },
+              onHoverOther: () => {
+                window.clearTimeout(submenuCloseTimer)
+                // A short grace, so a diagonal path from the item to the submenu across the next item keeps it open.
+                submenuCloseTimer = window.setTimeout(() => {
+                  if (!popover.flyoutElement()?.matches(':hover')) popover.closeFlyout()
+                }, SUBMENU_GRACE_MS)
+              }
+            }
+          }
+        : {}),
+      ...(!isHiddenCopy(node.key) && !isInFavoriteGroup(parentKey)
+        ? {
+            favorite: {
+              active: state().favorites.includes(canonicalKey(node.key)),
+              onToggle: () => {
+                popover.close()
+                toggleFavoriteKey(node.key)
+              }
+            }
+          }
+        : {}),
+      ...(isProjectRow(node)
+        ? {
+            hidden: {
+              active: isHiddenCopy(node.key),
+              onToggle: () => {
+                popover.close()
+                if (isHiddenCopy(node.key)) unhideProjectKey(node.key)
+                else hideProjectKey(node.key)
+              }
+            }
+          }
+        : {}),
+      ...(isOpenable(node)
+        ? {
+            markRead: {
+              unread: Boolean(node.unread),
+              onToggle: () => {
+                popover.close()
+                const next = !node.unread
+                void run(
+                  () => orca.plugin.request('workspace.setUnread', { workspaceId: node.workspaceId, unread: next }),
+                  next ? 'Marking unread…' : 'Marking read…'
+                ).then(reloadSoon)
+              }
+            }
+          }
+        : {}),
+      ...(canRename(node)
+        ? {
+            onEdit: () => {
+              popover.close()
+              showEditDetails(node, x, y)
+            },
+            onDelete: () => {
+              popover.close()
+              showDeleteConfirm(node, x, y)
+            }
+          }
+        : {}),
+      ...(node.linked
+        ? {}
+        : {
+            onNewWorkspace: () => {
+              popover.close()
+              void run(() => orca.plugin.request('worktree.new', { workspaceId: node.workspaceId }))
+            }
+          })
+    })
+    const popover = openRowMenu(node, x, y, menu, () => window.clearTimeout(submenuCloseTimer))
+  }
+
+  function showTabMenu(node: TabNode, x: number, y: number): void {
+    const { tab, reference } = node
+    const menu = buildTabMenu({
+      onOpen: () => {
+        popover.close()
+        void openTab(node)
+      },
+      ...(tab.endedPanes
+        ? {
+            markRead: {
+              unread: tab.unread === true,
+              onToggle: () => {
+                popover.close()
+                const unread = !tab.unread
+                void run(() => orca.plugin.request('tab.setUnread', { tab, unread }), unread ? 'Marking unread…' : 'Marking read…').then(() => {
+                  window.setTimeout(() => void loadTabs(), MARK_DELAY_MS)
+                })
+              }
+            }
+          }
+        : {}),
+      ...(node.canPin
+        ? {
+            pin: {
+              active: tab.pinned === true,
+              onToggle: () => {
+                popover.close()
+                void run(() => orca.plugin.request('tab.setPinned', { tab, pinned: !tab.pinned }), tab.pinned ? 'Unpinning…' : 'Pinning…').then(loadTabs)
+              }
+            }
+          }
+        : {}),
+      ...(node.canColor
+        ? {
+            color: {
+              selected: tab.color ?? null,
+              onPick: (color: string | null) => {
+                popover.close()
+                void run(() => orca.plugin.request('tab.setColor', { tab, color }), 'Changing the tab color…').then(loadTabs)
+              }
+            }
+          }
+        : {}),
+      ...(reference
+        ? {
+            onCopyId: () => {
+              popover.close()
+              void run(async () => {
+                if (!copyText(reference)) throw new Error('Could not copy the ID')
+              })
+            },
+            onCopySessionId: () => {
+              popover.close()
+              void run(async () => {
+                const { sessionId } = await orca.plugin.request('tab.sessionId', { tab })
+                // The click still counts for a few seconds, so the copy may wait for the answer.
+                if (!copyText(sessionId)) throw new Error('Could not copy the session ID')
+              })
+            }
+          }
+        : {}),
+      ...(node.canRename
+        ? {
+            onRename: () => {
+              popover.close()
+              showRenameTab(node, x, y)
+            }
+          }
+        : {}),
+      ...(node.close !== 'never'
+        ? {
+            onClose: () => {
+              popover.close()
+              // The agent may have started a turn while the menu was open.
+              // shortcut: a turn begun since the last poll (3 s) is missed, read the tabs again first if that ever cuts one off
+              const now = rowFor(node.key)?.node
+              closeTabRow(now?.kind === 'tab' ? now : node, x, y)
+            }
+          }
+        : {})
+    })
+    const popover = openRowMenu(node, x, y, menu)
+  }
+
+  function showRenameTab(node: TabNode, x: number, y: number): void {
+    const form = buildEditForm({
+      name: node.label,
+      title: 'Rename tab',
+      onSave: (name) => {
+        popover.close()
+        if (name === node.label) return
+        void run(() => orca.plugin.request('tab.rename', { tab: node.tab, name }), 'Renaming…').then(loadTabs)
+      }
+    })
+    const popover = openRowMenu(node, x, y, form)
+  }
+
+  function closeTabRow(node: TabNode, x: number, y: number): void {
+    const close = (): void => void run(async () => {
+      if ('unsaved' in (await orca.plugin.request('tab.close', { tab: node.tab }))) confirmDiscard(node, x, y)
+    }, 'Closing…').then(loadTabs)
+    if (node.close === 'never') return
+    const ask = (busyNote: string, idle?: boolean): void => {
+      const question = closeQuestion(node, idle)
+      if (question === 'none') close()
+      else if (question === 'unsaved') confirmDiscard(node, x, y)
+      else confirmClose(node, x, y, question === 'busy' ? busyNote : '', close)
+    }
+    if (node.close !== 'check') return ask('Its agent is working or waiting for you; closing stops the turn.')
+    // A failed check asks, as one that found something running does.
+    void orca.plugin.request('tab.activity', { tab: node.tab }).catch(() => ({ idle: false, running: false, programs: [] })).then(({ idle, programs }) => ask(terminalCloseNote(programs), idle))
+  }
+
+  function confirmDiscard(node: TabNode, x: number, y: number): void {
+    const then = (action: () => void) => (): void => {
+      popover.close()
+      action()
+    }
+    const dialog = buildUnsavedConfirm({
+      name: node.label,
+      onCancel: () => popover.close(),
+      onDiscard: then(() => void run(() => orca.plugin.request('tab.close', { tab: node.tab, discard: true }), 'Closing…').then(loadTabs)),
+      onShow: then(() => void openTab(node))
+    })
+    const popover = openRowMenu(node, x, y, dialog, undefined, false)
+  }
+
+  function confirmClose(node: TabNode, x: number, y: number, note: string, close: () => void): void {
+    const dialog = buildCloseConfirm({
+      name: node.label,
+      pinned: node.tab.pinned === true,
+      note,
+      onCancel: () => popover.close(),
+      onConfirm: () => {
+        popover.close()
+        close()
+      }
+    })
+    // The cross on a row must not move the selection; the menu has already moved it.
+    const popover = openRowMenu(node, x, y, dialog, undefined, false)
+  }
+
+  /** Menu for a user-made project group row: Edit, Ungroup all projects, Favorites, Hide/Unhide. */
+  function showGroupMenu(node: GroupNode, x: number, y: number): void {
+    const groupId = groupIdFromKey(node.key)
+    if (!groupId) return
+    const hidden = isHiddenCopy(node.key)
+    const menu = buildGroupMenu({
+      onEdit: () => {
+        popover.close()
+        showEditGroupForm(node, groupId, x, y)
+      },
+      onUngroup: () => {
+        popover.close()
+        ungroupId(groupId)
+      },
+      ...(!hidden
+        ? {
+            favorite: {
+              active: state().favorites.includes(canonicalKey(node.key)),
+              onToggle: () => {
+                popover.close()
+                toggleFavoriteKey(node.key)
+              }
+            }
+          }
+        : {}),
+      hidden: {
+        active: hidden,
+        onToggle: () => {
+          popover.close()
+          if (hidden) unhideProjectKey(node.key)
+          else hideProjectKey(node.key)
+        }
+      }
+    })
+    const popover = openRowMenu(node, x, y, menu)
+  }
+
+  /** `New group from project` (and the create-group drop): a `New group` form with name and colour; saving creates a new group containing `node` (and optionally `secondProjectKey`). */
+  function showNewGroupForm(node: WorkspaceNode, x: number, y: number, secondProjectKey?: string): void {
+    const form = buildEditForm({
+      name: '',
+      title: 'New group',
+      submitLabel: 'Create',
+      color: NEUTRAL_GROUP_COLOR,
+      onSave: (name, color) => {
+        popover.close()
+        createGroupForProject(node.key, name, color, secondProjectKey)
+      }
+    })
+    const popover = openRowMenu(node, x, y, form)
+  }
+
+  /** `Edit…` on a group row: name and colour; keeps the group id so Favorites, Hidden, manual order and collapsed state stay intact. */
+  function showEditGroupForm(node: GroupNode, groupId: string, x: number, y: number): void {
+    const form = buildEditForm({
+      name: node.label,
+      title: 'Edit group',
+      color: state().groups.find((group) => group.id === groupId)?.color ?? NEUTRAL_GROUP_COLOR,
+      onSave: (name, color) => {
+        popover.close()
+        editGroupId(groupId, name, color)
+      }
+    })
+    const popover = openRowMenu(node, x, y, form)
+  }
+
+  /** `Edit Details…`: a name field in place of the row menu; saving renames the workspace and reloads the tree. */
+  function showEditDetails(node: WorkspaceNode, x: number, y: number): void {
+    const form = buildEditForm({
+      name: node.label,
+      onSave: (name) => {
+        popover.close()
+        if (name === node.label) return
+        void run(() => orca.plugin.request('workspace.rename', { workspaceId: node.workspaceId, name }), 'Renaming…').then(reloadSoon)
+      }
+    })
+    const popover = openRowMenu(node, x, y, form)
+  }
+
+  /**
+   * Confirmation popover before deleting a linked worktree or non-root folder workspace. When a delete is refused
+   * over changed files it opens again with the file list and Force Delete, as Orca's own toast does; Orca offers force
+   * only for refusals it recognises, so any other error (timeout, not found) is shown under the tree, which is reread.
+   */
+  function showDeleteConfirm(node: WorkspaceNode, x: number, y: number, failure?: string): void {
+    const dialog = buildDeleteConfirm({
+      name: node.label,
+      failure,
+      onCancel: () => popover.close(),
+      onConfirm: () => {
+        popover.close()
+        const force = failure !== undefined
+        const owner = showFooter('Deleting…', false)
+        orca.plugin.request('workspace.delete', { workspaceId: node.workspaceId, force }, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS }).then(
+          () => {
+            clearFooter(owner)
+            reloadSoon()
+          },
+          (error: unknown) => {
+            const text = error instanceof Error ? error.message : String(error)
+            if (!text.includes(CHANGED_FILES_NOTE)) {
+              showDeleteError(error)
+              // The deletion may still have removed all or part of the workspace.
+              reloadSoon()
+              return
+            }
+            clearFooter(owner)
+            // The host may prefix a worker error, so the dialog starts at the note.
+            showDeleteConfirm(node, x, y, text.slice(text.indexOf(CHANGED_FILES_NOTE)))
+          }
+        )
+      }
+    })
+    const popover = openRowMenu(node, x, y, dialog)
+  }
+
+  /** The `+` menu, under its button: a new workspace (Orca's window, which picks the project itself) or a new tab. */
+  function showAddMenu(anchor: HTMLElement): void {
+    const box = anchor.getBoundingClientRect()
+    const x = box.left
+    const y = box.bottom + 2
+    const menu = buildRowMenu({
+      labels: { tab: 'Create new tab', workspace: 'Create new workspace' },
+      onNewTab: () => {
+        popover.close()
+        showWorkspaceMenu(null, x, y, true)
+      },
+      onNewWorkspace: () => {
+        popover.close()
+        void run(() => orca.plugin.request('worktree.new', {}))
+      }
+    })
+    const popover = openRowMenu(null, x, y, menu)
+  }
+
+  /** Applies a display choice and saves it. */
+  function setDisplay(patch: Partial<DisplayOptions>): void {
+    saveSettings({ display: { ...state().display, ...patch } })
+  }
+
+  function createGroupForProject(projectKey: string, name: string, color: string, secondProjectKey?: string): void {
+    const { groups, favorites, display, manualOrder } = state()
+    const keys = secondProjectKey ? [projectKey, secondProjectKey] : [projectKey]
+    // Only a drop makes a group inside Favorites; the menu's `New group from project` puts it in Projects.
+    const inFavorites = secondProjectKey !== undefined && isFavoriteCopy(projectKey)
+    const created = createGroup(groups, name, keys, undefined, color)
+    if (!created) return
+    const nextFavorites = favoritesWithNewGroup(favorites, created.groups, created.group.id, keys, inFavorites)
+    const patch: Partial<MenuSettings> = { groups: created.groups }
+    if (inFavorites || nextFavorites.length !== favorites.length) patch.favorites = nextFavorites
+    if (display.sort === 'manual' && display.group === 'none') {
+      // A group in Favorites is not drawn in Projects: it only inherits a slot the target already had saved.
+      const visibleTopKeys = inFavorites ? [] : projectsNodes().map((node) => node.key)
+      const replaced = replaceInManualOrder(manualOrder.flat, visibleTopKeys, canonicalKey(projectKey), groupKey(created.group.id))
+      const nextFlat = secondProjectKey ? replaced.filter((key) => key !== canonicalKey(secondProjectKey)) : replaced
+      patch.manualOrder = { ...manualOrder, flat: nextFlat }
+    }
+    saveSettings(patch)
+  }
+
+  function moveProjectToGroupId(projectKey: string, groupId: string): void {
+    const { groups, favorites } = state()
+    const nextGroups = moveProjectToGroup(groups, projectKey, groupId)
+    const nextFavorites = syncGroupKeys(favorites, nextGroups, projectKey)
+    saveSettings({ groups: nextGroups, ...(nextFavorites.length !== favorites.length ? { favorites: nextFavorites } : {}) })
+  }
+
+  function removeProjectFromGroupKey(projectKey: string): void {
+    const next = removeProjectFromGroupWithFavorites(state().groups, state().favorites, projectKey)
+    saveSettings({ groups: next.groups, ...(next.favoritesChanged ? { favorites: next.favorites } : {}) })
+  }
+
+  function editGroupId(groupId: string, name: string, color: string): void {
+    const next = editGroup(state().groups, groupId, name, color)
+    if (next) saveSettings({ groups: next })
+  }
+
+  function ungroupId(groupId: string): void {
+    const { groups, favorites, hidden, manualOrder } = state()
+    const next = ungroup({ groups, favorites, hidden, manualOrder }, groupId)
+    saveSettings({ groups: next.groups, favorites: next.favorites, hidden: next.hidden, manualOrder: next.manualOrder })
+  }
+
+  function hideProjectKey(key: string): void {
+    const { hidden, favorites, groups, tree } = state()
+    saveSettings(hideWithGroups(hidden, favorites, groups, tree?.nodes ?? [], key))
+  }
+
+  function unhideProjectKey(key: string): void {
+    const next = unhideWithGroups(state().hidden, state().groups, key)
+    saveSettings({ hidden: next.hidden, ...(next.groupsChanged ? { groups: next.groups } : {}) })
+  }
+
+  function showProjectSettings(anchor: HTMLElement): void {
+    const box = anchor.getBoundingClientRect()
+    const { display } = state()
+    const bucket = (): 'folder' | 'flat' => manualOrderBucket(state().display.group)
+    const menu = buildProjectsMenu({
+      group: display.group,
+      onGroup: (group) => setDisplay({ group }),
+      folders: display.folders,
+      onFolders: (folders) => setDisplay({ folders }),
+      guides: display.guides,
+      onGuides: (guides) => setDisplay({ guides }),
+      sort: {
+        sort: display.sort,
+        dir: display.sortDir,
+        canReset: () => state().manualOrder[bucket()].length > 0,
+        onPick: (sort, sortDir) => setDisplay({ sort, sortDir }),
+        onReset: () => saveSettings({ manualOrder: { ...state().manualOrder, [bucket()]: [] } })
+      }
+    })
+    openRowMenu(null, box.right, box.bottom + 2, menu)
+  }
+
+  /** The display options window, under the gear; a choice applies and is saved at once, and the window stays open as Orca's does. */
+  function showOptions(anchor: HTMLElement): void {
+    const box = anchor.getBoundingClientRect()
+    const { display } = state()
+    const menu = buildOptionsMenu({
+      detail: display.detail,
+      density: display.density,
+      onDensity: (density) => setDisplay({ density }),
+      time: display.time,
+      onTime: (time) => setDisplay({ time }),
+      wave: display.wave,
+      onWave: (wave) => setDisplay({ wave }),
+      tabs: display.tabs,
+      onTabs: (tabs) => {
+        setDisplay({ tabs })
+        if (tabs === 'show') void loadTabs()
+        else forgetTabs()
+      },
+      tabParts: display,
+      onTabPart: setDisplay,
+      onDetail: (detail) => {
+        setDisplay({ detail })
+        if (needsAgentText(detail)) loadTitles(true)
+      }
+    })
+    openRowMenu(null, box.right, box.bottom + 2, menu)
+  }
+
+  /** The project a new tab starts on: the open workspace's, else the selected row's, else none. */
+  function defaultProject(): WorkspaceNode | null {
+    const { tree, selectedKey, currentWorkspaceId } = state()
+    const nodes = tree?.nodes ?? []
+    const selected = rowFor(selectedKey)?.node
+    return projectOf(nodes, currentWorkspaceId) ?? (selected && selected.kind !== 'group' ? projectOf(nodes, selected.workspaceId) : null)
+  }
+
+  /**
+   * Opens a menu for a row: marks the row as the menu's target and clears the mark on close, unless a newer menu has
+   * taken over (so New tab, which closes one menu and opens the next, keeps the row marked). A menu with no row
+   * (the `+` one) marks nothing. The row is also selected, unless `select` is false. Returns the popover.
+   */
+  function openRowMenu(node: RowNode | null, x: number, y: number, content: HTMLElement, onClose: () => void = () => {}, select = true): Popover {
+    const menuSeq = ++menuCount
+    // A menu opened while the left button is held (right click, ContextMenu key) must not turn into a drag.
+    cancelPress()
+    if (node) setState({ ...(select ? { selectedKey: node.key } : {}), menuKey: node.key })
+    const popover = openPopover(
+      {
+        x,
+        y,
+        onClose: () => {
+          onClose()
+          if (menuSeq === menuCount) setState({ menuKey: null })
+          treeEl.focus({ preventScroll: true })
+        }
+      },
+      content
+    )
+    content.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+    return popover
+  }
+
+  /**
+   * The menu to start a terminal or an agent, opened at a screen point. A row's menu has its workspace fixed; with
+   * `withProject` (the `+` menu, `node` is then null) a field on top picks the project, whose main workspace is used.
+   */
+  function showWorkspaceMenu(node: WorkspaceNode | null, x: number, y: number, withProject = false): void {
+    let target: WorkspaceNode | null = node ?? (withProject ? defaultProject() : null)
+    /** Runs `action` on the target's workspace after closing the menu; nothing while no project is chosen. */
+    const onTarget = (action: (workspaceId: string) => void): void => {
+      if (!target) return
+      popover.close()
+      action(target.workspaceId)
+    }
+    let openAgent: string | null = null
+    let disposeSetup: (() => void) | null = null
+    // A later request replaces an earlier one still reading the saved choice.
+    let setupRequest = 0
+
+    const menu = buildMainMenu({
+      ...(withProject ? { project: { onPress: (anchor: HTMLElement) => openProjects(anchor) } } : {}),
+      agents: state().agents.map((agent) => ({ id: agent.id, label: agent.name, glyph: () => agentIcon(agent.id, agent.name) })),
+      onOpen: () => onTarget((workspaceId) => void openWorkspace(workspaceId)),
+      onTerminal: () => onTarget((workspaceId) => void run(() => orca.plugin.request('terminal.launch', { workspaceId }), 'Opening terminal…')),
+      // The pending footer goes up before the read, which can wait out Orca's throttling, so a second click is not taken for a new launch.
+      onLaunch: (agent) => onTarget((workspaceId) => void run(async () => {
+        const last = await loadLast(agent)
+        await startAgent(workspaceId, agent, { prompt: '', ...last }, last !== null)
+      }, launchingText(agent))),
+      onSetup: (agent, anchor) => void openSetup(agent, anchor),
+      onHover: (agent) => {
+        if (agent === undefined || agent !== openAgent) popover.closeFlyout()
+      },
+      hoverOpensSetup: () => !popover.flyoutCovers()
+    })
+    const popover = openRowMenu(node, x, y, menu.element, () => disposeSetup?.())
+    const showTarget = (): void => menu.setProject(target ? { label: target.label, glyph: projectIcon(target.icon, target.color) } : null)
+    if (withProject) showTarget()
+
+    /** The project list beside the field; picking one retargets the menu. */
+    function openProjects(anchor: HTMLElement): void {
+      // An agent flyout still being prepared must not open over the list.
+      setupRequest++
+      openAgent = null
+      menu.markOpen(null)
+      const projects = projectsOf(state().tree?.nodes ?? [])
+      const picker = buildProjectPicker({
+        projects: projects.map((project) => ({ id: project.workspaceId, label: project.label, glyph: () => projectIcon(project.icon, project.color) })),
+        current: target?.workspaceId ?? null,
+        showBack: popover.flyoutCovers(),
+        onBack: () => popover.closeFlyout(true),
+        onPick: (id) => {
+          target = projects.find((project) => project.workspaceId === id) ?? target
+          showTarget()
+          popover.closeFlyout(true)
+        }
+      })
+      popover.flyout(anchor, picker, () => {})
+    }
+
+    async function openSetup(agent: string, anchor: HTMLElement): Promise<void> {
+      if (openAgent === agent) return
+      const request = ++setupRequest
+      openAgent = agent
+      menu.markOpen(agent)
+      const last = await loadLast(agent)
+      if (request !== setupRequest) return
+      const launcher = buildLauncher({
+        agentLabel: agentName(agent),
+        initial: last ?? {},
+        load: (refresh) => orca.plugin.request('models.get', { agent, refresh }),
+        subscribe: (listener) => {
+          const subscription = orca.plugin.on('models.updated', (catalog: ModelCatalog) => {
+            if (catalog.agent === agent) listener(catalog)
+          })
+          return () => subscription.dispose()
+        },
+        onBack: () => popover.closeFlyout(true),
+        showBack: popover.flyoutCovers(),
+        onLaunch: (choice) => onTarget((workspaceId) => void launchAgent(workspaceId, agent, choice, last !== null))
+      })
+      const { dispose } = launcher
+      // Opening one flyout closes the last; its callback must not undo the new one's state.
+      popover.flyout(anchor, launcher.element, () => {
+        dispose()
+        if (disposeSetup === dispose) disposeSetup = null
+        if (openAgent === agent) {
+          openAgent = null
+          menu.markOpen(null)
+        }
+      })
+      disposeSetup = dispose
+    }
+  }
+
+  function agentName(id: string): string {
+    return state().agents.find((agent) => agent.id === id)?.name ?? agentLabel(id)
+  }
+
+  const launchingText = (agent: string): string => `Launching ${agentName(agent)}…`
+
+  function launchAgent(workspaceId: string, agent: string, choice: LauncherChoice, remember: boolean): Promise<void> {
+    return run(() => startAgent(workspaceId, agent, choice, remember), launchingText(agent))
+  }
+
+  /** `remember` is false when the stored choice could not be read: saving then could put defaults over it. */
+  function startAgent(workspaceId: string, agent: string, choice: LauncherChoice, remember: boolean): Promise<unknown> {
+    const remembered: LastChoice = { ...(choice.model ? { model: choice.model } : {}), ...(choice.effort ? { effort: choice.effort } : {}) }
+    if (remember) orca.storage.set(lastKey(agent), remembered).catch(flash)
+    return orca.plugin.request('agent.launch', { workspaceId, agent, ...choice }, { timeoutMs: AGENT_REQUEST_TIMEOUT_MS })
+  }
+
+  return { showMenu, closeTabRow, showNewGroupForm, showAddMenu, showProjectSettings, showOptions }
+}

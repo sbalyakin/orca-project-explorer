@@ -1,0 +1,553 @@
+#!/usr/bin/env node
+// Opens the menus and forms of the real panel in headless Chromium and checks their items, what they save and what they ask Orca for.
+// The stand-in host only records requests: nothing is launched, closed or deleted. Not part of check.sh: it needs a browser.
+//   node scripts/menu-scenario.mjs     exits 1 on a difference or a page error, naming each failed case
+import { demo, frames, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
+
+const [ROUTER, GATEWAY, MOBILE, DOCS, AUTH] = ['tiny-router', 'api-gateway', 'mobile-app', 'docs-site', 'web-platform:auth'].map(demo)
+const DISPLAY = {
+  group: 'none', sort: 'name', sortDir: 'asc', detail: 'branch', folders: 'arrows', guides: 'none', density: 'comfort', time: 'show',
+  wave: 'show', tabs: 'show', tabIcons: 'show', terminalTabs: 'show', browserTabs: 'show', fileTabs: 'show'
+}
+const AGENTS = { 'agents:v1': [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }] }
+const OPUS = { id: 'opus', label: 'Opus', efforts: ['low', 'high'], defaultEffort: 'low', isDefault: true }
+const MODELS = { 'models.get': { agent: 'claude', models: [OPUS, { id: 'haiku', label: 'Haiku', efforts: [] }], fetchedAt: 1, supported: true } }
+const TEAM = { id: 'team', name: 'Team', projects: [DOCS, ROUTER], color: '#ef4444' }
+const OTHERS = { id: 'others', name: 'Others', projects: [MOBILE] }
+
+const CHAT = { kind: 'chat', id: 'agent-session:s1', worktree: 'w', title: 'Fix the router', agent: 'claude', sessionId: 's1', state: 'done', paneKey: 'p1', endedPanes: ['p1'] }
+const BUSY_CHAT = { kind: 'chat', id: 'agent-session:s2', worktree: 'w', title: 'Write tests', agent: 'claude', sessionId: 's2', state: 'working', paneKey: 'p2' }
+const TERMINAL = { kind: 'terminal', id: 't1', worktree: 'w', title: 'server', terminal: 'term_1' }
+const FILE = { kind: 'file', id: 'f1', worktree: 'w', title: 'notes.md' }
+const PINNED = { kind: 'browser', id: 'b1', worktree: 'w', title: 'Docs', pinned: true }
+/** `tiny-router` open, with one tab of each sort under it. */
+const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, FILE, PINNED] }, 'tab.close': { ok: true } }, storage: { collapsed: [`tabs-open:${ROUTER}`] } }
+const tabKey = (tab) => `${ROUTER}/tab:${tab.id}`
+
+const row = (page, key) => page.locator(`.row[data-key="${key}"]`)
+const openMenu = (page, key) => row(page, key).click({ button: 'right' })
+const pick = (page, name) => page.locator('.popover').getByRole('menuitem', { name, exact: true }).click()
+const press = (page, name) => page.locator('.popover').getByRole('button', { name, exact: true }).click()
+const popovers = (page) => page.locator('.popover').count()
+
+/** The items of the open menu, `-` for a line between them. */
+const items = (page, menu = '.popover .menu') =>
+  page.locator(menu).evaluate((el) => [...el.children].map((child) => (child.getAttribute('role') === 'separator' ? '-' : child.textContent)))
+
+/** A settings window: its titles, and its choices with `*` before the ones that are on. */
+const settings = (page) =>
+  page.locator('.popover .options').evaluate((el) =>
+    [...el.querySelectorAll('.options-title, .options-section, button')]
+      .filter((part) => part.offsetParent)
+      .map((part) => `${part.getAttribute('aria-checked') === 'true' ? '* ' : ''}${part.getAttribute('aria-label') ?? part.textContent}${part.disabled ? ' (off)' : ''}`)
+  )
+
+/** A question: its title, its text and its buttons. */
+const question = (page) => page.locator('.popover [role="alertdialog"]').evaluate((el) => [...el.querySelectorAll('.options-title, .confirm-text, button')].map((part) => part.textContent))
+
+const focused = (page) =>
+  page.evaluate(() => {
+    const el = document.activeElement
+    return el === document.body ? 'nothing' : (el.getAttribute('aria-label') ?? el.textContent)
+  })
+
+/** The message under the tree; `error: ` before a failure. */
+const footer = (page) => page.locator('.footer').evaluate((el) => (el.hidden ? '' : `${el.classList.contains('error') ? 'error: ' : ''}${el.firstElementChild.textContent}`))
+
+/** Everything the panel asked Orca to do, without what it only reads by itself. */
+const actions = (page) =>
+  page.evaluate(() => {
+    const reads = ['tree.load', 'tree.status', 'tabs.load', 'agents.text', 'agents.installed', 'agents.panes', 'theme.get', 'models.get']
+    return window.panelTest.calls.filter(([name]) => !reads.includes(name))
+  })
+
+/** Checks all requests so far; one still on its way gets a moment. */
+async function asked(page, expected, what) {
+  for (let left = 120; left > 0 && (await actions(page)).length < expected.length; left--) await frames(page, 1)
+  await frames(page, 2)
+  same(await actions(page), expected, what)
+}
+
+/** From now on the stand-in host records the request and then refuses it, until `message` is null. */
+const refuse = (page, name, message) =>
+  page.evaluate(
+    ({ name, message }) => {
+      const { panelTest, orca } = window
+      if (!panelTest.refused) {
+        const { request } = orca.plugin
+        panelTest.refused = {}
+        orca.plugin.request = async (asked, input, options) => {
+          const answer = await request(asked, input, options)
+          if (panelTest.refused[asked]) throw new Error(panelTest.refused[asked])
+          return answer
+        }
+      }
+      panelTest.refused[name] = message
+    },
+    { name, message }
+  )
+
+/** Lets the panel read the tree again and waits until the answer has come. */
+async function rereadTree(page) {
+  const reads = () => page.evaluate(() => window.panelTest.calls.filter(([name]) => name === 'tree.load').length)
+  const before = await reads()
+  await page.evaluate(() => window.panelTest.emit('tree.changed', {}))
+  await page.waitForFunction((before) => window.panelTest.calls.filter(([name]) => name === 'tree.load').length > before, before, WAIT)
+  await frames(page, 2)
+}
+
+const footerIs = (page, text) => page.waitForFunction((text) => document.querySelector('.footer-text').textContent === text, text, WAIT)
+
+/** [name, options of `openPanel`, steps] */
+const CASES = [
+  // ------------------------------------------------------------ items
+  ['the menu of a project', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
+    await openMenu(page, GATEWAY)
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', 'Mark Read'], 'a project with one checkout')
+    same(await page.locator('.row.selected.menu-target').evaluateAll((rows) => rows.map((el) => el.dataset.key)), [GATEWAY], 'the row of the menu')
+    same(await focused(page), 'New tab', 'the focus')
+    await page.keyboard.press('Escape')
+    await openMenu(page, 'demo:web-platform')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide'], 'a project with worktrees')
+    await page.keyboard.press('Escape')
+    await row(page, DOCS).hover()
+    await row(page, DOCS).locator('.more').click()
+    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', 'Mark Unread'], 'a project in the only group, by its button')
+  }],
+
+  ['the menu of a linked worktree', {}, async (page) => {
+    await openMenu(page, AUTH)
+    same(await items(page), ['New tab', '-', 'Add to Favorites', 'Mark Unread', 'Edit Details…', 'Delete'], 'the items')
+  }],
+
+  ['the menu of a tab with an agent', TABS, async (page) => {
+    await openMenu(page, tabKey(CHAT))
+    same(await items(page), ['Open', 'Mark Unread', 'Pin', '-', 'Copy Tab ID', 'Copy Session ID', '-', 'Close', '-', 'Rename', 'Tab Color', ''], 'the items')
+    const colors = await page.locator('.tab-colors button').evaluateAll((all) => all.map((color) => color.getAttribute('aria-label')))
+    same(colors, ['None', 'Blue', 'Purple', 'Pink', 'Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Gray'], 'the colors')
+  }],
+
+  ['the menu of a tab without an agent', TABS, async (page) => {
+    await openMenu(page, tabKey(TERMINAL))
+    same(await items(page), ['Open', 'Pin', '-', 'Close', '-', 'Rename', 'Tab Color', ''], 'the items of a terminal')
+    await page.keyboard.press('Escape')
+    await openMenu(page, tabKey(PINNED))
+    same(await items(page), ['Open', 'Unpin', '-', 'Close'], 'the items of a pinned page')
+  }],
+
+  ['the menu of a user group', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
+    await openMenu(page, 'group:team')
+    same(await items(page), ['Edit…', 'Ungroup all projects', '-', 'Add to Favorites', 'Hide'], 'the items')
+  }],
+
+  ['the + menu', {}, async (page) => {
+    await page.getByRole('button', { name: 'Create…' }).click()
+    same(await items(page), ['Create new tab', 'Create new workspace'], 'the items')
+    await pick(page, 'Create new workspace')
+    await asked(page, [['worktree.new', {}]], 'the request')
+    same(await popovers(page), 0, 'open menus')
+  }],
+
+  ['Create new tab of the + menu asks for a project', { storage: AGENTS }, async (page) => {
+    await page.getByRole('button', { name: 'Create…' }).click()
+    await pick(page, 'Create new tab')
+    const terminal = page.locator('.popover .icon-button[aria-label="Terminal"]')
+    same([await page.locator('.project-field').textContent(), await terminal.isDisabled()], ['Select project…', true], 'the field and the terminal button without a project')
+    await page.locator('.project-field button').click()
+    const projects = ['web-platform', 'api-gateway', 'analytics-db', 'design-system', 'mobile-app', 'orca-project-explorer', 'tiny-router', 'cli-tools', 'ai-copilot', 'docs-site']
+    same(await page.locator('.picker .cmd-label').allTextContents(), projects, 'the projects')
+    await page.locator('.picker .cmd-item', { hasText: 'cli-tools' }).click()
+    same([await page.locator('.project-field').textContent(), await terminal.isDisabled()], ['cli-tools', false], 'the field and the terminal button with a project')
+    await terminal.click()
+    await asked(page, [['terminal.launch', { workspaceId: 'demo:cli-tools' }]], 'the request')
+  }],
+
+  ['the Project settings window', {}, async (page) => {
+    await page.locator('.header', { hasText: 'Projects' }).hover()
+    await page.getByRole('button', { name: 'Project settings' }).click()
+    const sort = ['Sort by', '* Name', 'Recent', 'Status', 'Manual', 'Reset manual order (off)']
+    same(await settings(page), ['Project settings', 'Group by', '* No grouping', 'Group by folder', 'Group by agent status', ...sort], 'the window')
+    await page.getByRole('radio', { name: 'Group by folder' }).click()
+    same(await saved(page), [['display:v1', { ...DISPLAY, group: 'folder' }]], 'the saved grouping')
+    const folders = ['Folders', 'Neither arrows nor icons', '* Arrows only', 'Folder icons only', 'Arrows and folder icons', 'Tree guides', '* No tree guides', 'Barely visible tree guides', 'Visible tree guides']
+    same(await settings(page), ['Project settings', 'Group by', 'No grouping', '* Group by folder', 'Group by agent status', ...folders, ...sort], 'the window while the tree has folders')
+  }],
+
+  ['the Display options window', {}, async (page) => {
+    await page.getByRole('button', { name: 'Display options' }).click()
+    same(
+      await settings(page),
+      [
+        'Display options', 'Density', 'Compact rows', '* Normal rows', 'Spacious rows', 'Details', 'Nothing', '* Git branch', 'Latest agent title', 'Last agent message',
+        '* Activity time', '* Activity animation', '* Tabs', '* Tab icons', '* Terminal tabs', '* Browser tabs', '* File tabs'
+      ],
+      'the window'
+    )
+  }],
+
+  // ------------------------------------------------------------ requests
+  ['rename a workspace', {}, async (page) => {
+    await openMenu(page, AUTH)
+    await pick(page, 'Edit Details…')
+    same(await page.locator('.popover .options-title').textContent(), 'Edit details', 'the form')
+    await page.keyboard.press('Enter')
+    same(await popovers(page), 0, 'open forms after the old name')
+    await asked(page, [], 'the requests after the old name')
+    await openMenu(page, AUTH)
+    await pick(page, 'Edit Details…')
+    await page.keyboard.type('login')
+    await page.keyboard.press('Enter')
+    await asked(page, [['workspace.rename', { workspaceId: AUTH, name: 'login' }]], 'the request')
+  }],
+
+  ['rename a tab', TABS, async (page) => {
+    await openMenu(page, tabKey(CHAT))
+    await pick(page, 'Rename')
+    same([await page.locator('.popover .options-title').textContent(), await page.locator('.edit-input').inputValue()], ['Rename tab', CHAT.title], 'the form')
+    await page.keyboard.type('Router')
+    await page.keyboard.press('Enter')
+    await asked(page, [['tab.rename', { tab: CHAT, name: 'Router' }]], 'the request')
+  }],
+
+  ['close a tab without a question', TABS, async (page) => {
+    await openMenu(page, tabKey(CHAT))
+    await pick(page, 'Close')
+    await asked(page, [['tab.close', { tab: CHAT }]], 'the request of the menu')
+    same(await footer(page), '', 'the message after the menu closed the tab')
+    await row(page, tabKey(FILE)).hover()
+    await row(page, tabKey(FILE)).locator('.tab-close').click()
+    await asked(page, [['tab.close', { tab: CHAT }], ['tab.close', { tab: FILE }]], 'the request of the cross')
+    same(await footer(page), '', 'the message after the cross closed the tab')
+    same(await popovers(page), 0, 'questions')
+  }],
+
+  ['close the tab of a working agent with a question', TABS, async (page) => {
+    const text = ['Close “Write tests”?', 'Its agent is working or waiting for you; closing stops the turn.', 'Cancel', 'Close']
+    await openMenu(page, tabKey(BUSY_CHAT))
+    await pick(page, 'Close')
+    same(await question(page), text, 'the question')
+    same(await focused(page), 'Cancel', 'the focus')
+    await asked(page, [], 'the requests before the answer')
+    await press(page, 'Cancel')
+    same(await popovers(page), 0, 'questions after Cancel')
+    await asked(page, [], 'the requests after Cancel')
+    await openMenu(page, tabKey(BUSY_CHAT))
+    await pick(page, 'Close')
+    await press(page, 'Close')
+    await asked(page, [['tab.close', { tab: BUSY_CHAT }]], 'the request after the answer')
+    same(await footer(page), '', 'the message after the tab closed')
+  }],
+
+  ['close a busy terminal with a question', { ...TABS, replies: { ...TABS.replies, 'tab.activity': { idle: false, running: true, programs: ['node'] } } }, async (page) => {
+    await row(page, tabKey(TERMINAL)).hover()
+    await row(page, tabKey(TERMINAL)).locator('.tab-close').click()
+    await page.locator('.popover').waitFor()
+    same(await question(page), ['Close “server”?', 'Running: node. Closing stops everything in this terminal, in all its panes.', 'Cancel', 'Close'], 'the question')
+    same(await page.locator('.row.selected').count(), 0, 'rows selected by the cross')
+    await asked(page, [['tab.activity', { tab: TERMINAL }]], 'the requests before the answer')
+    await press(page, 'Close')
+    await asked(page, [['tab.activity', { tab: TERMINAL }], ['tab.close', { tab: TERMINAL }]], 'the requests after the answer')
+    same(await footer(page), '', 'the message after the terminal closed')
+  }],
+
+  ['close a file with unsaved edits with a question', { ...TABS, replies: { ...TABS.replies, 'tab.close': { unsaved: true } } }, async (page) => {
+    await openMenu(page, tabKey(FILE))
+    await pick(page, 'Close')
+    await page.locator('.popover').waitFor()
+    same(await question(page), ['Unsaved Changes', '“notes.md” has unsaved changes. To keep them, show the file and save it there.', 'Cancel', 'Don’t Save', 'Show File'], 'the question')
+    await asked(page, [['tab.close', { tab: FILE }]], 'the requests before the answer')
+    await press(page, 'Don’t Save')
+    await asked(page, [['tab.close', { tab: FILE }], ['tab.close', { tab: FILE, discard: true }]], 'the requests after the answer')
+  }],
+
+  ['pin and unpin a tab', TABS, async (page) => {
+    await openMenu(page, tabKey(CHAT))
+    await pick(page, 'Pin')
+    await asked(page, [['tab.setPinned', { tab: CHAT, pinned: true }]], 'the request of Pin')
+    await openMenu(page, tabKey(PINNED))
+    await pick(page, 'Unpin')
+    await asked(page, [['tab.setPinned', { tab: CHAT, pinned: true }], ['tab.setPinned', { tab: PINNED, pinned: false }]], 'the request of Unpin')
+  }],
+
+  ['mark a workspace read', {}, async (page) => {
+    await openMenu(page, GATEWAY)
+    await pick(page, 'Mark Read')
+    await asked(page, [['workspace.setUnread', { workspaceId: GATEWAY, unread: false }]], 'the request')
+  }],
+
+  ['mark a workspace unread', {}, async (page) => {
+    await openMenu(page, AUTH)
+    await pick(page, 'Mark Unread')
+    await asked(page, [['workspace.setUnread', { workspaceId: AUTH, unread: true }]], 'the request')
+  }],
+
+  ['mark a tab read', { ...TABS, replies: { 'tabs.load': { [ROUTER]: [{ ...CHAT, unread: true }] } } }, async (page) => {
+    await openMenu(page, tabKey(CHAT))
+    await pick(page, 'Mark Read')
+    await asked(page, [['tab.setUnread', { tab: { ...CHAT, unread: true }, unread: false }]], 'the request')
+  }],
+
+  ['mark a tab unread', TABS, async (page) => {
+    await openMenu(page, tabKey(CHAT))
+    await pick(page, 'Mark Unread')
+    await asked(page, [['tab.setUnread', { tab: CHAT, unread: true }]], 'the request')
+  }],
+
+  // ------------------------------------------------------------ saved settings
+  ['favorite', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
+    await openMenu(page, GATEWAY)
+    await pick(page, 'Add to Favorites')
+    same(await saved(page), [['favorites:v1', [GATEWAY]]], 'what Add to Favorites saves')
+    same(await rowKeys(page, 'fav'), [`fav:${GATEWAY}`], 'the rows of Favorites')
+    await openMenu(page, DOCS)
+    await pick(page, 'Add to Favorites')
+    same((await saved(page)).slice(1), [['favorites:v1', [GATEWAY, DOCS]], ['groups:v1', [{ ...TEAM, projects: [ROUTER] }]]], 'what it saves for a project of a group')
+    await openMenu(page, `fav:${GATEWAY}`)
+    await pick(page, 'Remove from Favorites')
+    same((await saved(page)).slice(3), [['favorites:v1', [DOCS]]], 'what Remove from Favorites saves')
+  }],
+
+  ['hide', { storage: { 'favorites:v1': [MOBILE, GATEWAY] } }, async (page) => {
+    await openMenu(page, DOCS)
+    await pick(page, 'Hide')
+    same(await saved(page), [['hidden:v1', [DOCS]]], 'what Hide saves')
+    same((await rowKeys(page, 'projects')).includes(DOCS), false, 'the project is still in Projects')
+    await openMenu(page, `fav:${MOBILE}`)
+    await pick(page, 'Hide')
+    same((await saved(page)).slice(1), [['hidden:v1', [DOCS, MOBILE]], ['favorites:v1', [GATEWAY]]], 'what it saves for a favorite')
+  }],
+
+  ['unhide', { storage: { 'hidden:v1': [DOCS, MOBILE], collapsed: [] } }, async (page) => {
+    await openMenu(page, `hidden:${DOCS}`)
+    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', 'Mark Unread'], 'the items of a hidden project')
+    await pick(page, 'Unhide')
+    same(await saved(page), [['hidden:v1', [MOBILE]]], 'what Unhide saves')
+    same((await rowKeys(page, 'projects')).includes(DOCS), true, 'the project is in Projects again')
+  }],
+
+  ['new group', { storage: { 'display:v1': { sort: 'manual' }, 'manualOrder:v1': { folder: [], flat: [DOCS, ROUTER] } } }, async (page) => {
+    await openMenu(page, DOCS)
+    await pick(page, 'New group from project')
+    same([await page.locator('.popover .options-title').textContent(), await page.locator('.popover [aria-checked="true"]').getAttribute('aria-label')], ['New group', 'Neutral'], 'the form')
+    await page.keyboard.type('Texts')
+    await page.getByRole('radio', { name: 'Green' }).click()
+    same(await saved(page), [], 'what is saved before Create')
+    await press(page, 'Create')
+    const changes = await saved(page)
+    const { id, ...group } = changes[0]?.[1][0] ?? {}
+    same(group, { name: 'Texts', projects: [DOCS], color: '#22c55e' }, 'the saved group')
+    same(changes.map(([key]) => key), ['groups:v1', 'manualOrder:v1'], 'the saved settings')
+    same(changes[1][1], { folder: [], flat: [`group:${id}`, ROUTER] }, 'the saved order: the group takes the place of its project')
+  }],
+
+  ['edit group', { storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+    await openMenu(page, 'group:team')
+    await pick(page, 'Edit…')
+    const form = [page.locator('.popover .options-title').textContent(), page.locator('.edit-input').inputValue(), page.locator('.popover [aria-checked="true"]').getAttribute('aria-label')]
+    same(await Promise.all(form), ['Edit group', 'Team', 'Red'], 'the form')
+    await page.keyboard.type('Crew')
+    await page.getByRole('radio', { name: 'Pink' }).click()
+    await press(page, 'Save')
+    same(await saved(page), [['groups:v1', [{ ...TEAM, name: 'Crew', color: '#ec4899' }, OTHERS]]], 'what is saved')
+  }],
+
+  ['ungroup', { storage: { 'groups:v1': [TEAM, OTHERS], 'favorites:v1': ['group:team', GATEWAY], 'hidden:v1': [], 'manualOrder:v1': { folder: [], flat: ['group:team', GATEWAY] } } }, async (page) => {
+    await openMenu(page, 'fav:group:team')
+    await pick(page, 'Ungroup all projects')
+    const order = [...TEAM.projects, GATEWAY]
+    same(await saved(page), [['groups:v1', [OTHERS]], ['favorites:v1', order], ['hidden:v1', []], ['manualOrder:v1', { folder: [], flat: order }]], 'what is saved')
+  }],
+
+  // Wide enough for the submenu to open beside its menu, so the mouse opens it by hover.
+  ['move to group', { width: 800, storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+    await openMenu(page, DOCS)
+    await page.getByRole('menuitem', { name: 'Move to group' }).hover()
+    same(await items(page, '.submenu .menu'), ['Others'], 'the other groups')
+    await page.getByRole('menuitem', { name: 'Hide' }).hover()
+    await page.locator('.submenu').waitFor({ state: 'detached' })
+    await pick(page, 'Move to group')
+    same(await focused(page), 'Others', 'the focus after a click')
+    await pick(page, 'Others')
+    same(await saved(page), [['groups:v1', [{ ...TEAM, projects: [ROUTER] }, { ...OTHERS, projects: [MOBILE, DOCS] }]]], 'what Move to group saves')
+    await openMenu(page, DOCS)
+    await pick(page, 'Remove from group')
+    same((await saved(page)).slice(1), [['groups:v1', [{ ...TEAM, projects: [ROUTER] }, OTHERS]]], 'what Remove from group saves')
+  }],
+
+  ['a switch of Display options', TABS, async (page) => {
+    await page.getByRole('button', { name: 'Display options' }).click()
+    await page.getByRole('switch', { name: 'Activity time' }).click()
+    same(await saved(page), [['display:v1', { ...DISPLAY, time: 'hide' }]], 'what Activity time saves')
+    same(await page.locator('.row .age').count(), 0, 'the ages on screen')
+    await page.getByRole('switch', { name: 'Tabs', exact: true }).click()
+    same((await saved(page)).slice(1), [['display:v1', { ...DISPLAY, time: 'hide', tabs: 'hide' }]], 'what Tabs saves')
+    same(await page.locator('.row.tab').count(), 0, 'the tabs on screen')
+    // Counted in the same task as the click, so that no read by a timer of the panel gets in between.
+    const reads = await page.getByRole('switch', { name: 'Tabs', exact: true }).evaluate((el) => {
+      const count = () => window.panelTest.calls.filter(([name]) => name === 'tabs.load').length
+      const before = count()
+      el.click()
+      return count() - before
+    })
+    same(reads, 1, 'reads of the tabs at once after Tabs is on')
+    await row(page, tabKey(CHAT)).waitFor()
+    same(await popovers(page), 1, 'the window stays open')
+  }],
+
+  // ------------------------------------------------------------ agents
+  ['launch an agent', { storage: { ...AGENTS, 'last:claude': { model: 'opus', effort: 'high' } } }, async (page) => {
+    await openMenu(page, AUTH)
+    await pick(page, 'New tab')
+    same(await page.locator('.launch-main .launch-label').allTextContents(), ['Claude', 'Codex'], 'the agents')
+    same(await focused(page), 'Search agents', 'the focus')
+    await page.locator('.launch-row[data-agent="claude"] .launch-main').click()
+    same(await popovers(page), 0, 'open menus')
+    await asked(page, [['agent.launch', { workspaceId: AUTH, agent: 'claude', prompt: '', model: 'opus', effort: 'high' }]], 'the request, with the last choice')
+  }],
+
+  ['the agent submenu', { storage: AGENTS, replies: MODELS }, async (page) => {
+    await openMenu(page, ROUTER)
+    await pick(page, 'New tab')
+    const agent = page.locator('.launch-row[data-agent="claude"]')
+    await agent.locator('.launch-segment').click()
+    await page.locator('.setup .seg').first().waitFor()
+    same(await page.locator('.setup .cmd-item').evaluateAll((all) => all.map((el) => [el.textContent, el.getAttribute('aria-selected')])), [['Opus', 'true'], ['Haiku', 'false']], 'the models')
+    same(await page.locator('.setup .seg').evaluateAll((all) => all.map((el) => [el.textContent, el.getAttribute('aria-checked')])), [['Low', 'true'], ['High', 'false']], 'the levels')
+    same(await page.locator('.launch-row.open').count(), 1, 'the marked agents')
+    same(await focused(page), 'Search models', 'the focus')
+    // The panel is narrow, so the submenu covers its menu and has a way back.
+    await page.getByRole('button', { name: 'Back to agents' }).click()
+    same([await popovers(page), await page.locator('.launch-row.open').count()], [1, 0], 'the menu alone after Back')
+    await agent.locator('.launch-segment').click()
+    await page.locator('.setup .cmd-item', { hasText: 'Haiku' }).click()
+    await page.getByRole('textbox', { name: 'Prompt' }).fill('Fix it')
+    await press(page, 'Launch terminal')
+    same(await popovers(page), 0, 'open menus after the launch')
+    await asked(page, [['agent.launch', { workspaceId: ROUTER, agent: 'claude', prompt: 'Fix it', surface: 'terminal', model: 'haiku' }]], 'the request')
+    same(await page.evaluate(() => window.panelTest.storage['last:claude']), { model: 'haiku' }, 'the remembered choice')
+  }],
+
+  // Wide enough for the submenu to open beside its menu.
+  ['the agent submenu opens by hover', { width: 1200, storage: AGENTS, replies: MODELS }, async (page) => {
+    await openMenu(page, ROUTER)
+    await pick(page, 'New tab')
+    await page.locator('.launch-row[data-agent="claude"] .launch-segment').hover()
+    await page.locator('.setup').waitFor()
+    same(await page.getByRole('button', { name: 'Back to agents' }).count(), 0, 'ways back in a submenu beside the menu')
+    await page.locator('.launch-row[data-agent="codex"] .launch-main').hover()
+    same([await popovers(page), await page.locator('.launch-row.open').count()], [1, 0], 'the menu alone over another agent')
+  }],
+
+  // ------------------------------------------------------------ deleting
+  ['a question before a worktree is deleted', {}, async (page) => {
+    await openMenu(page, AUTH)
+    await pick(page, 'Delete')
+    const text = 'Removes a Git worktree from git and disk (branch kept), or removes a folder workspace from Orca, and stops its sessions.'
+    same(await question(page), ['Delete “feature/oauth-pkce”?', text, 'Cancel', 'Delete'], 'the question')
+    same(await focused(page), 'Cancel', 'the focus')
+    await asked(page, [], 'the requests before the answer')
+    await page.keyboard.press('Enter')
+    same(await popovers(page), 0, 'questions after Cancel')
+    await asked(page, [], 'the requests after Cancel')
+  }],
+
+  ['delete a worktree', {}, async (page) => {
+    await openMenu(page, AUTH)
+    await pick(page, 'Delete')
+    await press(page, 'Delete')
+    await asked(page, [['workspace.delete', { workspaceId: AUTH, force: false }]], 'the request')
+    same(await footer(page), '', 'the message after the deletion')
+  }],
+
+  ['a refused deletion is shown', {}, async (page) => {
+    await refuse(page, 'workspace.delete', 'The worktree is locked')
+    await openMenu(page, AUTH)
+    await pick(page, 'Delete')
+    await press(page, 'Delete')
+    await footerIs(page, 'The worktree is locked')
+    same([await footer(page), await popovers(page)], ['error: The worktree is locked', 0], 'the message, and no question')
+    await refuse(page, 'workspace.delete', 'worker: It has changed files. Use Force Delete to delete it anyway. M a.ts')
+    await openMenu(page, AUTH)
+    await pick(page, 'Delete')
+    await press(page, 'Delete')
+    await page.locator('.confirm-failure').waitFor()
+    same(await question(page), ['Failed to delete workspace “feature/oauth-pkce”', 'It has changed files. Use Force Delete to delete it anyway. M a.ts', 'Cancel', 'Force Delete'], 'the question about changed files')
+    same(await footer(page), '', 'the message beside the question')
+    await refuse(page, 'workspace.delete', null)
+    await press(page, 'Force Delete')
+    const request = (force) => ['workspace.delete', { workspaceId: AUTH, force }]
+    await asked(page, [request(false), request(false), request(true)], 'the requests')
+  }],
+
+  ['a failed read of the tree does not replace a refused deletion', {}, async (page) => {
+    await refuse(page, 'workspace.delete', 'The worktree is locked')
+    await openMenu(page, AUTH)
+    await pick(page, 'Delete')
+    await press(page, 'Delete')
+    await footerIs(page, 'The worktree is locked')
+    await refuse(page, 'tree.load', 'Orca is away')
+    await rereadTree(page)
+    same(await footer(page), 'error: The worktree is locked', 'the message after a failed read')
+    // The same failed read is shown once the person has dismissed the message, so the read above did fail.
+    await page.getByRole('button', { name: 'Dismiss' }).click()
+    await rereadTree(page)
+    same(await footer(page), 'error: Orca is away', 'the message after the next failed read')
+  }],
+
+  // ------------------------------------------------------------ opening and closing
+  ['Escape closes a menu', { storage: AGENTS, replies: MODELS }, async (page) => {
+    await openMenu(page, GATEWAY)
+    same([await popovers(page), await focused(page)], [1, 'New tab'], 'the open menu and the focus')
+    await page.keyboard.press('Escape')
+    same([await popovers(page), await focused(page), await page.locator('.menu-target').count()], [0, 'Projects', 0], 'open menus, the focus and marked rows after Escape')
+    await openMenu(page, GATEWAY)
+    await pick(page, 'New tab')
+    await page.locator('.launch-row[data-agent="codex"] .launch-segment').click()
+    await page.locator('.setup').waitFor()
+    await page.keyboard.press('Escape')
+    same([await popovers(page), await focused(page)], [1, 'Codex'], 'the menu and the focus after Escape in the agent submenu')
+    await page.keyboard.press('Escape')
+    same([await popovers(page), await focused(page)], [0, 'Projects'], 'open menus and the focus after the second Escape')
+  }],
+
+  ['a press outside closes a menu', {}, async (page) => {
+    // Before the menu opens, so that only the press on the title moves the focus.
+    await page.evaluate(() => {
+      window.panelTest.focused = []
+      document.addEventListener('pointerdown', () => (window.panelTest.focused = []), true)
+      document.addEventListener('focusin', (event) => window.panelTest.focused.push(event.target.getAttribute('aria-label') ?? event.target.textContent))
+    })
+    await openMenu(page, GATEWAY)
+    same(await popovers(page), 1, 'the open menu')
+    await page.locator('.projects-section .header-title').hover()
+    await page.mouse.down()
+    same([await popovers(page), await page.locator('.menu-target').count()], [0, 0], 'open menus and marked rows after the press')
+    // The menu gives the focus to the tree; the browser then takes it away, since the title cannot have it.
+    same([await page.evaluate(() => window.panelTest.focused), await focused(page)], [['Projects'], 'nothing'], 'where the focus went, and where it is')
+    await page.mouse.up()
+    await openMenu(page, GATEWAY)
+    const { left, top } = await rowRect(page, 'demo:web-platform')
+    await page.mouse.move(left + 40, top + 5)
+    await page.mouse.down()
+    same([await popovers(page), await focused(page)], [0, 'Projects'], 'open menus and the focus after a press on a row')
+    await page.mouse.up()
+  }],
+
+  ['Shift+F10 opens the menu of the selected row', {}, async (page) => {
+    await page.locator('.projects-section .tree').focus()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Shift+F10')
+    same(await page.locator('.menu-target').evaluateAll((rows) => rows.map((el) => el.dataset.key)), [GATEWAY], 'the row of the menu')
+    const { left, bottom } = await rowRect(page, GATEWAY)
+    const at = await page.locator('.popover').boundingBox()
+    same([at.x, at.y].map(Math.round), [left + 24, bottom].map(Math.round), 'the place of the menu')
+    same(await focused(page), 'New tab', 'the focus')
+    await page.keyboard.press('ArrowDown')
+    same(await focused(page), 'New workspace', 'the focus after Down')
+  }]
+]
+
+// The cases share nothing, each has a browser of its own.
+await runCases(CASES, 4)

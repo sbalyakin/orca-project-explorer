@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 // Drags rows of the real panel in headless Chromium and checks what is drawn and saved. Not part of check.sh: it needs a browser.
-//   node scripts/drag-scenario.mjs     exits 1 on the first difference or page error, naming the case
-import { deepStrictEqual } from 'node:assert'
-import { openPanel } from './panel.mjs'
+//   node scripts/drag-scenario.mjs     exits 1 on a difference or a page error, naming each failed case
+import { demo, frames, rect, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
 
-const WAIT = { timeout: 5000 }
 /** Listed directly in `Projects`; `web-platform` is open, with its three worktree rows under it. */
 const ORDER = ['web-platform', 'api-gateway', 'analytics-db', 'design-system', 'mobile-app', 'tiny-router', 'cli-tools', 'ai-copilot', 'docs-site', 'orca-project-explorer'].map(demo)
 const WEB_ROWS = ['demo:web-platform', 'demo:web-platform:main', 'demo:web-platform:auth', 'demo:web-platform:billing']
@@ -14,55 +12,8 @@ const TEAM = { id: 'team', name: 'Team', projects: ['demo:docs-site'] }
 /** What `marks` reads when no drag is on. */
 const CLEAN = { lines: [], into: [], hints: [], lit: [], revealed: [], faded: [], chips: [], grabbing: false }
 
-function demo(name) {
-  return `demo:${name}`
-}
-
-function same(actual, expected, what) {
-  try {
-    deepStrictEqual(actual, expected)
-  } catch (error) {
-    throw new Error(`${what}\n${error.message}`)
-  }
-}
-
-/** The panel after its first loads, with every write of a setting recorded. */
-async function open(options) {
-  const panel = await openPanel(options)
-  try {
-    await panel.page.waitForFunction(() => window.panelTest.storage['tree:v2'] && window.panelTest.storage['texts:v1'], null, WAIT)
-    await panel.page.evaluate(() => {
-      const settings = ['collapsed', 'display:v1', 'manualOrder:v1', 'favorites:v1', 'hidden:v1', 'groups:v1']
-      const { set } = window.orca.storage
-      window.panelTest.saved = []
-      window.orca.storage.set = (key, value) => {
-        if (settings.includes(key)) window.panelTest.saved.push([key, structuredClone(value)])
-        return set(key, value)
-      }
-    })
-    return panel
-  } catch (error) {
-    await panel.close()
-    throw withPageErrors(error, panel.errors)
-  }
-}
-
-function withPageErrors(error, errors) {
-  return new Error([error.message, ...errors.map((text) => `page error: ${text}`)].join('\n'))
-}
-
-const saved = (page) => page.evaluate(() => window.panelTest.saved)
 const opened = (page) => page.evaluate(() => window.panelTest.calls.filter(([name]) => name === 'workspace.open').map(([, input]) => input.workspaceId))
-const rowKeys = (page, section) => page.locator(`.${section}-section .row`).evaluateAll((rows) => rows.map((row) => row.dataset.key))
 const scrollTop = (page) => page.locator('.scroll').evaluate((list) => list.scrollTop)
-
-async function rect(page, selector) {
-  return page.locator(selector).evaluate((el) => {
-    const { left, right, top, bottom, width, height } = el.getBoundingClientRect()
-    return { left, right, top, bottom, width, height }
-  })
-}
-const rowRect = (page, key) => rect(page, `.row[data-key="${key}"]`)
 
 /** Everything a drag draws. A line counts only when its pseudo-element is really there; `left` is where it starts. */
 const marks = (page) =>
@@ -119,12 +70,6 @@ async function dropHere(page) {
   await page.mouse.up()
   same(await marks(page), CLEAN, 'nothing of the drag is left after the drop')
 }
-
-/** Lets the panel draw `count` frames. */
-const frames = (page, count) =>
-  page.evaluate(async (left) => {
-    while (left-- > 0) await new Promise(requestAnimationFrame)
-  }, count)
 
 /** Gives a project a new name in the worker's answers and waits until the panel has taken the new tree: it stores it right after drawing. */
 async function renameInTree(page, key, label) {
@@ -389,25 +334,4 @@ const CASES = [
   }]
 ]
 
-async function runCase(options, steps) {
-  const { page, errors, close } = await open(options)
-  try {
-    await steps(page)
-    await frames(page, 2)
-  } catch (error) {
-    throw withPageErrors(error, errors)
-  } finally {
-    await close()
-  }
-  if (errors.length) throw new Error(`page error: ${errors.join('\n')}`)
-}
-
-for (const [name, options, steps] of CASES) {
-  try {
-    await runCase(options, steps)
-    console.log(`ok   ${name}`)
-  } catch (error) {
-    console.error(`FAIL ${name}\n${error.message}`)
-    process.exit(1)
-  }
-}
+await runCases(CASES)

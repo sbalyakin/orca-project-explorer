@@ -39,7 +39,7 @@ Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-
 - Width: its content (`.popover.submenu`, `max-content`; `fitFlyoutWidth`), not the agent flyout's 416 px, so it usually fits right of the menu. Same `placeFlyout` rules and top as the agent flyout.
 - When it would still cover the menu (`flyoutCovers` with the measured width), hover does not open it and it gets a `Back` row on top, as the agent flyout's back arrow.
 - Rows are plain group names, no icon. The item shows a right chevron and keeps the hover wash (`.menu-item.open`) while the submenu is open.
-- Entering another item of the menu closes it after 250 ms (`SUBMENU_GRACE_MS`, `main.ts`) unless the pointer is then over the submenu, so a diagonal path across the next item keeps it open.
+- Entering another item of the menu closes it after 250 ms (`SUBMENU_GRACE_MS`, `row-menus.ts`) unless the pointer is then over the submenu, so a diagonal path across the next item keeps it open.
 
 ## Group forms: `New group` and `Edit group` (2026-12-10)
 
@@ -52,7 +52,7 @@ Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-
 
 ## The `+` menu (2026-11-18)
 
-The header `+` opens a two-item menu (`showAddMenu`, `main.ts`): `Create new workspace` (Orca's own window, which picks the project itself) and `Create new tab`. The second replaces it with the workspace menu plus a project field above the agent search (`buildMainMenu({ project })`, list in `project-picker.ts`).
+The header `+` opens a two-item menu (`showAddMenu`, `row-menus.ts`): `Create new workspace` (Orca's own window, which picks the project itself) and `Create new tab`. The second replaces it with the workspace menu plus a project field above the agent search (`buildMainMenu({ project })`, list in `project-picker.ts`).
 
 - The field's project is the open workspace's, else the selected row's, else none. With none, the terminal, open and agent items are off until one is picked.
 - The target is the project's main checkout (`projectsOf` in `rows.ts`); linked worktrees are not listed (user decision). The list is a flyout like the model list, so it follows `placeFlyout` and has the same back arrow when it covers the menu.
