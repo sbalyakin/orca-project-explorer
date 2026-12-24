@@ -965,6 +965,17 @@ function showTabMenu(node: TabNode, x: number, y: number): void {
           }
         }
       : {}),
+    ...(node.canColor
+      ? {
+          color: {
+            selected: tab.color ?? null,
+            onPick: (color: string | null) => {
+              popover.close()
+              void run(() => orca.plugin.request('tab.setColor', { tab, color }), 'Changing the tab color…').then(loadTabs)
+            }
+          }
+        }
+      : {}),
     ...(reference
       ? {
           onCopyId: () => {

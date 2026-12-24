@@ -327,20 +327,20 @@ test('a terminal says what runs in it, unless an agent there has a mark or an ag
 })
 
 test('a tab says what its marks mean: forked, pinned, git state, unsaved', () => {
-  const rows = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: [chatTab('a'), chatTab('b', { forked: true }), chatTab('c', { pinned: true }), { ...chatTab('d'), kind: 'file', title: 'a.ts', git: 'M', unsaved: true }] })).slice(1)
-  assert.deepEqual(rows.map(rowDescription), ['Chat a', 'Chat b · Forked chat', 'Chat c · Pinned', 'a.ts · Modified · Unsaved'])
+  const rows = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: [chatTab('a'), chatTab('b', { forked: true }), chatTab('c', { pinned: true, color: '#a855f7' }), { ...chatTab('d'), kind: 'file', title: 'a.ts', git: 'M', unsaved: true }] })).slice(1)
+  assert.deepEqual(rows.map(rowDescription), ['Chat a', 'Chat b · Forked chat', 'Chat c · Pinned · Tab color: Purple', 'a.ts · Modified · Unsaved'])
 })
 
-test('every known tab can be pinned, and only an agent has an ID to copy', () => {
+test('every known tab can be pinned, only a chat or a terminal coloured, and only an agent has an ID to copy', () => {
   const plain = (kind: WorkspaceTab['kind']): WorkspaceTab => ({ kind, id: kind, worktree: 'r::/x', title: kind })
   const list = [chatTab('a', { sessionId: 's1' }), terminalTab('t1', { paneKey: 't1:l' }), terminalTab('t2'), plain('browser'), plain('other')]
   const nodes = visibleRows([ws('q', 'plain')], opened('ws:q'), '', tabsView({ q: list }, { agents: [{ paneKey: 't1:l', state: 'done' }] })).slice(1).map(({ node }) => node)
-  assert.deepEqual(nodes.map((node) => node.kind === 'tab' && [node.canPin, node.reference]), [
-    [true, 'orcaTabId: structured-agent-session-s1\ntabKind: chat\norcaSessionId: s1'],
-    [true, `orcaTabId: ${list[1].id}\ntabKind: terminal`],
-    [true, undefined],
-    [true, undefined],
-    [false, undefined]
+  assert.deepEqual(nodes.map((node) => node.kind === 'tab' && [node.canPin, node.canColor, node.reference]), [
+    [true, true, 'orcaTabId: structured-agent-session-s1\ntabKind: chat\norcaSessionId: s1'],
+    [true, true, `orcaTabId: ${list[1].id}\ntabKind: terminal`],
+    [true, true, undefined],
+    [true, false, undefined],
+    [false, false, undefined]
   ])
 })
 

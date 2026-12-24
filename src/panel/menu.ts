@@ -5,6 +5,7 @@ import { el } from './dom'
 import { agentFlyoutWidth, fitFlyoutWidth, FLYOUT_EDGE, flyoutCovers as coversMenu, flyoutLeft, flyoutTop } from './flyout'
 import { GROUP_COLORS, NEUTRAL_GROUP_COLOR, normalizeGroupColor } from './group-color'
 import { icon, type IconName } from './icons'
+import { TAB_COLORS } from '../tab-colors'
 import { setTip } from './tooltip'
 
 export type AgentEntry = { id: string; label: string; glyph: () => Element }
@@ -289,17 +290,62 @@ export type TabMenuOptions = {
   onCopySessionId?: () => void
   onRename?: () => void
   onClose?: () => void
+  color?: TabColorOptions
 }
 
+type TabColorOptions = { selected: string | null; onPick: (color: string | null) => void }
+
 /** The menu of a tab row: only the actions Orca can do to that tab. Grouped and ordered as the menu of Orca's own tab. */
-export function buildTabMenu({ onOpen, markRead, pin, onCopyId, onCopySessionId, onRename, onClose }: TabMenuOptions): HTMLElement {
+export function buildTabMenu({ onOpen, markRead, pin, onCopyId, onCopySessionId, onRename, onClose, color }: TabMenuOptions): HTMLElement {
   const tab: PlainEntry[] = [['open', 'Open', onOpen]]
   if (markRead) tab.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', markRead.onToggle])
   if (pin) tab.push([pin.active ? 'unpin' : 'pin', pin.active ? 'Unpin' : 'Pin', pin.onToggle])
   const copy: PlainEntry[] = []
   if (onCopyId) copy.push(['copy', 'Copy Tab ID', onCopyId])
   if (onCopySessionId) copy.push(['copy', 'Copy Session ID', onCopySessionId])
-  return buildPlainMenu(tab, copy, onClose ? [['close', 'Close', onClose]] : [], onRename ? [['edit', 'Rename', onRename]] : [])
+  const menu = buildPlainMenu(tab, copy, onClose ? [['close', 'Close', onClose]] : [], onRename ? [['edit', 'Rename', onRename]] : [])
+  if (color) addTabColors(menu, color)
+  return menu
+}
+
+/** Orca's `Tab Color` row at the end of a tab's menu. A click applies the colour; Left and Right move along it, Up returns to the items. */
+function addTabColors(menu: HTMLElement, { selected, onPick }: TabColorOptions): void {
+  const lastItem = menu.lastElementChild as HTMLElement
+  const caption = el('div', 'tab-colors-title')
+  caption.id = 'tab-colors-title'
+  caption.textContent = 'Tab Color'
+  const row = el('div', 'swatches tab-colors')
+  row.setAttribute('role', 'group')
+  row.setAttribute('aria-labelledby', caption.id)
+  const swatches = TAB_COLORS.map(({ value, name }) => {
+    const swatch = el('button', value ? 'swatch' : 'swatch none')
+    swatch.type = 'button'
+    swatch.tabIndex = -1
+    swatch.setAttribute('role', 'menuitemradio')
+    swatch.setAttribute('aria-label', name)
+    swatch.setAttribute('aria-checked', String(value === selected))
+    if (value) swatch.style.backgroundColor = value
+    swatch.addEventListener('click', () => onPick(value))
+    return swatch
+  })
+  const go = (event: KeyboardEvent, target: HTMLElement | undefined): void => {
+    // The menu's own keys do not know the swatches.
+    event.stopPropagation()
+    event.preventDefault()
+    target?.focus()
+  }
+  lastItem.addEventListener('keydown', (event) => {
+    if (event.key === 'ArrowDown') go(event, swatches.find((swatch) => swatch.getAttribute('aria-checked') === 'true') ?? swatches[0])
+  })
+  row.addEventListener('keydown', (event) => {
+    const at = swatches.findIndex((swatch) => swatch === document.activeElement)
+    if (event.key === 'ArrowLeft') go(event, swatches[at - 1])
+    else if (event.key === 'ArrowRight') go(event, swatches[at + 1])
+    else if (event.key === 'ArrowUp') go(event, lastItem)
+    else if (event.key === 'ArrowDown') go(event, undefined)
+  })
+  row.append(...swatches)
+  menu.append(caption, row)
 }
 
 type PlainEntry = readonly [IconName, string, () => void]

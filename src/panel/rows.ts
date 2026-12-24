@@ -1,5 +1,6 @@
 // Flattens the tree into the rows the panel draws and moves a selection through them.
 // Pure: no DOM, so the rules are testable in Node.
+import { TAB_COLORS } from '../tab-colors'
 import { ATTENTION_LEVELS, isOpenable, type Attention, type TreeNode, type WorkspaceNode } from '../types'
 import { detailFor } from './display'
 import { NO_TABS, runningText, shownTabs, type RowNode, type TabsView } from './tab-rows'
@@ -220,6 +221,7 @@ export function rowDescription(row: Row): string {
   const parts = [node.kind === 'workspace' && node.detail ? `${node.label} · ${node.detail}` : node.label]
   if (node.kind === 'workspace' && node.folder) parts.push(node.folder)
   if (node.kind === 'tab' && node.tab.pinned) parts.push('Pinned')
+  if (node.kind === 'tab' && node.tab.color) parts.push(`Tab color: ${TAB_COLORS.find(({ value }) => value === node.tab.color)?.name ?? node.tab.color}`)
   if (node.kind === 'tab' && node.tab.forked) parts.push('Forked chat')
   if (node.kind === 'tab' && node.tab.git) parts.push(GIT_WORDS[node.tab.git])
   if (node.kind === 'tab' && node.tab.unsaved) parts.push('Unsaved')

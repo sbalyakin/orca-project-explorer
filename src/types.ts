@@ -168,6 +168,8 @@ export type WorkspaceTab = {
   /** The tab Orca shows when this workspace is open. */
   active?: true
   pinned?: true
+  /** The colour set in Orca, `#rrggbb`; read for a chat and a terminal only, as Orca shows none on other tabs. */
+  color?: string
   /** A file tab that compares versions; its title says which, as on Orca's tab. */
   diff?: true
   /** A file tab's file has changes. */

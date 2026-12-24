@@ -91,6 +91,13 @@ function faviconField({ faviconUrl }: Raw): Pick<WorkspaceTab, 'favicon'> {
   return typeof faviconUrl === 'string' && faviconUrl.startsWith('data:image/') ? { favicon: faviconUrl } : {}
 }
 
+/** Always six lower-case digits, as in `TAB_COLORS`: Orca passes on a short `#f00` from `defaultTabs` in `orca.yaml` as written. */
+function colorField({ color }: Raw): Pick<WorkspaceTab, 'color'> {
+  if (typeof color !== 'string') return {}
+  const full = color.toLowerCase().replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, '#$1$1$2$2$3$3')
+  return /^#[0-9a-f]{6}$/.test(full) ? { color: full } : {}
+}
+
 /** What Orca's tab bar adds to the name of one file's diff. A combined diff has its own name. */
 const DIFF_SUFFIXES: Record<string, string | undefined> = { unstaged: 'diff', staged: 'diff', branch: 'branch diff', commit: 'commit diff' }
 
@@ -141,6 +148,7 @@ async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, see
       // For a terminal `activeTabId` names a pane, `<parentTabId>::<leafId>`.
       ...(activeTabId === id || activeTabId.startsWith(`${id}::`) ? { active: true as const } : {}),
       ...(panes.some((entry) => entry.isPinned === true) ? { pinned: true as const } : {}),
+      ...(tab.kind === 'chat' || tab.kind === 'terminal' ? colorField(panes[0]) : {}),
       ...(ended.length > 0 ? { endedPanes: ended.map((turn) => turn.paneKey) } : {}),
       // Unread: the turn ended after the user's last look at its pane.
       ...(ended.some((turn) => turn.endedAt > Number(seen?.[turn.paneKey] ?? 0)) ? { unread: true as const } : {}),
@@ -191,6 +199,10 @@ export async function renameTab(link: OrcaLink, tab: WorkspaceTab, name: string)
 
 export async function setTabPinned(link: OrcaLink, tab: WorkspaceTab, isPinned: boolean): Promise<void> {
   await link.runtime('session.tabs.setTabProps', { ...address(tab), isPinned })
+}
+
+export async function setTabColor(link: OrcaLink, tab: WorkspaceTab, color: string | null): Promise<void> {
+  await link.runtime('session.tabs.setTabProps', { ...address(tab), color })
 }
 
 /** Marks the tab's agents, not its workspace. Orca answers before its marks change, so a read right after can still give the old ones. */

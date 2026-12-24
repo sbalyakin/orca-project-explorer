@@ -37,6 +37,8 @@ export type TabNode = {
   /** Whether the row's menu offers `Rename`. */
   canRename: boolean
   canPin: boolean
+  /** As in Orca, whose files and browser tabs have no colour. */
+  canColor: boolean
   /** What `Copy Tab ID` copies; only a tab with an agent has it. */
   reference?: string
   /** Decides both the row's cross and the menu's `Close`; `confirm` asks first, since closing stops a process or a turn. A pinned tab is asked about always. */
@@ -117,6 +119,7 @@ function tabNode(parent: WorkspaceNode, tab: WorkspaceTab, { agents, panes }: Ta
     attention: tabAttention(state, tab.unread === true, panes.get(tab.paneKey ?? agent?.paneKey ?? '')),
     ...tabActions(tab),
     canPin: tab.kind !== 'other',
+    canColor: tab.kind === 'chat' || tab.kind === 'terminal',
     // `agent` is the shown pane's; a split terminal may have one in another pane.
     ...(tab.kind === 'chat' || agents.some(({ paneKey }) => paneKey.startsWith(`${tab.id}:`)) ? { reference: tabReference(tab) } : {}),
     ...(tab.running && !agent ? { running: tab.running } : {}),

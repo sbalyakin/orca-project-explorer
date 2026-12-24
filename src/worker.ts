@@ -13,7 +13,8 @@ import { createCatalogs } from './catalog/catalogs'
 import { probeModels } from './catalog/probe'
 import { launchAgent } from './launch'
 import { orcaLink, type OrcaLink } from './orca-link'
-import { agentSessionId, closeTab, loadTabs, parseTabAgents, renameTab, setTabPinned, setTabUnread, showTab, tabActivity } from './tabs'
+import { TAB_COLORS } from './tab-colors'
+import { agentSessionId, closeTab, loadTabs, parseTabAgents, renameTab, setTabColor, setTabPinned, setTabUnread, showTab, tabActivity } from './tabs'
 import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
 import { deleteWorkspace, setWorkspaceUnread } from './worktree'
@@ -132,6 +133,12 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => De
   orca.panels.handle('tab.setPinned', async ({ tab, pinned }) => {
     if (typeof pinned !== 'boolean') throw invalidParams('pinned must be a boolean')
     await setTabPinned(link, tab, pinned)
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('tab.setColor', async ({ tab, color }) => {
+    if (!TAB_COLORS.some(({ value }) => value === color)) throw invalidParams('color is not a tab color')
+    await setTabColor(link, tab, color)
     return { ok: true as const }
   })
 

@@ -238,6 +238,13 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     }
   }
   if (node.kind === 'tab') {
+    if (node.tab.color) {
+      const flag = document.createElement('span')
+      flag.className = 'tab-flag'
+      flag.style.backgroundColor = node.tab.color
+      el.appendChild(flag)
+    }
+    // Last of the drawn layers: the style indents what follows it.
     const panel = document.createElement('span')
     panel.className = 'tab-panel'
     el.appendChild(panel)

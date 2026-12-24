@@ -45,6 +45,8 @@ declare module 'orca' {
     'tab.sessionId': { input: { tab: WorkspaceTab }; output: { sessionId: string } }
     /** Pins or unpins a tab in Orca. */
     'tab.setPinned': { input: { tab: WorkspaceTab; pinned: boolean }; output: { ok: true } }
+    /** Sets the colour of a chat or a terminal in Orca, one of `TAB_COLORS`; null clears it. */
+    'tab.setColor': { input: { tab: WorkspaceTab; color: string | null }; output: { ok: true } }
     /** What runs in a terminal tab now, asked before closing it. */
     'tab.activity': { input: { tab: WorkspaceTab }; output: TerminalActivity }
     /** Closes a chat, a terminal (all its panes), a browser or a file tab. A file with unsaved edits stays open and answers `unsaved`, unless `discard` drops them. */

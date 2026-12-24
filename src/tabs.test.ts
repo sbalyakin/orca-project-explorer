@@ -188,6 +188,20 @@ test('the tab menu pins a tab and marks its finished agents, in every pane of a 
   await worker.deactivate()
 })
 
+test('a chat and a terminal carry the colour set in Orca, and the menu sets or clears it', async () => {
+  const tabs = [chat('a', { color: '#A855F7' }), pane('t1', 'l1', 'l1', { color: '#22c55e' }), pane('t2', 'l2', 'l2', { color: '#f00' }), chat('odd', { color: 'red;x' }), browser('b', { color: '#22c55e' })]
+  const { worker, order } = await mount({ snapshots: [snapshot('r1::/Users/me/app', tabs)] })
+  const listed = (await worker.request('tabs.load'))['identity:wt2:local:app']
+  assert.deepEqual(listed.map(({ color }) => color), ['#a855f7', '#22c55e', '#ff0000', undefined, undefined])
+  order.length = 0
+  await worker.request('tab.setColor', { tab: listed[1], color: '#3b82f6' })
+  await worker.request('tab.setColor', { tab: listed[1], color: null })
+  const set = (color: string | null) => ['runtime', 'session.tabs.setTabProps', { worktree: 'id:r1::/Users/me/app', tabId: 't1', color }]
+  assert.deepEqual(order, [set('#3b82f6'), set(null)])
+  await assert.rejects(() => worker.request('tab.setColor', { tab: listed[1], color: 'red' }), /not a tab color/)
+  await worker.deactivate()
+})
+
 test('the session ID copied is the agent\'s own: a chat\'s from its history, a terminal\'s from its shown pane, from another only when no agent is shown', async () => {
   const agent = (id: string) => ({ agentStatus: { state: 'done', providerSession: { key: 'session_id', id } } })
   const tabs = [

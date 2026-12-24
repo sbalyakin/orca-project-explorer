@@ -197,6 +197,11 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
 /* Its ends reach a little past the first and the last tab. */
 .row:not(.tab) + .row.tab::after { top: -2px; }
 .row.tab:not(:has(+ .row.tab))::after { bottom: -2px; }
+/* A tab's colour from Orca: a flag on that line, lower than the row, so neighbours stay apart. */
+.tab-flag {
+  position: absolute; top: 3px; bottom: 3px; left: calc(var(--row-pad) + 8px); width: 4px;
+  border-radius: 0 3px 3px 0; pointer-events: none;
+}
 /* The open workspace's active tab is filled from that line to the card's border, in the theme's active colour: where you are.
    A tab under the pointer has the same fill in the theme's hover colour, a step
    stronger: the plain colour is lost on the group's light and on the card. A thick stretch of the line read as a scrollbar's thumb on its track. */
@@ -513,6 +518,14 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
 .swatch:hover { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 3px var(--orca-muted-foreground); }
 .swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 4px var(--orca-foreground); }
 .swatch:focus-visible { box-shadow: 0 0 0 2px var(--orca-popover), 0 0 0 4px var(--orca-foreground), 0 0 0 7px color-mix(in srgb, var(--orca-ring) 50%, transparent); }
+/* The colours of a tab's menu: smaller, so Orca's ten fit in one line. */
+.tab-colors-title { padding: 6px 10px 2px; font-size: 11px; font-weight: 600; color: var(--orca-muted-foreground); }
+.tab-colors { padding: 6px 10px; }
+.tab-colors .swatch { width: 16px; height: 16px; }
+.swatch.none {
+  border: 1px solid var(--orca-muted-foreground);
+  background: linear-gradient(to top right, transparent calc(50% - .5px), var(--orca-muted-foreground) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px));
+}
 .setup { display: flex; flex-direction: column; width: 100%; min-height: 0; }
 .cmd-input { display: flex; align-items: center; flex: none; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--orca-border); }
 .cmd-input svg { flex: none; width: 14px; height: 14px; margin-right: 8px; opacity: .5; }
