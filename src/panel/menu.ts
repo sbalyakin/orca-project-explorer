@@ -114,6 +114,26 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
     if (flyoutFrame?.contains(target)) return
     if (frame.contains(target)) return
     close()
+    if (target instanceof Element && target.closest('.row')) return
+    // The browser moves the focus after this event, on `mousedown`: to what was pressed, or to nothing if that cannot take it.
+    // shortcut: a tap sends `mousedown` later than the timer, wait for that event if the panel ever runs on a touch screen
+    const focused = document.activeElement
+    const refocus = (): void => {
+      if (document.activeElement === document.body && focused instanceof HTMLElement) focused.focus({ preventScroll: true })
+    }
+    // The message under the tree can be selected by a drag, and a new focus would drop the selection: wait for the release.
+    // A drag of already selected text ends the press with `pointercancel` instead.
+    if (target instanceof Element && target.closest('.footer-text')) {
+      const ended = new AbortController()
+      const onEnd = (): void => {
+        ended.abort()
+        setTimeout(() => {
+          if (getSelection()?.type !== 'Range') refocus()
+        })
+      }
+      window.addEventListener('pointerup', onEnd, { signal: ended.signal })
+      window.addEventListener('pointercancel', onEnd, { signal: ended.signal })
+    } else setTimeout(refocus)
   }
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return

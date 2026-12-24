@@ -87,14 +87,26 @@ const refuse = (page, name, message) =>
     { name, message }
   )
 
-/** Lets the panel read the tree again and waits until the answer has come. */
-async function rereadTree(page) {
-  const reads = () => page.evaluate(() => window.panelTest.calls.filter(([name]) => name === 'tree.load').length)
-  const before = await reads()
-  await page.evaluate(() => window.panelTest.emit('tree.changed', {}))
-  await page.waitForFunction((before) => window.panelTest.calls.filter(([name]) => name === 'tree.load').length > before, before, WAIT)
+/** Does `cause` in the page and waits until the panel has asked for `name` once more and got the answer. */
+async function reread(page, name, cause) {
+  const before = await page.evaluate((name) => window.panelTest.calls.filter(([asked]) => asked === name).length, name)
+  await page.evaluate(cause)
+  await page.waitForFunction(({ name, before }) => window.panelTest.calls.filter(([asked]) => asked === name).length > before, { name, before }, WAIT)
   await frames(page, 2)
 }
+
+const rereadTree = (page) => reread(page, 'tree.load', () => window.panelTest.emit('tree.changed', {}))
+
+/** The panel reads the agents when its window gets the focus, at most once per 5 s, so its clock goes forward first. */
+const rereadAgents = (page) =>
+  reread(page, 'agents.installed', () => {
+    const { now } = Date
+    Date.now = () => now() + 5000
+    window.dispatchEvent(new Event('focus'))
+  })
+
+/** Lets the timers the panel has started without a delay run. */
+const timers = (page) => page.evaluate(() => new Promise((done) => setTimeout(done)))
 
 const footerIs = (page, text) => page.waitForFunction((text) => document.querySelector('.footer-text').textContent === text, text, WAIT)
 
@@ -494,6 +506,21 @@ const CASES = [
     same(await footer(page), 'error: Orca is away', 'the message after the next failed read')
   }],
 
+  ['a failed read of the agents does not replace a refused deletion', {}, async (page) => {
+    await refuse(page, 'workspace.delete', 'The worktree is locked')
+    await openMenu(page, AUTH)
+    await pick(page, 'Delete')
+    await press(page, 'Delete')
+    await footerIs(page, 'The worktree is locked')
+    await refuse(page, 'agents.installed', 'No agents')
+    await rereadAgents(page)
+    same(await footer(page), 'error: The worktree is locked', 'the message after a failed read')
+    await page.getByRole('button', { name: 'Dismiss' }).click()
+    same(await footer(page), '', 'the message after Dismiss')
+    await rereadAgents(page)
+    same(await footer(page), 'error: No agents', 'the message after the next failed read')
+  }],
+
   // ------------------------------------------------------------ opening and closing
   ['Escape closes a menu', { storage: AGENTS, replies: MODELS }, async (page) => {
     await openMenu(page, GATEWAY)
@@ -510,27 +537,59 @@ const CASES = [
     same([await popovers(page), await focused(page)], [0, 'Projects'], 'open menus and the focus after the second Escape')
   }],
 
-  ['a press outside closes a menu', {}, async (page) => {
-    // Before the menu opens, so that only the press on the title moves the focus.
-    await page.evaluate(() => {
-      window.panelTest.focused = []
-      document.addEventListener('pointerdown', () => (window.panelTest.focused = []), true)
-      document.addEventListener('focusin', (event) => window.panelTest.focused.push(event.target.getAttribute('aria-label') ?? event.target.textContent))
-    })
+  ['a press outside closes a menu', { storage: { 'favorites:v1': [MOBILE] } }, async (page) => {
     await openMenu(page, GATEWAY)
     same(await popovers(page), 1, 'the open menu')
     await page.locator('.projects-section .header-title').hover()
     await page.mouse.down()
     same([await popovers(page), await page.locator('.menu-target').count()], [0, 0], 'open menus and marked rows after the press')
-    // The menu gives the focus to the tree; the browser then takes it away, since the title cannot have it.
-    same([await page.evaluate(() => window.panelTest.focused), await focused(page)], [['Projects'], 'nothing'], 'where the focus went, and where it is')
     await page.mouse.up()
+    await timers(page)
+    const keys = await rowKeys(page, 'projects')
+    await page.keyboard.press('ArrowDown')
+    const selected = await page.locator('.row.selected').evaluateAll((rows) => rows.map((el) => el.dataset.key))
+    same(selected, [keys[keys.indexOf(GATEWAY) + 1]], 'the selected row after a press on the title and Down')
+    same(await focused(page), 'Projects', 'the focus after a press on the title')
     await openMenu(page, GATEWAY)
-    const { left, top } = await rowRect(page, 'demo:web-platform')
-    await page.mouse.move(left + 40, top + 5)
+    await page.getByRole('searchbox', { name: 'Filter projects' }).click()
+    await timers(page)
+    same([await popovers(page), await focused(page)], [0, 'Filter projects'], 'open menus and the focus after a press on the filter')
+    for (const [key, focus] of [['demo:web-platform', 'Projects'], [`fav:${MOBILE}`, 'nothing']]) {
+      await openMenu(page, GATEWAY)
+      const { left, top } = await rowRect(page, key)
+      await page.mouse.move(left + 40, top + 5)
+      await page.mouse.down()
+      await timers(page)
+      same([await popovers(page), await focused(page)], [0, focus], `open menus and the focus after a press on the row ${key}`)
+      await page.mouse.up()
+    }
+  }],
+
+  ['a press on the message closes a menu and can select its text', {}, async (page) => {
+    await refuse(page, 'workspace.delete', 'The worktree is locked')
+    await openMenu(page, AUTH)
+    await pick(page, 'Delete')
+    await press(page, 'Delete')
+    await footerIs(page, 'The worktree is locked')
+    const { x, y } = await page.locator('.footer-text').boundingBox()
+    await openMenu(page, GATEWAY)
+    await page.mouse.move(x + 2, y + 8)
     await page.mouse.down()
-    same([await popovers(page), await focused(page)], [0, 'Projects'], 'open menus and the focus after a press on a row')
+    await timers(page)
+    same(await popovers(page), 0, 'open menus after the press')
+    await page.mouse.move(x + 120, y + 8, { steps: 5 })
     await page.mouse.up()
+    await timers(page)
+    same(await page.evaluate(() => String(getSelection()).startsWith('The worktree')), true, 'the text is selected by the drag')
+    // The selection left from the drag does not keep the focus from the tree.
+    await openMenu(page, GATEWAY)
+    await page.locator('.projects-section .header-title').click()
+    await timers(page)
+    same(await focused(page), 'Projects', 'the focus after a press on the title')
+    await openMenu(page, GATEWAY)
+    await page.mouse.click(x + 2, y + 8)
+    await timers(page)
+    same(await focused(page), 'Projects', 'the focus after a click on the message')
   }],
 
   ['Shift+F10 opens the menu of the selected row', {}, async (page) => {

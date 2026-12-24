@@ -293,7 +293,7 @@ function flash(error: unknown): number {
   return showFooter(errorText(error), true)
 }
 
-/** Shows a failed read of the tree or the tabs, but never over the reason of a failed deletion; then answers null. */
+/** Shows a failed read of the tree, the tabs or the installed agents, but never over the reason of a failed deletion; then answers null. */
 function flashRead(error: unknown): number | null {
   return footerOwner === deleteErrorOwner ? null : flash(error)
 }
@@ -953,7 +953,7 @@ async function loadAgents(): Promise<void> {
       orca.storage.set(INSTALLED_AGENTS_KEY, installed).catch(() => {})
     }
   } catch (error: unknown) {
-    flash(error)
+    flashRead(error)
   }
 }
 

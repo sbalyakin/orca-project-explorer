@@ -62,7 +62,7 @@ export type RowMenusPanel = {
   showFooter: (text: string, isError: boolean) => number
   clearFooter: (owner: number) => void
   flash: (error: unknown) => void
-  /** As `flash`, but a failed read of the tree or the tabs does not replace it. */
+  /** As `flash`, but a failed read of the tree, the tabs or the installed agents does not replace it. */
   showDeleteError: (error: unknown) => void
   reloadSoon: () => void
   loadTabs: () => Promise<void>
