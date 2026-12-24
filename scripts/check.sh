@@ -10,6 +10,9 @@ run() {
   }
 }
 
+# `.orca/types` is not in git, so a fresh clone, worktree or review copy starts without it.
+[ -d .orca/types ] || run orca plugin types .
+
 # Pinned, so a new TypeScript release cannot block a commit. Captured, since npm prints update notices on success.
 run npx --yes -p typescript@7.1.2 tsc -p .
 

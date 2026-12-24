@@ -1,28 +1,13 @@
 #!/usr/bin/env node
 // Renders 1600x1000 showcase slides and cover.png from raw panel shots using headless Chromium.
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { findChromium } from './panel.mjs'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const RAW_DIR = join(ROOT, '.orca', 'raw-shots')
 const OUT_DIR = join(ROOT, 'images')
-
-function findChromium() {
-  const cache = join(homedir(), 'Library', 'Caches', 'ms-playwright')
-  if (existsSync(cache)) {
-    const dirs = readdirSync(cache).filter((d) => d.startsWith('chromium_headless_shell-')).sort().reverse()
-    for (const dir of dirs) {
-      const sub = join(cache, dir)
-      for (const arch of readdirSync(sub)) {
-        const bin = join(sub, arch, 'chrome-headless-shell')
-        if (existsSync(bin)) return bin
-      }
-    }
-  }
-  throw new Error('chrome-headless-shell not found in ~/Library/Caches/ms-playwright')
-}
 
 function dataUri(path) {
   const ext = path.endsWith('.jpg') || path.endsWith('.jpeg') ? 'jpeg' : 'png'

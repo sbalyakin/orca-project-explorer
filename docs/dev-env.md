@@ -9,6 +9,7 @@ Moved out of `platform.md` on 2026-12-16; facts keep their original dates. The m
 - `orca plugin shot` takes the plugin key (`local.project-explorer`), not a path, and ignores `--act` for HTML panels. `--theme` needs a hidden window; `--height` and `--in-place` are editor-only.
 - `orca plugin dev request . <name> --data '<json>' --json` calls a worker handler directly. Use it to test the worker without the UI.
 - `orca plugin logs local.project-explorer` shows `[frame]` and worker errors. A blank panel is a module load failure until the log says otherwise.
+- `scripts/panel.mjs` runs the panel without Orca: `openPanel({ theme, replies, storage })` returns a Playwright `page`; the header comment lists the rest. Reviewers used to write such a harness from scratch in every review (2026-12-24). It uses stand-in theme colours and worker answers, so Orca's real theme and calls still need the live panel.
 - Live right-click and hover checks need computer use: pass `target: { scope: "app", pid, target_id }` and the `coordinate_token` from the latest screenshot. `pid` and `target_id` change when Orca restarts.
 - A test run leaves tabs behind (`orca agent launch` opens real ones). Close them with `orca terminal close --terminal <handle> --tab`.
 

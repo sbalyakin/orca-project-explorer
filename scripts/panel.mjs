@@ -1,0 +1,116 @@
+#!/usr/bin/env node
+// The real panel in headless Chromium with a stand-in `orca` host: rows, menus, dragging and styles without the live panel.
+//   node scripts/panel.mjs [shot.png] [dark|light]     opens the demo tree, prints its rows, exits 1 on a page error
+//   import { openPanel } from '<repo>/scripts/panel.mjs'   for your own steps, see `openPanel`
+import { execFileSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const ROOT = resolve(import.meta.dirname, '..')
+const URL_ROOT = 'http://panel.test/'
+
+export function findChromium() {
+  const cache = join(homedir(), 'Library', 'Caches', 'ms-playwright')
+  if (existsSync(cache)) {
+    const dirs = readdirSync(cache).filter((d) => d.startsWith('chromium_headless_shell-')).sort().reverse()
+    for (const dir of dirs) {
+      const sub = join(cache, dir)
+      for (const arch of readdirSync(sub)) {
+        const bin = join(sub, arch, 'chrome-headless-shell')
+        if (existsSync(bin)) return bin
+      }
+    }
+  }
+  throw new Error('chrome-headless-shell not found in ~/Library/Caches/ms-playwright')
+}
+
+/** esbuild and playwright-core from npx's cache: the plugin itself has no dependencies. Pinned, like TypeScript in check.sh. */
+function tools() {
+  const bin = execFileSync('npx', ['--yes', '-p', 'esbuild@0.25.12', '-p', 'playwright-core@1.57.0', '-c', 'command -v esbuild'], { encoding: 'utf8' })
+  const require = createRequire(join(bin.trim(), '..', '..', 'x.js'))
+  return { esbuild: require('esbuild'), chromium: require('playwright-core').chromium }
+}
+
+// Stand-in colours: Orca passes its own theme to the live panel.
+const COLORS = {
+  dark: { background: '#1e1e1e', foreground: '#eee', muted: '#333', 'muted-foreground': '#999', accent: '#383838', 'accent-foreground': '#eee', popover: '#252525', 'popover-foreground': '#eee', border: '#444', input: '#444', ring: '#48f', primary: '#eee', 'primary-foreground': '#111', destructive: '#e55' },
+  light: { background: '#fff', foreground: '#222', muted: '#eee', 'muted-foreground': '#777', accent: '#e8e8e8', 'accent-foreground': '#222', popover: '#fff', 'popover-foreground': '#222', border: '#ddd', input: '#ddd', ring: '#888', primary: '#111', 'primary-foreground': '#fff', destructive: '#c33' }
+}
+
+/** Runs in the page before the panel's modules. */
+function standInHost({ replies, storage }) {
+  const handlers = {}
+  const on = (name, handler) => {
+    ;(handlers[name] ??= []).push(handler)
+    return { dispose: () => handlers[name].splice(handlers[name].indexOf(handler), 1) }
+  }
+  window.panelTest = { calls: [], replies, storage, emit: (name, payload) => (handlers[name] ?? []).forEach((handler) => handler(payload)) }
+  window.orca = {
+    on,
+    plugin: {
+      on,
+      request: async (name, input) => {
+        window.panelTest.calls.push([name, structuredClone(input ?? null)])
+        return structuredClone(window.panelTest.replies[name] ?? null)
+      }
+    },
+    storage: {
+      get: async (key) => structuredClone(storage[key] ?? null),
+      set: async (key, value) => void (storage[key] = structuredClone(value)),
+      delete: async (key) => void delete storage[key]
+    }
+  }
+}
+
+/**
+ * Opens the panel. `replies`: the worker's answer per request name (`src/protocol.ts`), over the demo tree and no tabs;
+ * a request without one gets `null`. `storage`: saved settings, for example `{ 'display:v1': { density: 'compact' } }`.
+ * Returns Playwright's `page`, `errors` (page errors) and `close()`. In the page, `panelTest` has `calls` ([name, input]),
+ * `replies` and `storage` (both can be changed between steps) and `emit(event, payload)` for host events.
+ */
+export async function openPanel({ theme = 'dark', width = 360, height = 700, scale = 2, replies = {}, storage = {}, context = {} } = {}) {
+  const { esbuild, chromium } = tools()
+  const { demoTree } = await import(join(ROOT, 'src', 'demo.ts'))
+  // Without the demo's own favorites and display, the panel uses `storage`, as with real projects.
+  const { demoFavorites: _favorites, demoDisplay: _display, ...tree } = demoTree()
+  const bundle = await esbuild.build({ entryPoints: [join(ROOT, 'src', 'panel', 'main.ts')], bundle: true, format: 'esm', write: false, logLevel: 'error', tsconfigRaw: '{}' })
+  const colors = Object.entries(COLORS[theme]).map(([name, value]) => `--orca-${name}:${value}`).join(';')
+  const head = readFileSync(join(ROOT, 'src', 'panel', 'index.html'), 'utf8').replace('./main.ts', './main.js')
+  const html = `<!doctype html><html class="${theme}" style="${colors};--orca-radius:8px"><head><meta charset="utf-8">${head}</head><body></body></html>`
+
+  const browser = await chromium.launch({ executablePath: findChromium() })
+  try {
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale, ...context })
+    const errors = []
+    page.on('pageerror', (error) => errors.push(error.stack ?? String(error)))
+    await page.route(`${URL_ROOT}**`, (route) =>
+      route.request().url().endsWith('main.js')
+        ? route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text })
+        : route.fulfill({ contentType: 'text/html', body: html })
+    )
+    const defaults = { 'tree.load': tree, 'tree.status': tree, 'tabs.load': {}, 'agents.text': { texts: {}, agents: [] }, 'agents.installed': [] }
+    await page.addInitScript(standInHost, { replies: { ...defaults, ...replies }, storage })
+    await page.goto(URL_ROOT)
+    await page.locator('.row').first().waitFor({ timeout: 10_000 }).catch((error) => {
+      throw new Error([...errors, error.message].join('\n'))
+    })
+    return { page, errors, close: () => browser.close() }
+  } catch (error) {
+    await browser.close()
+    throw error
+  }
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
+  const [shot, theme = 'dark'] = process.argv.slice(2)
+  const { page, errors, close } = await openPanel({ theme })
+  console.log((await page.locator('.row').allInnerTexts()).map((text) => text.replace(/\s*\n\s*/g, ' | ')).join('\n'))
+  if (shot) await page.screenshot({ path: shot })
+  await close()
+  if (errors.length) {
+    console.error(errors.join('\n'))
+    process.exit(1)
+  }
+}

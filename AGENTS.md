@@ -40,6 +40,7 @@ A doc is a starting point, not proof. Every fact has a date or a version; check 
 
 ```sh
 scripts/check.sh                      # tsc + `orca plugin test .` + the icon generator's tests (`build_test.py`); run before every commit
+node scripts/panel.mjs shot.png light  # the real panel in headless Chromium on demo data; import `openPanel` from it for clicks and drags
 git config core.hooksPath .githooks   # once per clone: the pre-commit hook runs check.sh
 orca plugin logs local.project-explorer   # first stop when the panel is blank
 ```
@@ -48,7 +49,7 @@ Orca reloads the plugin when its files change, so no manual reload is needed. `p
 
 ## Rules
 
-- New non-trivial logic gets a node test beside it. The panel is covered only where it is pure (`rows.ts`, `grouping.ts`, `display.ts`, `layout.ts`, `tab-rows.ts`, `tree-reader.ts`); put new arithmetic or decisions there, not in `view.ts`, and check the rest on the live panel.
+- New non-trivial logic gets a node test beside it. The panel is covered only where it is pure (`rows.ts`, `grouping.ts`, `display.ts`, `layout.ts`, `tab-rows.ts`, `tree-reader.ts`); put new arithmetic or decisions there, not in `view.ts`, and check the rest with `scripts/panel.mjs` (do not write another harness) and on the live panel.
 - Never put secrets in code or docs. Never close or delete a user's tabs, sessions or data except test tabs you opened.
 
 ## Keeping docs current
