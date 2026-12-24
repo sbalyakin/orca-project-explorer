@@ -226,8 +226,8 @@ ${LIT_TABS} { background: var(--hover-tint); }
 .glyph svg { width: 15px; height: 15px; }
 .row.group .glyph { color: #737373; } /* Orca's default project badge colour (DEFAULT_REPO_BADGE_COLOR) */
 /* A coloured user group's name: Orca's soft-mark foreground shade per theme, set inline by view.ts (group-color.ts). */
-.label.group-colored { color: var(--group-name-light); }
-html.dark .label.group-colored { color: var(--group-name-dark); }
+.label.group-colored { color: color-mix(in srgb, var(--group-name-light) 55%, var(--orca-foreground)); }
+html.dark .label.group-colored { color: color-mix(in srgb, var(--group-name-dark) 55%, var(--orca-foreground)); }
 .project-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 4px; overflow: hidden; }
 .project-badge .project-icon { width: 14px; height: 14px; }
 .project-badge .project-image { width: 100%; height: 100%; object-fit: contain; }

@@ -29,6 +29,7 @@ Source: `sqlite3 -readonly` on Orca's `profile-state.db`. Fragile like the font 
 - Folder icons of folders and uncoloured groups: `#737373`, Orca's `DEFAULT_REPO_BADGE_COLOR` (`repo-badge-color.ts`), the colour of a default project icon in the left list (user request 2026-11-17).
 - User group colours: Orca's tab colours, `TAB_COLORS` in `src/tab-colors.ts` (2026-12-24; its project colours `REPO_COLORS` before, see `groups.md`).
   - Icon: the raw colour. Name: `groupNameShade`: start at the raw colour (shift 0) and move it toward black (light) or white (dark) in 0.05 steps only until contrast >= 4.5 (WCAG AA) against the plain row surface, Orca's sidebar card `--worktree-sidebar-accent` (`#eaeaea` light, `#353535` dark), no wash compositing. A colour already >= 4.5 stays raw (yellow, green, teal in dark). E.g. red `#bf3636` light (shift 0.2), `#f47c7c` dark.
+  - The name is drawn as 55% of that shade and 45% text colour (`.group-colored` in `style.ts`): the full shade was too saturated (user request 2026-12-24). The icon stays raw.
   - Rejected 2026-12-10: Orca's badge-letter rule `softMarkColors(...).foreground` (start shift 0.6, contrast 6 against the soft wash); on the live panel names came out almost black (red `#601b1b`).
   - Scheme comes from the `dark` class on `<html>` via CSS, so a theme switch needs no rebuild. The row draws only the shade, not Orca's wash.
 - Agent status glyphs and colours are in `agent-status.md`.
