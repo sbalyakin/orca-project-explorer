@@ -879,6 +879,12 @@ const AGE_TICK_MS = 30_000
 setInterval(() => refreshAges(scrollEl), AGE_TICK_MS)
 setInterval(pollTabs, TABS_POLL_MS)
 setInterval(pollTree, STATUS_POLL_MS)
+// Orca forgets an event subscription it refused (`too many panel requests`) and tells only its log. Another `orca.on` asks
+// again for a forgotten one and sends nothing for a live one; the handlers added above stay and get the events.
+const HOST_EVENTS = ['workspace.changed', 'workspace.created', 'workspace.removed', 'agent.status.changed'] as const
+setInterval(() => {
+  for (const name of HOST_EVENTS) orca.on(name, () => {}).dispose()
+}, STATUS_POLL_MS)
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     refreshAges(scrollEl)
