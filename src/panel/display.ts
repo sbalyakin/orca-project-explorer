@@ -171,7 +171,7 @@ export type SettingsLoad = 'loading' | 'ready' | { failed: string }
 /** Only settings that were read may be saved: before that every value is a default and would overwrite the real one. */
 export const settingsWritable = (settings: SettingsLoad): boolean => settings === 'ready'
 
-/** Whether a mode reads the agents' words, which costs a CLI call. */
+/** Whether a mode reads the agents' words, which costs a runtime call, or a CLI call when that one fails. */
 export const needsAgentText = (mode: DetailMode): boolean => mode === 'title' || mode === 'message'
 
 /** What the latest agent of each workspace says. */

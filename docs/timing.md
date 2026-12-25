@@ -1,6 +1,10 @@
 # Timing tree updates
 
-Render and tree-building measurements. Dates are original.
+Render, tree-building and list-reading measurements. Dates are original.
+
+- `orca agent list` and `orca project list` make one runtime call each, `agent.list` and `project.list` with `{}`, and print its answer. The worker makes that call itself (`readList` in `src/orca-link.ts`); nearly all of the CLI's time was starting its process. Medians of 21 reads through the plugin's own code (checked 2026-12-25, live Orca, 23 agents, 22 projects, a 648 KB project list, equal answers): agents 65.6 → 1.3 ms, project looks 71.3 → 3.9 ms.
+  - The CLI stays as the fallback for a refused call or another shape of answer, so an Orca update that renames the method costs speed, not data.
+  - `orca agent installed` (about 105 ms) still starts the CLI: it filters and names the agents itself, and is read only on a look at the panel.
 
 - Rebuilding every visible row vs reusing unchanged rows at the same position (checked 2026-12-14, Orca 1.4.309 browser, real panel with simulated host replies). One workspace changing status and `activeAt` in `Branch`: 1.64 → 0.16 ms at 30 projects, 14.69 → 0.74 ms at 300. One `agent.status.changed` title change in `Title`: 1.43 → 0.10 ms and 14.64 → 0.33 ms. One expanded folder, letter icons, median of 7 batches, including layout but not paint, debounce or host latency.
   - Check a full render after a selection/menu change too: that fast path edits the element outside `renderRows`. A reused tooltip must not retain the whole old view state, which includes the tree.

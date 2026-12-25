@@ -48,7 +48,7 @@ Where the tab rows get their data and when it is read. The calls that open, rena
   - A list read before a turn failed still says `working`; it does not clear the failed mark, since its `activeAt` is not later than the event's `receivedAt` (Orca fills `chatStatus.updatedAt` from the same field; read in the bundle 2026-12-22, not seen on a live failure).
 - Failed marks, and a terminal's monitoring mark, come only from agent events (`agent-status.md`).
 - What runs in a terminal (`running`): `terminal.inspectProcess` for every started pane at each tab read (`tab-calls.md`), so the mark is up to 3 s late. A check over 1 s is dropped for that read, so a stuck terminal cannot hold up the list.
-- The agent list is read by `agents.text`, at its own pace. The tab poll must never start the CLI.
+- The agent list is read by `agents.text`, at its own pace. The tab poll must never read it: the read can fall back to the CLI.
 
 ## Refresh
 

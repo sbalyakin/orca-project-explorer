@@ -512,7 +512,7 @@ let tabAgentsSignature = '[]'
 
 /**
  * Tooltips read the live titles map in every mode. Only title and message rows, and tab rows, need a redraw.
- * The read starts a CLI, so a busy agent's stream of events gets at most one read per `TITLES_MIN_MS` (the last
+ * The read may fall back to starting the CLI, so a busy agent's stream of events gets at most one read per `TITLES_MIN_MS` (the last
  * request is not lost: it runs when the pause ends). `now` skips the pause, for a change of mode.
  */
 function loadTitles(now = false): void {
@@ -560,7 +560,7 @@ let panesAt = 0
 let panesTimer: ReturnType<typeof setTimeout> | undefined
 
 /**
- * Only a failed mark can outlive its pane (see `dropGoneFailedPanes`), so the CLI runs only while one is shown,
+ * Only a failed mark can outlive its pane (see `dropGoneFailedPanes`), so the agent list is read only while one is shown,
  * at most once per `TITLES_MIN_MS` (a request inside the pause runs when it ends). The tree never waits for it.
  */
 function loadLivePanes(): void {
@@ -620,7 +620,7 @@ const { request: loadTabs, poll: pollTabs, open: showTabWhile } = tabReader({
 
 /**
  * Orca sends no event when an open workspace is marked read, so the marks are read on a clock too. This is what a
- * reload does without its CLI-backed reads: 2 of the 120 requests Orca allows per 10 s, beside the 4 of the tabs.
+ * reload does without the agent and icon lists: 2 of the 120 requests Orca allows per 10 s, beside the 4 of the tabs.
  */
 const STATUS_POLL_MS = 5000
 const { request: loadTree, poll: pollTree } = treeReader({
@@ -641,7 +641,7 @@ const { request: loadTree, poll: pollTree } = treeReader({
     // A worker just started has no icons yet; keep the ones on screen until `tree.changed`.
     if (looksPending) keepLooks(tree.nodes, state.tree?.nodes ?? [])
     lastLoaded = { tree: loaded, looksPending: looksPending === true }
-    // Both may start a CLI, which the timer must not.
+    // Both may fall back to starting the CLI, which the timer must not.
     if (!timed) {
       loadTitles()
       loadLivePanes()

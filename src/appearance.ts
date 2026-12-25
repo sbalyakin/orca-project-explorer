@@ -1,6 +1,6 @@
 // Project icons and badge colours. The plugin host API leaves them out of `project.list`, so they
 // come from `orca project list --json`, whose rows carry `repoIcon` and `badgeColor`.
-import type { OrcaLink } from './orca-link'
+import { readList, type OrcaLink } from './orca-link'
 import { assignMarks } from './repo-mark'
 import type { ProjectLook } from './tree'
 import type { ProjectIcon } from './types'
@@ -93,7 +93,7 @@ export async function inlineRemoteIcons(looks: Map<string, ProjectLook>): Promis
 const lookSignature = (looks: Map<string, ProjectLook>): string => JSON.stringify([...looks])
 
 /**
- * Looks change almost never, but loading them costs a CLI call (about a second, more with favicons).
+ * Looks change almost never, but loading them reads a list of hundreds of KB, and favicons from the network.
  * Every call answers from memory at once, `null` until the first load is done, and refreshes in the
  * background; `onChange` fires when a refresh brings different looks. A failed refresh (empty result)
  * keeps the earlier looks. `refresh: false` only answers from memory.
@@ -124,9 +124,9 @@ export function createLooksCache(
   }
 }
 
-/** Never rejects: without the CLI every project simply keeps Orca's default icon. */
+/** Never rejects: without the list every project simply keeps Orca's default icon. */
 export async function fetchLooks(link: OrcaLink): Promise<Map<string, ProjectLook>> {
-  const looks = parseLooks(await link.cli(['project', 'list', '--json'], 'Could not list the projects').catch(() => ''))
+  const looks = parseLooks(await readList(link, 'project', 'Could not list the projects').catch(() => ''))
   await inlineRemoteIcons(looks)
   return looks
 }

@@ -1,7 +1,8 @@
 // The title shown after a workspace's name in "title" mode: what its agents are called.
-// The plugin API's `agents.list` leaves out native chats, which `orca agent list --json` includes, so the CLI is the main source.
+// The plugin API's `agents.list` leaves out native chats, which Orca's own agent list includes, so that list
+// is the main source: read by a runtime call, with `orca agent list --json` as the fallback (`readList`).
 import { realpath } from 'node:fs/promises'
-import type { OrcaLink } from './orca-link'
+import { readList, type OrcaLink } from './orca-link'
 import type { AgentText } from './types'
 
 /** The parts of an `agents.list` row this module reads. */
@@ -137,9 +138,9 @@ export function parseCliPaneKeys(stdout: string): string[] | null {
   return rows && rows.flatMap((row) => (typeof row.paneKey === 'string' ? [row.paneKey] : []))
 }
 
-/** The raw answer of `orca agent list --json`; null when the CLI is missing or fails, so the caller can fall back. */
+/** The raw answer of `orca agent list --json`; null when Orca gives none, so the caller can fall back. */
 export function readAgentList(link: OrcaLink): Promise<string | null> {
-  return link.cli(['agent', 'list', '--json'], 'Could not list the agents').catch(() => null)
+  return readList(link, 'agent', 'Could not list the agents').catch(() => null)
 }
 
 /** See `parseCliPaneKeys`; null when the CLI is missing, fails or answers something unreadable. */

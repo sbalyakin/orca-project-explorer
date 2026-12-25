@@ -22,7 +22,7 @@ function snapshot(worktree: string, tabs: { type: string; id: string; parentTabI
 }
 
 /** Mounts the worker on a fake Orca; `order` records host, runtime and CLI calls as one list. */
-async function mount(answers: { snapshots?: unknown; runtime?: Record<string, unknown>; cliError?: string; agentList?: string; link?: OrcaLink }) {
+async function mount(answers: { snapshots?: unknown; runtime?: Record<string, unknown>; cliError?: string; link?: OrcaLink }) {
   const order: unknown[][] = []
   const link: OrcaLink = answers.link ?? {
     runtime: async (method, params) => {
@@ -34,7 +34,7 @@ async function mount(answers: { snapshots?: unknown; runtime?: Record<string, un
     cli: async (args) => {
       order.push(['cli', ...args])
       if (answers.cliError) throw new Error(answers.cliError)
-      return answers.agentList ?? ''
+      return ''
     }
   }
   const host = mockHost({
@@ -529,7 +529,7 @@ test('one read of the agent list gives the workspace texts and every agent for i
     { kind: 'terminal', paneKey: 't1:l1', state: 'blocked', worktreeId: 'r1::/Users/me/app', updatedAt: 9 },
     { kind: 'terminal', state: 'done', worktreeId: 'r1::/Users/me/app' }
   ]
-  const { worker, order } = await mount({ snapshots: [], agentList: JSON.stringify({ result: { agents } }) })
+  const { worker, order } = await mount({ snapshots: [], runtime: { 'agent.list': { agents } } })
   assert.deepEqual(await worker.request('agents.text'), {
     texts: { 'identity:wt2:local:app': { title: 'Fix', message: 'On it', messageAt: 7, chats: 1 } },
     agents: [
@@ -538,6 +538,6 @@ test('one read of the agent list gives the workspace texts and every agent for i
     ]
   })
   await worker.request('tabs.load')
-  assert.deepEqual(order.filter(([call]) => call === 'cli'), [['cli', 'agent', 'list', '--json']])
+  assert.deepEqual(order.filter(([call, method]) => call === 'cli' || method === 'agent.list'), [['runtime', 'agent.list', {}]])
   await worker.deactivate()
 })

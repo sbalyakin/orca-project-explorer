@@ -79,7 +79,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
   const looks = createLooksCache(() => fetchLooks(link), () => orca.panels.post('tree.changed', {}))
   orca.panels.handle('tree.load', () => loadTree(orca, looks, true))
-  // The panel asks this on a timer, so it must not start the CLI that reads the icons.
+  // The panel asks this on a timer, so it must not read the icons, a list of hundreds of KB.
   orca.panels.handle('tree.status', () => loadTree(orca, looks, false))
 
   orca.panels.handle('font.face', ({ alias, index }) =>

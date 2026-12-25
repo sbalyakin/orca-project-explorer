@@ -16,6 +16,15 @@ export type OrcaLink = {
 
 const TIMEOUT_MS = 10_000
 
+/**
+ * What `orca <noun> list --json` prints, from the runtime call that command makes itself: about 2-6 ms against 90 ms
+ * for starting the CLI. The method is internal, so when it is refused or answers another shape the CLI is asked.
+ */
+export async function readList(link: OrcaLink, noun: 'agent' | 'project', fallback: string): Promise<string> {
+  const result = (await link.runtime(`${noun}.list`, {}).catch(() => null)) as Record<string, unknown> | null | undefined
+  return Array.isArray(result?.[`${noun}s`]) ? JSON.stringify({ result }) : link.cli([noun, 'list', '--json'], fallback)
+}
+
 /** The client the installed app ships for its own CLI: undocumented, so an Orca update can move or change it. */
 function installedClient(): RuntimeClientClass {
   // Orca runs plugins in its Bun runtime, which has no `resourcesPath`, or in Electron, which does.

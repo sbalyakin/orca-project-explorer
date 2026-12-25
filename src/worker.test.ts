@@ -25,10 +25,10 @@ function host() {
 }
 
 /** Mounts the worker with its link to Orca replaced; `calls` records each `orca` command with its time limit (none: the runner's own). */
-async function mountLinked(answer: (args: string[]) => string, h = host()) {
+async function mountLinked(answer: (args: string[]) => string, h = host(), runtime: OrcaLink['runtime'] = async () => ({})) {
   const calls: [string[], number | undefined][] = []
   const link: OrcaLink = {
-    runtime: async () => ({}),
+    runtime,
     cli: async (args, _fallback, timeoutMs) => {
       calls.push([args, timeoutMs])
       return answer(args)
@@ -51,14 +51,17 @@ test('loads projects and workspaces as one tree', async () => {
   await worker.deactivate()
 })
 
-test('a status read follows Orca from unread to working, keeps the icons and starts no CLI', async () => {
+test('a status read follows Orca from unread to working, keeps the icons and does not read them again; no read starts the CLI', async () => {
   let unread = true
   const calls: string[] = []
   const link: OrcaLink = {
-    runtime: async (method) => void calls.push(method),
+    runtime: async (method) => {
+      calls.push(method)
+      return { projects: [{ id: 'repo:p1', displayName: 'app', badgeColor: '#123456' }] }
+    },
     cli: async (args) => {
       calls.push(args.join(' '))
-      return JSON.stringify({ result: { projects: [{ id: 'repo:p1', displayName: 'app', badgeColor: '#123456' }] } })
+      return ''
     }
   }
   const h = mockHost({
@@ -74,10 +77,12 @@ test('a status read follows Orca from unread to working, keeps the icons and sta
     return node.kind === 'workspace' ? [node.attention, node.unread, node.color] : []
   }
   assert.deepEqual(marks(await worker.request('tree.load')), ['unread', true, undefined])
-  assert.deepEqual(calls, ['project list --json'])
+  assert.deepEqual(calls, ['project.list'])
   unread = false
+  // The first read of the icons must end: while it runs, no other one can start and the check below would see nothing.
+  await new Promise((done) => setTimeout(done, 0))
   assert.deepEqual(marks(await worker.request('tree.status')), ['working', undefined, '#123456'])
-  assert.deepEqual(calls, ['project list --json'])
+  assert.deepEqual(calls, ['project.list'])
   await worker.deactivate()
 })
 
@@ -100,7 +105,7 @@ test('a rename passes the trimmed name to the host and refuses a blank one', asy
   await worker.deactivate()
 })
 
-test('installed agents and pane keys come from the CLI', async () => {
+test('installed agents come from the CLI, and pane keys too when the runtime call gives no list', async () => {
   const { worker, calls } = await mountLinked(() => JSON.stringify({ ok: true, result: { agents: [{ id: 'pi', name: 'Pi', paneKey: 't1:l1' }] } }))
   assert.deepEqual(await worker.request('agents.installed'), [{ id: 'pi', name: 'Pi' }])
   assert.deepEqual(await worker.request('agents.panes'), ['t1:l1'])
@@ -120,8 +125,12 @@ test('without the CLI the icons, agent texts, installed agents and pane keys fal
       'agents.list': { agents: [{ terminalId: 't1', title: 'Review PR', agent: 'pi', state: 'done', stateStartedAt: 1 }], truncated: false }
     }
   })
-  const { worker, calls } = await mountLinked(refuse, h)
+  const { worker, calls } = await mountLinked(refuse, h, async () => {
+    throw new Error('method_not_found')
+  })
   assert.equal((await worker.request('tree.load')).looksPending, true)
+  // The icons are read behind the answer: the refused runtime call first, then the CLI.
+  await new Promise((done) => setTimeout(done, 0))
   const tree = await worker.request('tree.status')
   assert.deepEqual([tree.looksPending, tree.nodes.length], [undefined, 1])
   assert.deepEqual(await worker.request('agents.text'), { texts: { w1: { title: 'Review PR' } }, agents: [] })
