@@ -79,8 +79,7 @@ function standInHost({ replies, storage }) {
 export async function openPanel({ theme = 'dark', width = 360, height = 700, scale = 2, replies = {}, storage = {}, context = {} } = {}) {
   const { esbuild, chromium } = tools()
   const { demoTree } = await import(join(ROOT, 'src', 'demo.ts'))
-  // Without the demo's own favorites and display, the panel uses `storage`, as with real projects.
-  const { demoFavorites: _favorites, demoDisplay: _display, ...tree } = demoTree()
+  const tree = demoTree()
   const bundle = await esbuild.build({ entryPoints: [join(ROOT, 'src', 'panel', 'main.ts')], bundle: true, format: 'esm', write: false, logLevel: 'error', tsconfigRaw: '{}' })
   const colors = Object.entries(COLORS[theme]).map(([name, value]) => `--orca-${name}:${value}`).join(';')
   const head = readFileSync(join(ROOT, 'src', 'panel', 'index.html'), 'utf8').replace('./main.ts', './main.js')

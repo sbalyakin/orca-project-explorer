@@ -57,6 +57,5 @@ Where the tab rows get their data and when it is read. The calls that open, rena
 - One read at a time; a request during a read runs after it, so a tab just closed does not come back from the older answer for long.
 - A pressed tab is drawn as active at once, before Orca answers (user request 2026-12-23). Lists that arrive within 2 s after the open (`OPENED_HOLD_MS`), or whose read began before it, do not take the mark back, since they can still name the previous tab; so a tab switched in Orca itself within those 2 s shows at the next poll.
 - A failed read is told once, until a read succeeds. `rate_limited` is Orca throttling the panel, not a broken list: the rows stay and nothing is said.
-- In demo mode `tabs.load` answers `{}`, so a screenshot cannot leak real titles.
 - These read rules are `tabReader` in `tab-rows.ts`, with node tests; `main.ts` only wires it to the panel.
 - Not checked on the live panel: the poll, the look of the rows and their favicons, their menus.

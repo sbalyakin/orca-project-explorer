@@ -1,43 +1,13 @@
-// Fixture tree and agent texts for taking screenshots without exposing real projects.
-// Enabled only when `.orca/demo` exists in the plugin root (gitignored).
-import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import type { AgentText, DemoDisplay, ProjectTree } from './types'
+// Made-up projects and agents for the headless panel (`scripts/panel.mjs`).
+// The plugin itself never imports this.
+import type { AgentText, ProjectTree } from './types'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-const DEFAULT_DEMO_FLAG = join(dirname(fileURLToPath(import.meta.url)), '..', '.orca', 'demo')
-
-export type DemoConfig = {
-  favorites: boolean
-  display?: DemoDisplay
-}
-
-export function demoConfig(flagPath: string = DEFAULT_DEMO_FLAG): DemoConfig | null {
-  if (flagPath === DEFAULT_DEMO_FLAG && process.env.NODE_TEST_CONTEXT) return null
-  try {
-    if (!existsSync(flagPath)) return null
-    const content = readFileSync(flagPath, 'utf8').trim()
-    if (content === 'no-favorites') return { favorites: false }
-    if (content.startsWith('{')) {
-      const parsed = JSON.parse(content) as { favorites?: unknown; display?: unknown }
-      const favorites = parsed.favorites !== false
-      const display = parsed.display && typeof parsed.display === 'object' ? (parsed.display as DemoDisplay) : undefined
-      return display ? { favorites, display } : { favorites }
-    }
-    return { favorites: true }
-  } catch {
-    return null
-  }
-}
-
-export function demoTree(now: number = Date.now(), cfg: DemoConfig = { favorites: true }): ProjectTree {
+export function demoTree(now: number = Date.now()): ProjectTree {
   return {
-    demoFavorites: cfg.favorites ? ['demo:web-platform', 'demo:ai-copilot', 'demo:orca-project-explorer'] : [],
-    ...(cfg.display ? { demoDisplay: cfg.display } : {}),
     nodes: [
       {
         kind: 'group',

@@ -1,8 +1,5 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { demoConfig, demoTexts, demoTree } from './demo'
+import { demoTexts, demoTree } from './demo'
 import { isOpenable, type TreeNode, type WorkspaceNode } from './types'
 
 function collectOpenable(nodes: TreeNode[]): WorkspaceNode[] {
@@ -13,33 +10,6 @@ function collectOpenable(nodes: TreeNode[]): WorkspaceNode[] {
   }
   return out
 }
-
-test('demoConfig parses empty flag, no-favorites, valid JSON, and invalid JSON', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'orca-demo-'))
-  try {
-    const flag = join(dir, 'demo')
-    assert.equal(demoConfig(flag), null)
-
-    await writeFile(flag, '')
-    assert.deepEqual(demoConfig(flag), { favorites: true })
-
-    await writeFile(flag, 'no-favorites\n')
-    assert.deepEqual(demoConfig(flag), { favorites: false })
-    assert.deepEqual(demoTree(1_700_000_000_000, { favorites: false }).demoFavorites, [])
-
-    const jsonCfg = { favorites: false, display: { group: 'none' as const, detail: 'branch' as const, time: 'show' as const } }
-    await writeFile(flag, JSON.stringify(jsonCfg))
-    assert.deepEqual(demoConfig(flag), jsonCfg)
-    const tree = demoTree(1_700_000_000_000, jsonCfg)
-    assert.deepEqual(tree.demoFavorites, [])
-    assert.deepEqual(tree.demoDisplay, jsonCfg.display)
-
-    await writeFile(flag, '{not valid json')
-    assert.equal(demoConfig(flag), null)
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
-})
 
 test('demoTree and demoTexts cover all openable workspaces with relative timestamps', () => {
   const now = 1_700_000_000_000

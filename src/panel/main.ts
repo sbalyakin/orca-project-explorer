@@ -131,12 +131,8 @@ const foldButton = toolButton('collapseAll', 'Collapse all', () => {
 })
 
 /** The tree as drawn: the worker's folders, one list, or status sections, per the Group by and Sort by options. */
-function activeDisplay(): DisplayOptions {
-  return state.tree?.demoDisplay ? { ...state.display, ...state.tree.demoDisplay } : state.display
-}
-
 function shownNodes(): TreeNode[] {
-  const display = activeDisplay()
+  const { display } = state
   const bucket = manualOrderBucket(display.group)
   return groupTree(state.tree?.nodes ?? [], display.group, display.sort, display.sortDir, state.manualOrder[bucket], state.groups)
 }
@@ -144,17 +140,16 @@ function shownNodes(): TreeNode[] {
 function projectsNodes(): TreeNode[] {
   const raw = state.tree?.nodes ?? []
   const grouped = shownNodes()
-  const activeFavorites = state.tree?.demoFavorites ?? state.favorites
-  return splitSections(raw, grouped, activeFavorites, state.hidden, state.groups).mainNodes
+  return splitSections(raw, grouped, state.favorites, state.hidden, state.groups).mainNodes
 }
 
 /** Whether the tree lists tabs; the saved choice counts only once it was read. */
 function tabsShown(): boolean {
-  return settingsWritable(state.settings) && activeDisplay().tabs === 'show'
+  return settingsWritable(state.settings) && state.display.tabs === 'show'
 }
 
 function tabsView(): TabsView {
-  return tabsShown() ? { byWorkspace: state.tabs, agents: tabAgents, panes, hidden: hiddenTabKinds(activeDisplay()) } : NO_TABS
+  return tabsShown() ? { byWorkspace: state.tabs, agents: tabAgents, panes, hidden: hiddenTabKinds(state.display) } : NO_TABS
 }
 
 function syncFoldButton(nodes: readonly TreeNode[]): void {
@@ -311,14 +306,10 @@ async function run(action: () => Promise<unknown>, pending = ''): Promise<void> 
 
 function render(scrollToSelected = false): void {
   if (drag.defersRender(scrollToSelected)) return
-  const display = activeDisplay()
+  const { display } = state
   treeEl.dataset.density = display.density
   favListEl.dataset.density = display.density
   hiddenListEl.dataset.density = display.density
-  if (state.tree?.demoDisplay && search.value !== '') {
-    search.value = ''
-    clearButton.hidden = true
-  }
   // Header buttons write settings too, so they wait with the rows.
   toolbar.inert = header.inert = !settingsWritable(state.settings)
   if (state.settings !== 'ready') {
@@ -345,13 +336,12 @@ function render(scrollToSelected = false): void {
     return
   }
   const grouped = shownNodes()
-  const activeFavorites = state.tree?.demoFavorites ?? state.favorites
-  const favoritesSet = new Set(activeFavorites)
-  const needle = state.tree?.demoDisplay ? '' : state.filter.trim().toLowerCase()
+  const favoritesSet = new Set(state.favorites)
+  const needle = state.filter.trim().toLowerCase()
   const filtering = needle !== ''
-  const favoritesDraggable = !filtering && !state.tree?.demoFavorites
+  const favoritesDraggable = !filtering
   const hiddenDraggable = !filtering
-  const { favSection, mainNodes, hiddenSection } = splitSections(state.tree.nodes, grouped, activeFavorites, state.hidden, state.groups)
+  const { favSection, mainNodes, hiddenSection } = splitSections(state.tree.nodes, grouped, state.favorites, state.hidden, state.groups)
   const tabs = tabsView()
   const sectionState: ViewState = {
     ...state,
@@ -387,7 +377,7 @@ function render(scrollToSelected = false): void {
             : 'No projects yet'
     )
   } else {
-    const dragOpts = projectsDragOptions(display.group, display.sort, filtering, Boolean(state.tree?.demoFavorites))
+    const dragOpts = projectsDragOptions(display.group, display.sort, filtering)
     renderRows(treeEl, treeRows, {
       ...state,
       detailMode: display.detail,
@@ -486,7 +476,7 @@ function reveal(workspaceId: string | null): void {
   const result = resolveReveal(
     state.tree.nodes,
     shownNodes(),
-    state.tree?.demoFavorites ?? state.favorites,
+    state.favorites,
     state.hidden,
     state.collapsed,
     state.selectedKey,
@@ -547,7 +537,7 @@ function loadTitles(now = false): void {
         titles.clear()
         for (const [id, text] of Object.entries(texts)) titles.set(id, text)
       }
-      if ((textsChanged && needsAgentText(activeDisplay().detail)) || (agentsChanged && tabsShown())) render()
+      if ((textsChanged && needsAgentText(state.display.detail)) || (agentsChanged && tabsShown())) render()
       if (!textsChanged) return
       textsSignature = signature
       orca.storage.set(TEXTS_KEY, texts).catch(() => {
@@ -633,8 +623,8 @@ const { request: loadTabs, poll: pollTabs, open: showTabWhile } = tabReader({
  */
 const STATUS_POLL_MS = 5000
 const { request: loadTree, poll: pollTree } = treeReader({
-  // Before the first tree there are no marks to keep fresh. The demo's times follow the clock, so each answer would look new.
-  canPoll: () => document.visibilityState === 'visible' && state.tree !== null && !state.tree.demoFavorites,
+  // Before the first tree there are no marks to keep fresh.
+  canPoll: () => document.visibilityState === 'visible' && state.tree !== null,
   read: async (timed) => {
     const answer = await (timed ? orca.plugin.request('tree.status') : orca.plugin.request('tree.load'))
     await shrinkImages(answer.nodes)
@@ -731,7 +721,6 @@ const menus = rowMenus({
   state: () => state,
   setState,
   saveSettings,
-  activeDisplay,
   projectsNodes,
   rowFor,
   cancelPress: () => drag.cancelPress(),
@@ -867,7 +856,7 @@ orca.on('agent.status.changed', (event) => {
   recordPane(panes, event)
   // A workspace row gets its mark from the reload below; a tab row reads its pane's directly.
   const paneChanged = tabsShown() && JSON.stringify(panes.get(event.paneKey)) !== paneBefore
-  if ((recordTitle(titles, event) && activeDisplay().detail === 'title') || paneChanged) render()
+  if ((recordTitle(titles, event) && state.display.detail === 'title') || paneChanged) render()
   reloadSoon()
 })
 orca.plugin.on('tree.changed', reloadSoon)

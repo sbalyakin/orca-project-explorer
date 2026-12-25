@@ -44,8 +44,6 @@ export type RowMenusPanel = {
   state: () => MenuSettings & Pick<RowMarks, 'selectedKey' | 'currentWorkspaceId'> & { tree: ProjectTree | null; agents: readonly InstalledAgent[] }
   setState: (marks: Partial<RowMarks>) => void
   saveSettings: (patch: Partial<MenuSettings>) => void
-  /** The display options as drawn, which the demo may override. */
-  activeDisplay: () => DisplayOptions
   /** What the `Projects` section draws. */
   projectsNodes: () => TreeNode[]
   /** The row on screen with this key. */
@@ -103,7 +101,7 @@ async function loadLast(agent: string): Promise<LastChoice | null> {
 }
 
 export function rowMenus(panel: RowMenusPanel): RowMenus {
-  const { treeEl, state, setState, saveSettings, activeDisplay, projectsNodes, rowFor, cancelPress, toggleFavoriteKey, openWorkspace, openTab } = panel
+  const { treeEl, state, setState, saveSettings, projectsNodes, rowFor, cancelPress, toggleFavoriteKey, openWorkspace, openTab } = panel
   const { run, showFooter, clearFooter, flash, showDeleteError, reloadSoon, loadTabs, loadTitles, forgetTabs } = panel
 
   /** Counts menus opened, so closing an older one (when a new one replaces it) does not unmark the new row. */
@@ -131,7 +129,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       ? projectGroupMenu(
           state().groups.filter((group) => !state().hidden.includes(groupKey(group.id))),
           node.key,
-          activeDisplay().group,
+          state().display.group,
           new Set(projectsOf(state().tree?.nodes ?? []).map((project) => project.key))
         )
       : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }

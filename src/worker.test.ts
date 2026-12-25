@@ -34,7 +34,7 @@ async function mountLinked(answer: (args: string[]) => string, h = host()) {
       return answer(args)
     }
   }
-  const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link, () => null) }, { host: h })
+  const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link) }, { host: h })
   return { worker, calls }
 }
 
@@ -68,7 +68,7 @@ test('a status read follows Orca from unread to working, keeps the icons and sta
       'workspace.list': () => ({ workspaces: [{ ...workspace, status: { state: unread ? 'done' : 'working', unread, terminalCount: 1, lastActivityAt: 1000 } }], truncated: false })
     }
   })
-  const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link, () => null) }, { host: h })
+  const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link) }, { host: h })
   const marks = ({ nodes }: ProjectTree) => {
     const node = nodes[0]!.children[0]!
     return node.kind === 'workspace' ? [node.attention, node.unread, node.color] : []

@@ -90,11 +90,11 @@ export type DragOptions = {
 }
 
 /** Computes drag-and-drop flags for the `Projects` list from the current display and filter state. */
-export function projectsDragOptions(group: GroupMode, sort: SortMode, filtering: boolean, demoFavorites = false): DragOptions {
+export function projectsDragOptions(group: GroupMode, sort: SortMode, filtering: boolean): DragOptions {
   if (filtering) return { manualReorder: false, favoritesEnabled: false, hiddenEnabled: false, groupsEnabled: false }
   return {
     manualReorder: sort === 'manual',
-    favoritesEnabled: !demoFavorites,
+    favoritesEnabled: true,
     hiddenEnabled: true,
     groupsEnabled: group === 'none'
   }

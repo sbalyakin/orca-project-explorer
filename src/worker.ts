@@ -20,7 +20,6 @@ import { openNewWorktreeDialog } from './newworktree'
 import { revealFile } from './reveal'
 import { deleteWorkspace, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
-import { demoConfig, demoTexts, demoTree, type DemoConfig } from './demo'
 import type { AgentText, ProjectTree } from './types'
 
 export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, refreshLooks: boolean): Promise<ProjectTree> {
@@ -73,33 +72,27 @@ export async function loadTitles(orca: OrcaWorkerApi, fetchAgents: () => Promise
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  activateWith(orca, orcaLink(), demoConfig)
+  activateWith(orca, orcaLink())
 }
 
-/** `activate` with its link to Orca and the demo switch passed in, for tests. */
-export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => DemoConfig | null): void {
+/** `activate` with its link to Orca passed in, for tests. */
+export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
   const looks = createLooksCache(() => fetchLooks(link), () => orca.panels.post('tree.changed', {}))
-  const tree = (refreshLooks: boolean) => {
-    const cfg = demo()
-    return cfg ? demoTree(Date.now(), cfg) : loadTree(orca, looks, refreshLooks)
-  }
-  orca.panels.handle('tree.load', () => tree(true))
+  orca.panels.handle('tree.load', () => loadTree(orca, looks, true))
   // The panel asks this on a timer, so it must not start the CLI that reads the icons.
-  orca.panels.handle('tree.status', () => tree(false))
+  orca.panels.handle('tree.status', () => loadTree(orca, looks, false))
 
   orca.panels.handle('font.face', ({ alias, index }) =>
     readFontFace(requireId(alias, 'alias'), Number.isInteger(index) && index >= 0 ? index : 0)
   )
   orca.panels.handle('agents.text', async () => {
-    if (demo()) return { texts: demoTexts(), agents: [] }
     const list = readAgentList(link)
     const [texts, stdout] = await Promise.all([loadTitles(orca, () => list.then((answer) => (answer === null ? null : parseCliAgents(answer)))), list])
     return { texts, agents: parseTabAgents(stdout ?? '') }
   })
-  orca.panels.handle('agents.panes', () => (demo() ? null : fetchCliPaneKeys(link)))
+  orca.panels.handle('agents.panes', () => fetchCliPaneKeys(link))
   const gitStatus = createGitStatus()
   orca.panels.handle('tabs.load', async () => {
-    if (demo()) return {}
     const { workspaces } = await orca.host.call('workspace.list', {})
     return loadTabs(link, workspaces.filter((workspace) => workspace.projectId), createFileIcons(), gitStatus)
   })

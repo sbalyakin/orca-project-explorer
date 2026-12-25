@@ -22,7 +22,7 @@ function snapshot(worktree: string, tabs: { type: string; id: string; parentTabI
 }
 
 /** Mounts the worker on a fake Orca; `order` records host, runtime and CLI calls as one list. */
-async function mount(answers: { snapshots?: unknown; runtime?: Record<string, unknown>; cliError?: string; agentList?: string; demo?: boolean; link?: OrcaLink }) {
+async function mount(answers: { snapshots?: unknown; runtime?: Record<string, unknown>; cliError?: string; agentList?: string; link?: OrcaLink }) {
   const order: unknown[][] = []
   const link: OrcaLink = answers.link ?? {
     runtime: async (method, params) => {
@@ -47,7 +47,7 @@ async function mount(answers: { snapshots?: unknown; runtime?: Record<string, un
       }
     }
   })
-  const worker = await mountWorker({ default: (orca) => activateWith(orca, link, () => (answers.demo ? { favorites: false } : null)) }, { host })
+  const worker = await mountWorker({ default: (orca) => activateWith(orca, link) }, { host })
   return { worker, order }
 }
 
@@ -259,13 +259,6 @@ test('a tab is unread when an agent in it finished after the user last looked; w
   const acknowledgedAgentsByPaneKey = { 'p:fresh': 999, 'p:seen': 1000, 't1:l2': 999, 't2:l1': 1001 }
   assert.deepEqual(await unread({ marks: { acknowledgedAgentsByPaneKey } }), ['agent-session:fresh', 'agent-session:never', 'agent-session:background', 't1'])
   assert.deepEqual(await unread(new Error('method_not_found')), [])
-})
-
-test('demo mode shows no real tabs and does not ask Orca for them', async () => {
-  const { worker, order } = await mount({ demo: true, snapshots: [snapshot('r1::/Users/me/app', [chat('secret')])] })
-  assert.deepEqual(await worker.request('tabs.load'), {})
-  assert.deepEqual(order, [])
-  await worker.deactivate()
 })
 
 test('a tab list Orca refuses or answers in another shape is an error, not an empty list', async () => {
