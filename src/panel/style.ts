@@ -315,7 +315,7 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
    colour. Both slides must keep one duration and one steps(), in step with the spinner (docs/timing.md). The extra --period on the
    left keeps the name covered while the mask slides; the clip hides them, or cut-text would see an overflow. */
 @media (prefers-reduced-motion: no-preference) {
-  .row .wave-clip { --period: calc(var(--ticks, 48) * 8.33px); --turn: calc(var(--ticks, 48) * 1.05s / 16); display: inline-block; overflow: clip; vertical-align: top; }
+  .row .wave-clip { --period: calc(var(--ticks, 48) * 5.55px); --turn: calc(var(--ticks, 48) * 1.05s / 16); display: inline-block; overflow: clip; vertical-align: top; }
   .row .wave {
     display: inline-block; margin-left: calc(-1 * var(--period)); padding-left: var(--period); animation: wave var(--turn) steps(var(--ticks, 48)) infinite;
     mask: linear-gradient(to right, #000, rgb(0 0 0 / .5) 41px, rgb(0 0 0 / .4) 46px, #000 56px) 0 0 / var(--period) 100% repeat-x;

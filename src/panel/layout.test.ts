@@ -11,6 +11,6 @@ test('a row has one guide per ancestor, each one indent apart', () => {
 })
 
 test('the glint pauses for the same time on a short name and a long one', () => {
-  const pause = (width: number) => glintTicks(width) * 8.33 - width - 56
-  assert.deepEqual([40, 118, 280].map((width) => Math.abs(pause(width) - 127) < 8.33), [true, true, true])
+  const pause = (width: number) => glintTicks(width) * 5.55 - width - 56
+  assert.deepEqual([40, 118, 280].map((width) => Math.abs(pause(width) - 85) < 5.55), [true, true, true])
 })
