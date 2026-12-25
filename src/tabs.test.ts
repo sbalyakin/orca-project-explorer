@@ -135,6 +135,10 @@ test('a file tab has the git mark of its file, by its path in the workspace; one
   assert.deepEqual(found.ssh.map((tab) => [tab.id, tab.git]), [['f', 'M'], ['all', undefined], ['r', undefined]])
   assert.deepEqual(found['same-id'].map((tab) => [tab.id, tab.git]), [['s', undefined]])
   assert.deepEqual(asked, [['r1::/Users/me/app', '/Users/me/app', ['src/a.ts']]])
+  // The paths and `Reveal in Finder` of the menu.
+  assert.deepEqual([...found.ssh, ...found['same-id']].map(({ id, relativePath, local }) => [id, relativePath, local]), [
+    ['f', 'src/a.ts', true], ['all', undefined, true], ['r', 'b.ts', undefined], ['s', 'c.ts', undefined]
+  ])
 })
 
 test('a chat carries its agent, state and last activity; a new chat has neither state nor time', async () => {

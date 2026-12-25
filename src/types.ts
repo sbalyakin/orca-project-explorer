@@ -201,6 +201,10 @@ export type WorkspaceTab = {
   pageId?: string
   /** A file tab's full path. */
   filePath?: string
+  /** The same path from the workspace's folder; absent for a combined diff, which is no single file. */
+  relativePath?: string
+  /** A file tab's file is on this Mac, so Finder can show it. */
+  local?: true
   /** A browser tab's site icon, as a `data:image/` URI. */
   favicon?: string
   /** A file tab's icon from the icon theme chosen in Orca, as a `data:image/` URI. */

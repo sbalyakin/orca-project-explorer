@@ -268,6 +268,13 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
 
   function showTabMenu(node: TabNode, x: number, y: number): void {
     const { tab, reference } = node
+    const { filePath, relativePath } = tab
+    const copyPath = (path: string) => (): void => {
+      popover.close()
+      void run(async () => {
+        if (!copyText(path)) throw new Error('Could not copy the path')
+      })
+    }
     const menu = buildTabMenu({
       onOpen: () => {
         popover.close()
@@ -325,6 +332,21 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
                 if (!copyText(sessionId)) throw new Error('Could not copy the session ID')
               })
             }
+          }
+        : {}),
+      // A combined diff has no relative path: it is not one file.
+      ...(filePath && relativePath
+        ? {
+            onCopyPath: copyPath(filePath),
+            onCopyRelativePath: copyPath(relativePath),
+            ...(tab.local
+              ? {
+                  onReveal: () => {
+                    popover.close()
+                    void run(() => orca.plugin.request('tab.reveal', { tab }))
+                  }
+                }
+              : {})
           }
         : {}),
       ...(node.canRename

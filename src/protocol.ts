@@ -43,6 +43,8 @@ declare module 'orca' {
     'tab.setUnread': { input: { tab: WorkspaceTab; unread: boolean }; output: { ok: true } }
     /** The agent's own session ID (what `claude --resume` takes), not Orca's; rejects when the agent has none yet. */
     'tab.sessionId': { input: { tab: WorkspaceTab }; output: { sessionId: string } }
+    /** Shows a file tab's file in Finder; rejects when the file is gone. */
+    'tab.reveal': { input: { tab: WorkspaceTab }; output: { ok: true } }
     /** Pins or unpins a tab in Orca. */
     'tab.setPinned': { input: { tab: WorkspaceTab; pinned: boolean }; output: { ok: true } }
     /** Sets the colour of a chat or a terminal in Orca, one of `TAB_COLORS`; null clears it. */

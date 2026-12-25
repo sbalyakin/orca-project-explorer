@@ -112,16 +112,17 @@ function plainTab(entry: Raw, id: string, worktree: string): WorkspaceTab {
   const tab = { kind, id, worktree, title: text(entry.title) }
   const pageId = text(entry.browserPageId)
   const filePath = text(entry.filePath)
+  const relativePath = markedPath(entry)
   if (kind === 'chat') return { ...tab, ...chatFields(entry) }
   if (kind === 'browser') return { ...tab, ...(pageId ? { pageId } : {}), ...faviconField(entry) }
-  if (kind === 'file') return { ...tab, ...(filePath ? { filePath } : {}), ...diffFields(entry, tab.title) }
+  if (kind === 'file') return { ...tab, ...(filePath ? { filePath } : {}), ...(relativePath ? { relativePath } : {}), ...diffFields(entry, tab.title) }
   return tab
 }
 
-/** The path of a file tab in its workspace, or ''. A combined diff stands for many files, so it has no mark of one. */
+/** The path of a file tab in its workspace, or ''. A combined diff stands for many files, so it has no mark or path of one. */
 const markedPath = (entry: Raw): string => (KINDS[text(entry.type)] === 'file' && !text(entry.diffSource).startsWith('combined') ? text(entry.relativePath) : '')
 
-async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null, fileIcon?: FileIcon, gitStatus?: GitStatus): Promise<WorkspaceTab[]> {
+async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null, isLocal: boolean, fileIcon?: FileIcon, gitStatus?: GitStatus): Promise<WorkspaceTab[]> {
   const entries = new Map<string, Raw[]>()
   for (const entry of rows(snapshot.tabs)) {
     const id = text(entry.parentTabId) || text(entry.id)
@@ -147,6 +148,7 @@ async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, see
     return {
       ...tab,
       ...(git ? { git } : {}),
+      ...(tab.kind === 'file' && isLocal ? { local: true as const } : {}),
       ...(tab.kind === 'file' && panes[0].isDirty === true ? { unsaved: true as const } : {}),
       ...(image ? { fileIcon: image } : {}),
       ...(paneKey ? { paneKey } : {}),
@@ -340,7 +342,7 @@ export async function loadTabs(link: OrcaLink, workspaces: readonly { id: string
       const worktree = text(snapshot.worktree)
       const key = await snapshotKey(worktree)
       const isLocal = local.has(`${worktree.slice(0, worktree.indexOf('::'))}::${key}`)
-      return { key, tabs: key === null ? [] : await snapshotTabs(link, snapshot, worktree, seen, fileIcon, isLocal ? gitStatus : undefined) }
+      return { key, tabs: key === null ? [] : await snapshotTabs(link, snapshot, worktree, seen, isLocal, fileIcon, isLocal ? gitStatus : undefined) }
     })
   )
   for (const { key, tabs } of read) if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), ...tabs])

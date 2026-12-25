@@ -17,6 +17,7 @@ import { TAB_COLORS } from './tab-colors'
 import { agentSessionId, closeTab, loadTabs, parseTabAgents, renameTab, setTabColor, setTabPinned, setTabUnread, showTab, tabActivity } from './tabs'
 import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
+import { revealFile } from './reveal'
 import { deleteWorkspace, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
 import { demoConfig, demoTexts, demoTree, type DemoConfig } from './demo'
@@ -129,6 +130,11 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, demo: () => De
   })
 
   orca.panels.handle('tab.sessionId', async ({ tab }) => ({ sessionId: await agentSessionId(link, tab) }))
+
+  orca.panels.handle('tab.reveal', async ({ tab }) => {
+    await revealFile(tab)
+    return { ok: true as const }
+  })
 
   orca.panels.handle('tab.setPinned', async ({ tab, pinned }) => {
     if (typeof pinned !== 'boolean') throw invalidParams('pinned must be a boolean')

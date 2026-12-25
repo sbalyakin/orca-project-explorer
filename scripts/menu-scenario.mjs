@@ -18,10 +18,12 @@ const OTHERS = { id: 'others', name: 'Others', projects: [MOBILE] }
 const CHAT = { kind: 'chat', id: 'agent-session:s1', worktree: 'w', title: 'Fix the router', agent: 'claude', sessionId: 's1', state: 'done', paneKey: 'p1', endedPanes: ['p1'] }
 const BUSY_CHAT = { kind: 'chat', id: 'agent-session:s2', worktree: 'w', title: 'Write tests', agent: 'claude', sessionId: 's2', state: 'working', paneKey: 'p2' }
 const TERMINAL = { kind: 'terminal', id: 't1', worktree: 'w', title: 'server', terminal: 'term_1' }
-const FILE = { kind: 'file', id: 'f1', worktree: 'w', title: 'notes.md' }
+const FILE = { kind: 'file', id: 'f1', worktree: 'w', title: 'notes.md', filePath: '/w/docs/notes.md', relativePath: 'docs/notes.md', local: true }
+const REMOTE_FILE = { ...FILE, id: 'f2', title: 'remote.md', local: undefined }
+const COMBINED = { ...FILE, id: 'f3', title: 'All Changes', diff: true, relativePath: undefined }
 const PINNED = { kind: 'browser', id: 'b1', worktree: 'w', title: 'Docs', pinned: true }
 /** `tiny-router` open, with one tab of each sort under it. */
-const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, FILE, PINNED] }, 'tab.close': { ok: true } }, storage: { collapsed: [`tabs-open:${ROUTER}`] } }
+const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, FILE, REMOTE_FILE, COMBINED, PINNED] }, 'tab.close': { ok: true } }, storage: { collapsed: [`tabs-open:${ROUTER}`] } }
 const tabKey = (tab) => `${ROUTER}/tab:${tab.id}`
 
 const row = (page, key) => page.locator(`.row[data-key="${key}"]`)
@@ -147,11 +149,27 @@ const CASES = [
     same(await items(page), ['Open', 'Unpin', '-', 'Copy Tab ID', '-', 'Close'], 'the items of a pinned page')
     await page.keyboard.press('Escape')
     await openMenu(page, tabKey(FILE))
-    same(await items(page), ['Open', 'Pin', '-', 'Copy Tab ID', '-', 'Close'], 'the items of a file')
+    same(await items(page), ['Open', 'Pin', '-', 'Copy Tab ID', '-', 'Close', '-', 'Copy Path', 'Copy Relative Path', '-', 'Reveal in Finder'], 'the items of a file')
+    await page.keyboard.press('Escape')
+    await openMenu(page, tabKey(REMOTE_FILE))
+    same(await items(page), ['Open', 'Pin', '-', 'Copy Tab ID', '-', 'Close', '-', 'Copy Path', 'Copy Relative Path'], 'the items of a file on another host')
+    await page.keyboard.press('Escape')
+    await openMenu(page, tabKey(COMBINED))
+    same(await items(page), ['Open', 'Pin', '-', 'Copy Tab ID', '-', 'Close'], 'the items of a combined diff')
+    await page.keyboard.press('Escape')
+    await openMenu(page, tabKey(FILE))
     // `window` hears the event after the panel's own listener on `document` has filled it.
     await page.evaluate(() => window.addEventListener('copy', (event) => (window.copied = event.clipboardData.getData('text/plain'))))
     await pick(page, 'Copy Tab ID')
-    same(await page.evaluate(() => window.copied), 'orcaTabId: f1\ntabKind: editor', 'the copied text')
+    same(await page.evaluate(() => window.copied), 'orcaTabId: f1\ntabKind: editor\nfilePath: /w/docs/notes.md', 'the copied text')
+    for (const [name, copied] of [['Copy Path', '/w/docs/notes.md'], ['Copy Relative Path', 'docs/notes.md']]) {
+      await openMenu(page, tabKey(FILE))
+      await pick(page, name)
+      same(await page.evaluate(() => window.copied), copied, name)
+    }
+    await openMenu(page, tabKey(FILE))
+    await pick(page, 'Reveal in Finder')
+    await asked(page, [['tab.reveal', { tab: FILE }]], 'the request')
   }],
 
   ['the menu of a user group', { storage: { 'groups:v1': [TEAM] } }, async (page) => {

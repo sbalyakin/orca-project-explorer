@@ -55,6 +55,7 @@ Checked 2026-11-18 on the CLI help and the bundle; the CLI rows were not run on 
 | Pin | No host method. Tabs: the internal `session.tabs.setTabProps` (`tab-calls.md`) |
 | Mute Notifications | None. `muteNotifications` is UI-only |
 | Copy path or branch | Not needed; the worker knows both |
+| Reveal a file in Finder | `open -R <path>` from the worker (`src/reveal.ts`) |
 | Open in → editor or Finder | Detour: `open -a <app> <path>` from the worker; it ignores the app list in Orca's settings (`openInApplications`, only readable from `profile-state.db`) |
 | Open project settings | `app.settings` keybinding only: the worker can press it like the create-worktree shortcut, and it opens the general page, not the project's. Orca's `openSettingsTarget` is not exposed. Default binding on macOS is empty; this Mac has `Cmd+,` in `~/.orca/keybindings.json` |
 

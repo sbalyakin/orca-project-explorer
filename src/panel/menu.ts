@@ -306,6 +306,10 @@ export type TabMenuOptions = {
   pin?: { active: boolean; onToggle: () => void }
   onCopyId: () => void
   onCopySessionId?: () => void
+  /** Present for a tab of one file. */
+  onCopyPath?: () => void
+  onCopyRelativePath?: () => void
+  onReveal?: () => void
   onRename?: () => void
   onClose?: () => void
   color?: ColorOptions
@@ -314,13 +318,23 @@ export type TabMenuOptions = {
 type ColorOptions = { selected: string | null; onPick: (color: string | null) => void }
 
 /** The menu of a tab row: only the actions Orca can do to that tab. Grouped and ordered as the menu of Orca's own tab. */
-export function buildTabMenu({ onOpen, markRead, pin, onCopyId, onCopySessionId, onRename, onClose, color }: TabMenuOptions): HTMLElement {
+export function buildTabMenu({ onOpen, markRead, pin, onCopyId, onCopySessionId, onCopyPath, onCopyRelativePath, onReveal, onRename, onClose, color }: TabMenuOptions): HTMLElement {
   const tab: PlainEntry[] = [['open', 'Open', onOpen]]
   if (markRead) tab.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', markRead.onToggle])
   if (pin) tab.push([pin.active ? 'unpin' : 'pin', pin.active ? 'Unpin' : 'Pin', pin.onToggle])
   const copy: PlainEntry[] = [['copy', 'Copy Tab ID', onCopyId]]
   if (onCopySessionId) copy.push(['copy', 'Copy Session ID', onCopySessionId])
-  const menu = buildPlainMenu(tab, copy, onClose ? [['close', 'Close', onClose]] : [], onRename ? [['edit', 'Rename', onRename]] : [])
+  const paths: PlainEntry[] = []
+  if (onCopyPath) paths.push(['copy', 'Copy Path', onCopyPath])
+  if (onCopyRelativePath) paths.push(['copy', 'Copy Relative Path', onCopyRelativePath])
+  const menu = buildPlainMenu(
+    tab,
+    copy,
+    onClose ? [['close', 'Close', onClose]] : [],
+    paths,
+    onReveal ? [['open', 'Reveal in Finder', onReveal]] : [],
+    onRename ? [['edit', 'Rename', onRename]] : []
+  )
   if (color) addColorRow(menu, 'Tab Color', color)
   return menu
 }
