@@ -16,6 +16,7 @@ import { projectsDragOptions } from './drag-drop'
 import { FAVORITES_SECTION_KEY, canonicalKey, parseFavorites, toggleFavorite } from './favorites'
 import { GROUPS_STORAGE_KEY, groupOfProject, isUserGroupKey, parseGroups, removeProjectFromGroup, syncGroupKeys, type UserGroup } from './groups'
 import { HIDDEN_SECTION_KEY, hiddenHeaderAttention, isHiddenCopy, parseCollapsed, parseHidden, resolveReveal, splitSections } from './hidden'
+import { glintTicks } from './layout'
 import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, type ManualOrder } from './manual-order'
 import { allCollapsed, filterNodes, foldKey, keepLooks, navigate, rowMarksOnly, setFolded, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
 import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordChats, recordPane, workspaceIds, type PaneStates } from './monitoring'
@@ -890,6 +891,11 @@ document.addEventListener('visibilitychange', () => {
 const PINNED_ANIMATIONS = new Set(['spin', 'wave', 'wave-text'])
 document.addEventListener('animationstart', (event) => {
   if (!PINNED_ANIMATIONS.has(event.animationName)) return
+  if (event.animationName === 'wave') {
+    // The label may be cut, so its width, not the text's, is the way the glint is seen.
+    const label = (event.target as Element).closest<HTMLElement>('.label')
+    label?.style.setProperty('--ticks', String(glintTicks(label.clientWidth)))
+  }
   for (const animation of (event.target as Element).getAnimations()) {
     if (animation instanceof CSSAnimation && animation.animationName === event.animationName) animation.startTime = 0
   }

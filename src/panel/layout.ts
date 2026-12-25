@@ -16,3 +16,12 @@ export function rowLayout(depth: number): RowLayout {
     guides: Array.from({ length: depth }, (_, level) => GUTTER + level * INDENT + GUIDE_CENTER)
   }
 }
+
+const GLINT = 56 // width of the streak in `.wave`'s mask (style.ts)
+const GLINT_PAUSE = 127 // the way it goes unseen before it returns: 1 s
+const GLINT_STEP = 8.33 // per tick of 1.05 s / 16, so 127px a second; as in `--period` (style.ts)
+
+/** Ticks of one turn of the glint over a name `width` px wide: a wider name takes longer, the pause stays the same. */
+export function glintTicks(width: number): number {
+  return Math.ceil((width + GLINT + GLINT_PAUSE) / GLINT_STEP)
+}

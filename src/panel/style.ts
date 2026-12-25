@@ -307,23 +307,26 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
   text-overflow: clip; mask-image: linear-gradient(to right, #000 calc(100% - var(--cut, 0px)), transparent);
   animation: cut-text linear; animation-timeline: scroll(self inline);
 }
-/* Waves of brighter text run over the name of a working row (waveText in view.ts). The mask slides right while the text inside
-   slides back by as much, so the text stands still and the compositor alone moves the wave, with no repaint. The name is near
-   white already, so the mask dims it between the crests; the dark theme paints the text white for brighter crests, except a
-   group's own colour. Both slides must keep one duration and one steps(), in step with the spinner (docs/timing.md).
-   The extra 96px on the left keep the name covered while the mask slides; the clip hides them, or cut-text would see an overflow. */
+/* A glint runs over the name of a working row, then pauses (waveText in view.ts): the mask repeats every --period, which main.ts
+   sets through --ticks from the name's visible width, so the speed and the pause are the same on every row. The mask slides right
+   while the text inside slides back by as much, so the text stands still and the compositor alone moves the wave, with no repaint.
+   A glint is a narrow streak with a sharp front and a softer tail, pale on the black name in light. In dark the name is near white
+   already, so the mask dims it between the glints, and the theme paints the text white for brighter glints, except a group's own
+   colour. Both slides must keep one duration and one steps(), in step with the spinner (docs/timing.md). The extra --period on the
+   left keeps the name covered while the mask slides; the clip hides them, or cut-text would see an overflow. */
 @media (prefers-reduced-motion: no-preference) {
-  .row .wave-clip { display: inline-block; overflow: clip; vertical-align: top; }
+  .row .wave-clip { --period: calc(var(--ticks, 48) * 8.33px); --turn: calc(var(--ticks, 48) * 1.05s / 16); display: inline-block; overflow: clip; vertical-align: top; }
   .row .wave {
-    display: inline-block; margin-left: -96px; padding-left: 96px; animation: wave 2.1s steps(32) infinite;
-    mask: linear-gradient(to right, rgb(0 0 0 / var(--trough, .75)), #000, rgb(0 0 0 / var(--trough, .75))) 0 0 / 96px 100% repeat-x;
+    display: inline-block; margin-left: calc(-1 * var(--period)); padding-left: var(--period); animation: wave var(--turn) steps(var(--ticks, 48)) infinite;
+    mask: linear-gradient(to right, #000, rgb(0 0 0 / .5) 41px, rgb(0 0 0 / .4) 46px, #000 56px) 0 0 / var(--period) 100% repeat-x;
   }
-  .row .wave-text { display: inline-block; animation: wave-text 2.1s steps(32) infinite; }
+  .row .wave-text { display: inline-block; animation: wave-text var(--turn) steps(var(--ticks, 48)) infinite; }
   html.dark .row .label:not(.group-colored) > .wave-clip { color: #fff; }
+  html.dark .row .wave { mask-image: linear-gradient(to right, rgb(0 0 0 / var(--trough, .65)), rgb(0 0 0 / .85) 41px, rgb(0 0 0 / .85) 46px, rgb(0 0 0 / var(--trough, .65)) 56px); }
   html.dark .row.tab:not(.current-tab, :hover, .menu-target) .wave { --trough: .5; }
 }
-@keyframes wave { to { transform: translateX(96px); } }
-@keyframes wave-text { to { transform: translateX(-96px); } }
+@keyframes wave { to { transform: translateX(var(--period)); } }
+@keyframes wave-text { to { transform: translateX(calc(-1 * var(--period))); } }
 /* The text after the name also fades in from under the chevron, whose place ends 20px into it (the text starts 4px after the name). */
 .tabs-fold:hover + .detail { mask-image: linear-gradient(to right, transparent 20px, #000 44px, #000 calc(100% - var(--cut, 0px)), transparent); }
 /* A name that reaches the chevron lying at the row's end (100cqw is .row-text) fades out before it. */
