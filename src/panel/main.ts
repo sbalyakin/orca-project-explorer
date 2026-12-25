@@ -7,6 +7,7 @@ import { DEFAULT_DISPLAY, parseDisplay, needsAgentText, parseTexts, recordTitle,
 import { defaultAgents, parseStoredAgents } from './agents'
 import { icon, type IconName } from './icons'
 import { readPluginFontCache, restorePluginFont, syncPluginFont } from './fontload'
+import { reloadPace } from './reload-pace'
 import { retry } from './retry'
 import { closePopover } from './menu'
 import { groupTree } from './grouping'
@@ -34,7 +35,6 @@ const SIDEBAR_KEY = 'sidebar:v1'
 /** The last titles and replies, so the title and message modes have text on the first frame. */
 const TEXTS_KEY = 'texts:v1'
 const INSTALLED_AGENTS_KEY = 'agents:v1'
-const RELOAD_DEBOUNCE_MS = 300
 const LOOK_RELOAD_MIN_MS = 5000
 
 type State = RowMarks & {
@@ -498,7 +498,7 @@ function reveal(workspaceId: string | null): void {
 /** What the agent events say per pane; Orca's workspace list cannot tell "works" from "waits for background work". */
 const panes: PaneStates = new Map()
 let knownWorkspaceIds = new Set<string>()
-/** Counts full reloads; a timed read asks no `agents.panes`, so it must not void the answer to one. */
+/** Counts full reloads; a timed or an early read asks no `agents.panes`, so it must not void the answer to one. */
 let loadSeq = 0
 
 const TITLES_MIN_MS = 3000
@@ -632,7 +632,7 @@ const { request: loadTree, poll: pollTree } = treeReader({
     await shrinkImages(answer.nodes)
     return answer
   },
-  prepare: ({ looksPending, ...loaded }, timed) => {
+  prepare: ({ looksPending, ...loaded }, withAgents) => {
     const ids = workspaceIds(loaded.nodes)
     prunePanes(panes, knownWorkspaceIds, ids)
     knownWorkspaceIds = ids
@@ -642,8 +642,8 @@ const { request: loadTree, poll: pollTree } = treeReader({
     // A worker just started has no icons yet; keep the ones on screen until `tree.changed`.
     if (looksPending) keepLooks(tree.nodes, state.tree?.nodes ?? [])
     lastLoaded = { tree: loaded, looksPending: looksPending === true }
-    // Both may fall back to starting the CLI, which the timer must not.
-    if (!timed) {
+    // Both may fall back to starting the CLI, which the timer must not. An early read would start their pause before Orca has settled.
+    if (withAgents) {
       loadTitles()
       loadLivePanes()
     }
@@ -663,19 +663,15 @@ const { request: loadTree, poll: pollTree } = treeReader({
   }
 })
 
-async function reload(): Promise<void> {
+async function reload(early = false): Promise<void> {
   void loadTabs()
-  loadSeq++
-  await loadTree()
+  if (!early) loadSeq++
+  await loadTree(early)
   // Also when the tree did not change: a timed read may have brought the new workspace first, and it reveals nothing.
   if (pendingReveal) reveal(pendingReveal)
 }
 
-let reloadTimer: ReturnType<typeof setTimeout> | undefined
-function reloadSoon(): void {
-  clearTimeout(reloadTimer)
-  reloadTimer = setTimeout(() => void reload(), RELOAD_DEBOUNCE_MS)
-}
+const reloadSoon = reloadPace((early) => void reload(early), () => document.visibilityState === 'visible')
 
 // ---------------------------------------------------------------- actions
 
@@ -898,17 +894,28 @@ document.addEventListener('visibilitychange', () => {
 // A CSS animation starts when its element enters the DOM, so spinners and name waves on rows built at different times run out
 // of phase. Pinning them all to the timeline origin makes them run together, also after a row is moved.
 const PINNED_ANIMATIONS = new Set(['spin', 'wave', 'wave-text'])
+const startedWaves = new Set<HTMLElement>()
+let pinning = false
 document.addEventListener('animationstart', (event) => {
   if (!PINNED_ANIMATIONS.has(event.animationName)) return
-  if (event.animationName === 'wave') {
-    // The label may be cut, so its width, not the text's, is the way the glint is seen.
-    const label = (event.target as Element).closest<HTMLElement>('.label')
-    label?.style.setProperty('--ticks', String(glintTicks(label.clientWidth)))
-  }
-  for (const animation of (event.target as Element).getAnimations()) {
-    if (animation instanceof CSSAnimation && animation.animationName === event.animationName) animation.startTime = 0
-  }
+  const label = event.animationName === 'wave' ? (event.target as Element).closest<HTMLElement>('.label') : null
+  if (label) startedWaves.add(label)
+  if (pinning) return
+  pinning = true
+  // Still before this frame is painted. One pass for all: `getAnimations` per event walks every animation of the page each time (docs/timing.md).
+  requestAnimationFrame(pinAnimations)
 })
+
+function pinAnimations(): void {
+  pinning = false
+  // The label may be cut, so its width, not the text's, is the way the glint is seen. All widths are read before the first write.
+  const ticks = [...startedWaves].map((label) => [label, glintTicks(label.clientWidth)] as const)
+  startedWaves.clear()
+  for (const [label, count] of ticks) label.style.setProperty('--ticks', String(count))
+  for (const animation of document.getAnimations()) {
+    if (animation instanceof CSSAnimation && PINNED_ANIMATIONS.has(animation.animationName) && animation.startTime !== 0) animation.startTime = 0
+  }
+}
 document.documentElement.addEventListener('pointerenter', reloadOnLook)
 window.addEventListener('focus', reloadOnLook)
 orca.on('theme', () => {

@@ -6,12 +6,15 @@ const tree = (label: string): ProjectTree => ({ nodes: [{ kind: 'group', key: 'g
 
 /** A visible panel whose reads end only when the test answers them. */
 function mount(onScreen: ProjectTree) {
-  const panel = { visible: true, tree: onScreen, draws: 0, failures: [] as string[] }
+  const panel = { visible: true, tree: onScreen, draws: 0, withAgents: [] as boolean[], failures: [] as string[] }
   const reads: { timed: boolean; answer: (found: ProjectTree) => void; fail: (error: Error) => void }[] = []
   const reader = treeReader({
     canPoll: () => panel.visible,
     read: (timed) => new Promise((answer, fail) => reads.push({ timed, answer, fail })),
-    prepare: (found) => found,
+    prepare: (found, withAgents) => {
+      panel.withAgents.push(withAgents)
+      return found
+    },
     current: () => signatureOf(panel.tree),
     draw: (found) => {
       panel.tree = found
@@ -60,6 +63,35 @@ test('an older answer never replaces a newer one', async () => {
   await timed
   assert.deepEqual(panel.tree, tree('newer'))
   assert.equal(panel.draws, 1)
+})
+
+test('an early request leaves a running read alone, a request after the quiet time replaces it', async () => {
+  const { panel, reads, reader } = mount(tree('one'))
+  const first = reader.request(true)
+  void reader.request(true)
+  assert.equal(reads.length, 1)
+  reads[0]!.answer(tree('two'))
+  await first
+  assert.deepEqual(panel.tree, tree('two'))
+  const replaced = reader.request(true)
+  const quiet = reader.request(false)
+  assert.equal(reads.length, 3)
+  reads[1]!.answer(tree('older'))
+  await replaced
+  assert.deepEqual(panel.tree, tree('two'))
+  reads[2]!.answer(tree('three'))
+  await quiet
+  assert.deepEqual(panel.tree, tree('three'))
+})
+
+test('a timed and an early read leave the agent lists alone', async () => {
+  const { panel, reads, reader } = mount(tree('one'))
+  for (const start of [() => reader.poll(), () => reader.request(true), () => reader.request()]) {
+    const read = start()
+    reads.at(-1)!.answer(tree('one'))
+    await read
+  }
+  assert.deepEqual(panel.withAgents, [false, false, true])
 })
 
 test('a timed read draws a changed answer once and an unchanged one not at all', async () => {

@@ -337,8 +337,26 @@ test('a deletion that fails for another reason answers that reason alone', async
   assert.equal(await deletionError(missingCommand), 'the orca command was not found')
 })
 
-test('marking read or unread goes to the CLI', async () => {
-  const { worker, calls } = await mountLinked(() => '')
+test('marking read or unread is an internal call; a folder workspace goes to the CLI', async () => {
+  const runtime: unknown[] = []
+  const { worker, calls } = await mountLinked(() => '', host(), async (method, params) => void runtime.push([method, params]))
+  await worker.request('workspace.setUnread', { workspaceId: 'identity:w1', unread: true })
+  await worker.request('workspace.setUnread', { workspaceId: 'identity:w1', unread: false })
+  assert.deepEqual(runtime, [
+    ['worktree.set', { worktree: 'identity:w1', isUnread: true, noParent: false }],
+    ['worktree.set', { worktree: 'identity:w1', isUnread: false, acknowledgeAttention: true, noParent: false }]
+  ])
+  assert.equal(calls.length, 0)
+  await worker.request('workspace.setUnread', { workspaceId: 'folder:f1', unread: true })
+  assert.equal(runtime.length, 2)
+  assert.deepEqual(calls, [[['worktree', 'set', '--worktree', 'folder:f1', '--unread', '--json'], undefined]])
+  await worker.deactivate()
+})
+
+test('marking read or unread goes to the CLI when the internal call is refused', async () => {
+  const { worker, calls } = await mountLinked(() => '', host(), async () => {
+    throw new Error('method_not_found')
+  })
   await worker.request('workspace.setUnread', { workspaceId: 'identity:w1', unread: true })
   await worker.request('workspace.setUnread', { workspaceId: 'identity:w1', unread: false })
   assert.deepEqual(calls, [
@@ -370,7 +388,7 @@ test('the create-worktree shortcut goes to the CLI', () => withEmptyHome(async (
 }))
 
 test('what the person asked for rejects with the reason when the CLI fails', () => withEmptyHome(async () => {
-  const { worker, calls } = await mountLinked(refuse)
+  const { worker, calls } = await mountLinked(refuse, host(), async () => refuse())
   const terminal = { kind: 'terminal' as const, id: 't1', worktree: 'r1::/a', title: 'zsh', terminal: 'term_1' }
   await assert.rejects(() => worker.request('agent.launch', { workspaceId: 'w1', agent: 'pi' }), /orca said no/)
   await assert.rejects(() => worker.request('tab.rename', { tab: terminal, name: 'build' }), /orca said no/)

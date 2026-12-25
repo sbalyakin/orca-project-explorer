@@ -2,7 +2,7 @@
 // docs/tabs.md and docs/tab-calls.md have the shapes and answers they were checked with.
 import type { GitStatus } from './gitstatus'
 import type { FileIcon } from './icontheme'
-import type { OrcaLink } from './orca-link'
+import { callOrCli, type OrcaLink } from './orca-link'
 import { agentKey, agentRows, normalizePath, oneLine, workspaceSuffix } from './titles'
 import type { AgentState, TabAgent, TabKind, TerminalActivity, WorkspaceTab, WorkspaceTabs } from './types'
 
@@ -200,9 +200,14 @@ function handleOf(tab: WorkspaceTab): string {
 export async function renameTab(link: OrcaLink, tab: WorkspaceTab, name: string): Promise<void> {
   const fallback = 'Could not rename the tab'
   // `--flag=value`: a separate name that starts with `--` is read as a flag.
-  if (tab.kind === 'chat' && tab.sessionId) await link.cli(['chat', 'rename', '--session', tab.sessionId, `--name=${name}`, '--json'], fallback)
-  else if (tab.kind === 'terminal') await link.cli(['terminal', 'rename', '--terminal', handleOf(tab), `--title=${name}`, '--json'], fallback)
-  else throw new Error('This tab cannot be renamed')
+  if (tab.kind === 'chat' && tab.sessionId) {
+    const { sessionId } = tab
+    const answer = await callOrCli(link, 'agentSession.rename', { sessionId, name }, ['chat', 'rename', '--session', sessionId, `--name=${name}`, '--json'], fallback)
+    if (isRaw(answer) && answer.applied === false) throw new Error('Not renamed: the name has no visible text.')
+  } else if (tab.kind === 'terminal') {
+    const terminal = handleOf(tab)
+    await callOrCli(link, 'terminal.rename', { terminal, title: name }, ['terminal', 'rename', '--terminal', terminal, `--title=${name}`, '--json'], fallback)
+  } else throw new Error('This tab cannot be renamed')
 }
 
 export async function setTabPinned(link: OrcaLink, tab: WorkspaceTab, isPinned: boolean): Promise<void> {
@@ -318,8 +323,13 @@ export async function closeTab(link: OrcaLink, tab: WorkspaceTab, discard = fals
 
 async function closeUnpinned(link: OrcaLink, tab: WorkspaceTab, discard: boolean): Promise<void> {
   if (tab.kind === 'terminal') {
-    await link.cli(['terminal', 'close', '--terminal', handleOf(tab), '--tab', '--json'], 'Could not close the terminal')
-    return
+    const terminal = handleOf(tab)
+    const answer = await callOrCli(link, 'terminal.closeTab', { terminal }, ['terminal', 'close', '--terminal', terminal, '--tab', '--json'], 'Could not close the terminal')
+    const close = isRaw(answer) && isRaw(answer.close) ? answer.close : {}
+    // As the CLI judges it: a verdict without a kill means the process may still run.
+    if (close.ptyKilled || close.ptyStopVerdict === undefined) return
+    const why = text(close.ptyStopReason)
+    throw new Error(`Orca did not confirm that the terminal's process stopped${why ? `: ${why}` : ''}`)
   }
   const answer = await link.runtime('session.tabs.close', { ...address(tab), reason: 'user', ...(discard ? { force: true } : {}) })
   // A refusal answers `closed: true` as well, and the tab stays.

@@ -1,6 +1,6 @@
 // Workspace metadata commands of the `orca` CLI that have no plugin host method.
 import { endedError } from './catalog/run'
-import type { OrcaLink } from './orca-link'
+import { callOrCli, type OrcaLink } from './orca-link'
 import { CHANGED_FILES_NOTE } from './types'
 
 /** Below `DELETE_REQUEST_TIMEOUT_MS`, so the panel still gets the worker's reason. */
@@ -33,7 +33,12 @@ export function deleteFailureText(message: string): string {
 }
 
 export async function setWorkspaceUnread(link: OrcaLink, workspaceId: string, unread: boolean): Promise<void> {
-  await link.cli(setUnreadArgs(workspaceId, unread), `Could not mark workspace ${unread ? 'unread' : 'read'}`)
+  const args = setUnreadArgs(workspaceId, unread)
+  const fallback = `Could not mark workspace ${unread ? 'unread' : 'read'}`
+  const worktree = worktreeSelector(workspaceId)
+  // The CLI changes a folder workspace by another method, after a check of its own.
+  if (worktree.startsWith('folder:')) await link.cli(args, fallback)
+  else await callOrCli(link, 'worktree.set', { worktree, isUnread: unread, ...(unread ? {} : { acknowledgeAttention: true }), noParent: false }, args, fallback)
 }
 
 export async function deleteWorkspace(link: OrcaLink, workspaceId: string, force: boolean): Promise<void> {

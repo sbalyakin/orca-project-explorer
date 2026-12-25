@@ -270,14 +270,16 @@ test('a tab list Orca refuses or answers in another shape is an error, not an em
   await refused.worker.deactivate()
 })
 
-test('the runtime client stays on this Mac whatever the environment says', async () => {
+test('the runtime client stays on this Mac whatever the environment says, and each call has the 10 s limit', async () => {
   const used: unknown[] = []
+  const limits: unknown[] = []
   /** Takes a remote address as Orca's client does: a left-out argument falls back to the environment. */
   class RecordedClient {
     constructor(_: undefined, _timeout: number, pairing: unknown = process.env.ORCA_PAIRING_CODE ?? process.env.ORCA_REMOTE_PAIRING, environment: unknown = process.env.ORCA_ENVIRONMENT) {
       used.push(pairing, environment)
     }
-    async call() {
+    async call(_method: string, _params: object, options?: { timeoutMs: number }) {
+      limits.push(options?.timeoutMs)
       return { result: { snapshots: [] } }
     }
   }
@@ -290,6 +292,7 @@ test('the runtime client stays on this Mac whatever the environment says', async
     await worker.deactivate()
     // Two calls: the tab list and the read times.
     assert.deepEqual(used, [null, null, null, null])
+    assert.deepEqual(limits, [10_000, 10_000])
   } finally {
     names.forEach((name, index) => {
       if (before[index] === undefined) delete process.env[name]
@@ -326,13 +329,13 @@ test('a tab that cannot be shown is reported, and its workspace stays open', asy
   await worker.deactivate()
 })
 
-test('a chat and a terminal are renamed through the CLI with a trimmed name; a blank one is refused', async () => {
+test('a chat and a terminal are renamed by an internal call with a trimmed name; a blank one is refused', async () => {
   const { worker, order } = await mount({})
   await worker.request('tab.rename', { tab: chatTab, name: '  Release ' })
   await worker.request('tab.rename', { tab: terminalTab, name: 'build\n' })
   assert.deepEqual(order, [
-    ['cli', 'chat', 'rename', '--session', 's1', '--name=Release', '--json'],
-    ['cli', 'terminal', 'rename', '--terminal', 'term_1', '--title=build', '--json']
+    ['runtime', 'agentSession.rename', { sessionId: 's1', name: 'Release' }],
+    ['runtime', 'terminal.rename', { terminal: 'term_1', title: 'build' }]
   ])
   await assert.rejects(() => worker.request('tab.rename', { tab: chatTab, name: '  ' }), /name is required/)
   await assert.rejects(() => worker.request('tab.rename', { tab: browserTab, name: 'x' }), /cannot be renamed/)
@@ -340,26 +343,51 @@ test('a chat and a terminal are renamed through the CLI with a trimmed name; a b
   await worker.deactivate()
 })
 
-test('a chat name that starts with -- goes whole in one argument', async () => {
-  const { worker, order } = await mount({})
+test('a chat name that starts with -- goes to the CLI whole in one argument', async () => {
+  const { worker, order } = await mount({ runtime: { 'agentSession.rename': new Error('method_not_found') } })
   await worker.request('tab.rename', { tab: chatTab, name: '--help me' })
-  assert.deepEqual(order, [['cli', 'chat', 'rename', '--session', 's1', '--name=--help me', '--json']])
+  assert.deepEqual(order.slice(1), [['cli', 'chat', 'rename', '--session', 's1', '--name=--help me', '--json']])
   await worker.deactivate()
 })
 
-test('a terminal name that starts with -- goes whole in one argument', async () => {
-  const { worker, order } = await mount({})
+test('a terminal name that starts with -- goes to the CLI whole in one argument', async () => {
+  const { worker, order } = await mount({ runtime: { 'terminal.rename': new Error('method_not_found') } })
   await worker.request('tab.rename', { tab: terminalTab, name: '--help me' })
-  assert.deepEqual(order, [['cli', 'terminal', 'rename', '--terminal', 'term_1', '--title=--help me', '--json']])
+  assert.deepEqual(order.slice(1), [['cli', 'terminal', 'rename', '--terminal', 'term_1', '--title=--help me', '--json']])
   await worker.deactivate()
 })
 
-test('a terminal closes whole through the CLI, a chat and a browser tab by an internal call that says the user asked', async () => {
+test('a chat name Orca did not apply is reported', async () => {
+  const { worker } = await mount({ runtime: { 'agentSession.rename': { applied: false } } })
+  await assert.rejects(() => worker.request('tab.rename', { tab: chatTab, name: 'x' }), /no visible text/)
+  await worker.deactivate()
+})
+
+test('a terminal close goes to the CLI when the call fails, but not after a timeout, a dropped connection, an Orca restart or an unconfirmed stop', async () => {
+  const cliCalls = async (answer: unknown, error?: RegExp) => {
+    const { worker, order } = await mount({ runtime: { 'terminal.closeTab': answer } })
+    if (error) await assert.rejects(() => worker.request('tab.close', { tab: terminalTab }), error)
+    else assert.deepEqual(await worker.request('tab.close', { tab: terminalTab }), { ok: true })
+    await worker.deactivate()
+    return order.filter(([call]) => call === 'cli')
+  }
+  const command = [['cli', 'terminal', 'close', '--terminal', 'term_1', '--tab', '--json']]
+  const unavailable = (message: string) => Object.assign(new Error(message), { code: 'runtime_unavailable' })
+  assert.deepEqual(await cliCalls(new Error('method_not_found')), command)
+  assert.deepEqual(await cliCalls(unavailable('This terminal could not connect to Orca.')), command)
+  assert.deepEqual(await cliCalls(unavailable('Orca closed the connection before responding.'), /closed the connection/), [])
+  assert.deepEqual(await cliCalls(unavailable('The Orca runtime changed while the request was in flight.'), /changed while/), [])
+  assert.deepEqual(await cliCalls(Object.assign(new Error('Timed out'), { code: 'runtime_timeout' }), /Timed out/), [])
+  assert.deepEqual(await cliCalls({ close: { ptyKilled: false, ptyStopVerdict: 'live' } }, /did not confirm/), [])
+  assert.deepEqual(await cliCalls({ close: { ptyKilled: true, ptyStopVerdict: 'live' } }), [])
+})
+
+test('a terminal closes whole, a chat and a browser tab by a call that says the user asked', async () => {
   const { worker, order } = await mount({ runtime: { 'session.tabs.close': { closed: true, retirementConfirmed: true } } })
   for (const tab of [terminalTab, chatTab, browserTab]) assert.deepEqual(await worker.request('tab.close', { tab }), { ok: true })
   assert.deepEqual(order, [
     listCall,
-    ['cli', 'terminal', 'close', '--terminal', 'term_1', '--tab', '--json'],
+    ['runtime', 'terminal.closeTab', { terminal: 'term_1' }],
     listCall,
     ['runtime', 'session.tabs.close', { worktree: `id:${worktree}`, tabId: 'agent-session:s1', reason: 'user' }],
     listCall,
@@ -399,7 +427,7 @@ test('a pinned tab is unpinned to be closed, and pinned again when the close fai
   await good.worker.request('tab.close', { tab: browserTab })
   assert.deepEqual(good.order, [listCall, pin('b1', false), ['runtime', 'session.tabs.close', { worktree: `id:${worktree}`, tabId: 'b1', reason: 'user' }]])
   await good.worker.deactivate()
-  const bad = await mount({ snapshots: [snapshot(worktree, listed)], cliError: 'terminal_not_found' })
+  const bad = await mount({ snapshots: [snapshot(worktree, listed)], runtime: { 'terminal.closeTab': new Error('terminal_not_found') }, cliError: 'terminal_not_found' })
   await assert.rejects(() => bad.worker.request('tab.close', { tab: { ...terminalTab, pinned: true } }), /terminal_not_found$/)
   assert.deepEqual(bad.order.filter(([, method]) => method === 'session.tabs.setTabProps'), [pin('t1', false), pin('t1', true)])
   await bad.worker.deactivate()
@@ -508,7 +536,7 @@ test('a close Orca refuses is a failure even when the reply says closed', async 
 })
 
 test('a failed CLI rename or close passes on why', async () => {
-  const { worker } = await mount({ cliError: 'terminal_not_found' })
+  const { worker } = await mount({ runtime: { 'terminal.rename': new Error('method_not_found'), 'agentSession.rename': new Error('method_not_found'), 'terminal.closeTab': new Error('method_not_found') }, cliError: 'terminal_not_found' })
   await assert.rejects(() => worker.request('tab.rename', { tab: chatTab, name: 'x' }), /terminal_not_found/)
   await assert.rejects(() => worker.request('tab.close', { tab: terminalTab }), /terminal_not_found/)
   await worker.deactivate()

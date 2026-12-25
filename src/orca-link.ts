@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { runOrca } from './catalog/run'
 
-type RuntimeClient = { call(method: string, params: Record<string, unknown>): Promise<{ result: unknown }> }
+type RuntimeClient = { call(method: string, params: Record<string, unknown>, options: { timeoutMs: number }): Promise<{ result: unknown }> }
 export type RuntimeClientClass = new (userDataPath: undefined, timeoutMs: number, pairingCode: null, environment: null) => RuntimeClient
 
 export type OrcaLink = {
@@ -25,6 +25,24 @@ export async function readList(link: OrcaLink, noun: 'agent' | 'project', fallba
   return Array.isArray(result?.[`${noun}s`]) ? JSON.stringify({ result }) : link.cli([noun, 'list', '--json'], fallback)
 }
 
+/**
+ * A change made by the runtime call an `orca` command makes itself, without starting that command: about 50 ms less.
+ * The method is internal, so when it fails the command is asked, which also words Orca's refusals; then the answer is null.
+ */
+export async function callOrCli(link: OrcaLink, method: string, params: Record<string, unknown>, args: string[], fallback: string): Promise<unknown> {
+  try {
+    return await link.runtime(method, params)
+  } catch (error) {
+    // Orca may have made the change or still be making it, so it must not be asked for twice.
+    const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }
+    if (code === 'runtime_timeout') throw error
+    // A failure to connect has the same code, `runtime_unavailable`, and only the message tells them apart.
+    if (code === 'runtime_unavailable' && /closed the connection before responding|changed while the request was in flight/.test(String(message))) throw error
+    await link.cli(args, fallback)
+    return null
+  }
+}
+
 /** The client the installed app ships for its own CLI: undocumented, so an Orca update can move or change it. */
 function installedClient(): RuntimeClientClass {
   // Orca runs plugins in its Bun runtime, which has no `resourcesPath`, or in Electron, which does.
@@ -39,7 +57,8 @@ export function orcaLink(loadClient: () => RuntimeClientClass = installedClient)
     runtime: async (method, params) => {
       const Client = loadClient()
       // `null`, not left out: a missing address makes the client read ORCA_PAIRING_CODE, ORCA_REMOTE_PAIRING and ORCA_ENVIRONMENT.
-      return (await new Client(undefined, TIMEOUT_MS, null, null).call(method, params)).result
+      // The limit again in the call: the client raises the constructor's one to 180 s for `worktree.set`.
+      return (await new Client(undefined, TIMEOUT_MS, null, null).call(method, params, { timeoutMs: TIMEOUT_MS })).result
     },
     cli: runOrca
   }
