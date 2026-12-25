@@ -33,6 +33,8 @@ export const LUCIDE: Record<string, readonly Shape[]> = {
   ListFilter: [['path', {"d": "M2 5h20"}], ['path', {"d": "M6 12h12"}], ['path', {"d": "M9 19h6"}]],
   ChevronsDownUp: [['path', {"d": "m7 20 5-5 5 5"}], ['path', {"d": "m7 4 5 5 5-5"}]],
   ChevronsUpDown: [['path', {"d": "m7 15 5 5 5-5"}], ['path', {"d": "m7 9 5-5 5 5"}]],
+  ChevronsRight: [['path', {"d": "m6 17 5-5-5-5"}], ['path', {"d": "m13 17 5-5-5-5"}]],
+  ChevronsDown: [['path', {"d": "m7 6 5 5 5-5"}], ['path', {"d": "m7 13 5 5 5-5"}]],
   Ellipsis: [['circle', {"cx": "12", "cy": "12", "r": "1"}], ['circle', {"cx": "19", "cy": "12", "r": "1"}], ['circle', {"cx": "5", "cy": "12", "r": "1"}]],
   ArrowLeft: [['path', {"d": "m12 19-7-7 7-7"}], ['path', {"d": "M19 12H5"}]],
   Check: [['path', {"d": "M20 6 9 17l-5-5"}]],

@@ -15,6 +15,8 @@ const PANEL_ICONS = {
   chevronDown: 'ChevronDown',
   terminal: 'Terminal',
   open: 'ExternalLink',
+  tabsFolded: 'ChevronsRight',
+  tabsOpen: 'ChevronsDown',
   collapseAll: 'ChevronsDownUp',
   expandAll: 'ChevronsUpDown',
   more: 'Ellipsis',

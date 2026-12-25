@@ -300,7 +300,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     text.className = 'row-text'
     text.appendChild(label)
     // The row opens its workspace, so its tabs fold by this mark alone.
-    if (row.expandable) text.appendChild(foldMark('worktrees-mark tabs-fold', row.expanded))
+    if (row.expandable) text.appendChild(foldMark('worktrees-mark tabs-fold', row.expanded ? 'tabsOpen' : 'tabsFolded'))
     const baseDetail = detailFor(node, state.detailMode, state.titles)
     const detailText = node.projectLabel ? (baseDetail ? `${node.projectLabel} · ${baseDetail}` : node.projectLabel) : baseDetail
     if (detailText) {
@@ -334,7 +334,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
       el.appendChild(mark)
     }
     // A project with worktrees or a user group says so right after its name: a chevron down when open, right when folded.
-    if (node.kind !== 'tab' && (isProjectFolder(node) || isUserGroup)) el.appendChild(foldMark('worktrees-mark', row.expanded))
+    if (node.kind !== 'tab' && (isProjectFolder(node) || isUserGroup)) el.appendChild(foldMark('worktrees-mark', row.expanded ? 'chevronDown' : 'chevron'))
     const spacer = document.createElement('span')
     spacer.className = 'spacer'
     el.appendChild(spacer)
@@ -381,10 +381,10 @@ function waveText(text: string): HTMLElement {
   return clip
 }
 
-function foldMark(className: string, expanded: boolean): HTMLElement {
+function foldMark(className: string, name: IconName): HTMLElement {
   const mark = document.createElement('span')
   mark.className = className
-  mark.appendChild(icon(expanded ? 'chevronDown' : 'chevron'))
+  mark.appendChild(icon(name))
   return mark
 }
 

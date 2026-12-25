@@ -33,7 +33,7 @@ REPO_ICON_LIST = RENDERER / "repo/repo-icon.tsx"
 # Lucide components the panel's own chrome draws (see PANEL_ICONS in src/panel/icons.ts).
 PANEL_LUCIDE = [
     "ChevronRight", "Folder", "FolderOpen", "Book", "GitBranch", "Terminal", "ExternalLink", "ListFilter",
-    "ChevronsDownUp", "ChevronsUpDown", "Ellipsis", "ArrowLeft", "Check", "MessageSquare",
+    "ChevronsDownUp", "ChevronsUpDown", "ChevronsRight", "ChevronsDown", "Ellipsis", "ArrowLeft", "Check", "MessageSquare",
     "Search", "SquareTerminal", "CornerDownLeft", "X",
     "SlidersHorizontal", "Plus", "Pencil", "MessageCircleQuestion", "Activity", "House", "ChevronDown", "Clock", "Bell", "BellOff", "Trash2",
     "ArrowUp", "ArrowDown", "ListX", "Star", "Eye", "EyeOff",
