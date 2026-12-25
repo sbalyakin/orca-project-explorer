@@ -22,6 +22,8 @@ import { deleteWorkspace, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
 import type { AgentText, ProjectTree } from './types'
 
+const FILE_ICONS_MAX_AGE_MS = 60_000
+
 export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, refreshLooks: boolean): Promise<ProjectTree> {
   const [projects, workspaces] = await Promise.all([
     orca.host.call('project.list', {}),
@@ -92,12 +94,21 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
   })
   orca.panels.handle('agents.panes', () => fetchCliPaneKeys(link))
   const gitStatus = createGitStatus()
+  // Kept between tab reads: loading the icon theme starts `sqlite3`.
+  const newFileIcons = () => ({ read: createFileIcons(), createdAt: Date.now() })
+  let fileIcons = newFileIcons()
   orca.panels.handle('tabs.load', async () => {
     const { workspaces } = await orca.host.call('workspace.list', {})
-    return loadTabs(link, workspaces.filter((workspace) => workspace.projectId), createFileIcons(), gitStatus)
+    // An icon theme changed in Orca while the panel stays in view sends the panel nothing.
+    if (Date.now() - fileIcons.createdAt >= FILE_ICONS_MAX_AGE_MS) fileIcons = newFileIcons()
+    return loadTabs(link, workspaces.filter((workspace) => workspace.projectId), fileIcons.read, gitStatus)
   })
   orca.panels.handle('agents.installed', () => fetchInstalledAgents(link))
-  orca.panels.handle('theme.get', () => readSidebarLooks())
+  orca.panels.handle('theme.get', () => {
+    // The panel asks this on each look at it, so an icon theme changed in Orca shows then.
+    fileIcons = newFileIcons()
+    return readSidebarLooks()
+  })
 
   orca.panels.handle('workspace.open', async ({ workspaceId }) => {
     await orca.host.call('workspace.open', { workspaceId: requireId(workspaceId, 'workspaceId') })

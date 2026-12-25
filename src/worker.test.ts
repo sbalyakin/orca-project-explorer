@@ -1,5 +1,6 @@
-import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -379,6 +380,52 @@ async function withEmptyHome(body: () => Promise<void>) {
     await rm(home, { recursive: true, force: true })
   }
 }
+
+test('tab reads keep the icon theme for a minute, then load it again', () => withEmptyHome(async () => {
+  const orcaDir = join(homedir(), 'Library', 'Application Support', 'orca')
+  const profile = join(orcaDir, 'profiles', 'local-default')
+  const pack = join(orcaDir, 'plugins', 'a.pack', 'abc')
+  await mkdir(profile, { recursive: true })
+  await mkdir(pack, { recursive: true })
+  const sql = `create table profile_state_documents (domain text, payload text); insert into profile_state_documents values ('settings', '{"pluginIconTheme":"plugin:a.pack/t"}')`
+  await new Promise<void>((done, fail) =>
+    execFile('/usr/bin/sqlite3', [join(profile, 'profile-state.db'), sql], { timeout: 10_000 }, (error) => (error ? fail(error) : done()))
+  )
+  await writeFile(join(orcaDir, 'plugins', 'plugins.lock.json'), JSON.stringify({ plugins: { 'a.pack': { contentHash: 'abc' } } }))
+  await writeFile(join(pack, 'orca-plugin.json'), JSON.stringify({ contributes: { iconThemes: [{ id: 't', path: 'theme.json' }] } }))
+  await writeFile(join(pack, 'old.svg'), 'old')
+  await writeFile(join(pack, 'new.svg'), 'new')
+  const useIcon = (file: string) => writeFile(join(pack, 'theme.json'), JSON.stringify({ icons: { file } }))
+
+  const { now } = Date
+  let time = 1_000_000
+  Date.now = () => time
+  try {
+    const snapshots = [{ worktree: `r1::${project.path}`, tabs: [{ type: 'file', id: 'f', title: 'a.ts', filePath: `${project.path}/a.ts` }] }]
+    const { worker } = await mountLinked(() => '', host(), async () => ({ snapshots }))
+    const icon = async () => {
+      const data = (await worker.request('tabs.load')).w1?.[0]?.fileIcon
+      return data && atob(data.slice(data.indexOf(',') + 1))
+    }
+    await useIcon('old.svg')
+    assert.equal(await icon(), 'old')
+    await useIcon('new.svg')
+    time += 59_999
+    assert.equal(await icon(), 'old')
+    time += 1
+    assert.equal(await icon(), 'new')
+    // The new theme has its own minute.
+    await useIcon('old.svg')
+    time += 59_999
+    assert.equal(await icon(), 'new')
+    // A look at the panel does not wait for that minute.
+    await worker.request('theme.get')
+    assert.equal(await icon(), 'old')
+    await worker.deactivate()
+  } finally {
+    Date.now = now
+  }
+}))
 
 test('the create-worktree shortcut goes to the CLI', () => withEmptyHome(async () => {
   const { worker, calls } = await mountLinked(() => '')

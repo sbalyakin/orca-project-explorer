@@ -41,7 +41,7 @@ async function loadTheme(slot: unknown, pluginsDir: string, readJson: ReadJson):
   return theme ? { root, theme } : null
 }
 
-/** One reader per tab read: the theme is loaded once, and only when a file tab asks. */
+/** The theme is loaded once per reader, when a file tab first asks; a failed load is tried again at the next ask. */
 export function createFileIcons(
   slot: () => Promise<unknown> = async () => (await readSettings())?.icons,
   pluginsDir: string = join(homedir(), PLUGINS_DIR),
@@ -51,7 +51,12 @@ export function createFileIcons(
   let loaded: ReturnType<typeof loadTheme> | undefined
   return async (path) => {
     try {
-      const found = await (loaded ??= slot().then((value) => loadTheme(value, pluginsDir, readJson)))
+      const found = await (loaded ??= slot()
+        .then((value) => loadTheme(value, pluginsDir, readJson))
+        .catch((error: unknown) => {
+          loaded = undefined
+          throw error
+        }))
       const file = found && inside(found.root, iconPath(found.theme, path))
       const mime = file && MIME[file.slice(file.lastIndexOf('.') + 1).toLowerCase()]
       return file && mime ? `data:${mime};base64,${await readBase64(file)}` : undefined
