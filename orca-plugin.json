@@ -12,45 +12,39 @@
   "license": "MIT",
   "icon": "images/icon.png",
   "cover": {
-    "path": "images/cover.jpg",
+    "path": "images/cover.webp",
     "alt": "Project Explorer icon and title beside light and dark sidebar panels"
   },
   "screenshots": [
     {
-      "path": "images/screenshot-dark-2.jpg",
-      "alt": "Project Explorer folder tree in dark theme with Favorites, tree guides, and inline agent messages",
-      "caption": "Folder hierarchy, Favorites, and inline agent replies",
-      "theme": "dark"
+      "path": "images/screenshot-clean.webp",
+      "alt": "Project Explorer flat list of sixteen projects in dark theme, with only icons, names, and agent status marks",
+      "caption": "A clean list of all your projects, in your own order"
     },
     {
-      "path": "images/screenshot-dark-1.jpg",
-      "alt": "Project Explorer flat list in dark theme showing git branches, agent status dots, and activity time",
-      "caption": "All workspaces at a glance with live status and git branches",
-      "theme": "dark"
+      "path": "images/screenshot-tabs.webp",
+      "alt": "Project Explorer workspace in dark theme with its chats, terminals, browser page, and files listed under it",
+      "caption": "Chats, terminals, pages, and files under each workspace"
     },
     {
-      "path": "images/screenshot-dark-3.jpg",
-      "alt": "Project Explorer minimal folder tree in dark theme with arrow markers and clean rows",
-      "caption": "Minimal folder view tailored in Display options",
-      "theme": "dark"
+      "path": "images/screenshot-launch.webp",
+      "alt": "Project Explorer launch menu in dark theme with installed agents, models, reasoning levels, and a prompt",
+      "caption": "Launch an agent with a model, reasoning effort, and prompt"
     },
     {
-      "path": "images/screenshot-light-2.jpg",
-      "alt": "Project Explorer folder tree in light theme with Favorites, tree guides, and inline agent messages",
-      "caption": "Folder hierarchy, Favorites, and inline agent replies",
-      "theme": "light"
+      "path": "images/screenshot-groups.webp",
+      "alt": "Project Explorer project being dragged into a colored group in light theme, above the Hidden section",
+      "caption": "Drag projects into colored groups or hide them"
     },
     {
-      "path": "images/screenshot-light-1.jpg",
-      "alt": "Project Explorer flat list in light theme showing git branches, agent status dots, and activity time",
-      "caption": "All workspaces at a glance with live status and git branches",
-      "theme": "light"
+      "path": "images/screenshot-status.webp",
+      "alt": "Project Explorer workspaces in light theme grouped into Permission, Unread, Working, Monitoring, and Idle",
+      "caption": "Workspaces grouped by what needs you first"
     },
     {
-      "path": "images/screenshot-light-3.jpg",
-      "alt": "Project Explorer minimal folder tree in light theme with arrow markers and clean rows",
-      "caption": "Minimal folder view tailored in Display options",
-      "theme": "light"
+      "path": "images/screenshot-options.webp",
+      "alt": "Project Explorer folder tree in light theme with the Display options window open",
+      "caption": "Density, details, and tabs in Display options"
     }
   ],
   "engines": {

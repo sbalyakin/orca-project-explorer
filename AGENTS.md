@@ -50,6 +50,7 @@ scripts/check.sh                      # tsc + `orca plugin test .` + the icon ge
 node scripts/panel.mjs shot.png light  # the real panel in headless Chromium on demo data; import `openPanel` from it for clicks and drags
 node scripts/drag-scenario.mjs         # drags rows of the headless panel and checks what is drawn and saved; run after a change to dragging or rendering (check.sh does not)
 node scripts/menu-scenario.mjs         # opens the menus and forms of the headless panel and checks their items, what they save and request; run after a change to a menu, a form or an action behind them (check.sh does not)
+node scripts/screenshots.mjs [scene]    # redraws the store images in `images/` from the headless panel; run after a visible change to a scene it shows
 scripts/orca-grep.sh <pattern>         # search the installed Orca's code (app.asar and app.asar.unpacked/out); prints each match with its file
 scripts/orca-call.cjs <method> [json]  # call an internal method of the running Orca, print its result as JSON; read-only methods only, it is the user's live app
 git config core.hooksPath .githooks   # once per clone: the pre-commit hook runs check.sh

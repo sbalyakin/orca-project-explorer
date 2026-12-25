@@ -1,6 +1,6 @@
-// Made-up projects and agents for the headless panel (`scripts/panel.mjs`).
+// Made-up projects, tabs and agents for the headless panel (`scripts/panel.mjs`) and the store screenshots (`scripts/screenshots.mjs`).
 // The plugin itself never imports this.
-import type { AgentText, ProjectTree } from './types'
+import type { AgentText, InstalledAgent, ModelCatalog, ProjectTree, TabAgent, WorkspaceTab, WorkspaceTabs } from './types'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -272,5 +272,61 @@ export function demoTexts(): Record<string, AgentText> {
       title: 'Add keyboard shortcuts reference',
       message: 'Published updated navigation guide and search index.'
     }
+  }
+}
+
+const tab = (kind: WorkspaceTab['kind'], id: string, title: string, rest: Partial<WorkspaceTab> = {}): WorkspaceTab => ({ kind, id, worktree: 'demo', title, ...rest })
+const file = (path: string, rest: Partial<WorkspaceTab> = {}): WorkspaceTab =>
+  tab('file', `file:${path}`, path.slice(path.lastIndexOf('/') + 1), { filePath: `/demo/${path}`, relativePath: path, local: true, ...rest })
+
+export function demoTabs(now: number = Date.now()): WorkspaceTabs {
+  return {
+    'demo:web-platform:auth': [
+      tab('chat', 'chat:pkce', 'Add PKCE verifier to OAuth flow', { agent: 'claude', sessionId: 'pkce', state: 'working', activeAt: now - 15_000, color: '#3b82f6', pinned: true, active: true }),
+      tab('chat', 'chat:refresh', 'Try rotating refresh tokens', { agent: 'claude', sessionId: 'refresh', state: 'done', forked: true, unread: true, activeAt: now - 6 * MIN, color: '#a855f7' }),
+      tab('chat', 'chat:review', 'Review the token storage', { agent: 'codex', sessionId: 'review', state: 'done', activeAt: now - 25 * MIN }),
+      tab('terminal', 'term:dev', 'npm run dev', { terminal: 'term_dev', running: ['node'], color: '#22c55e' }),
+      tab('browser', 'web:login', 'Sign in · localhost:3000', { pageId: 'login' }),
+      file('src/auth/pkce.ts', { git: 'A' }),
+      file('src/auth/session.ts', { git: 'M', unsaved: true })
+    ],
+    'demo:api-gateway': [
+      tab('chat', 'chat:limiter', 'Per-tenant sliding window limiter', { agent: 'codex', sessionId: 'limiter', state: 'done', unread: true, activeAt: now - 12 * MIN }),
+      tab('terminal', 'term:redis', 'redis-cli monitor', { terminal: 'term_redis', running: ['redis-cli'] }),
+      file('limits/window.lua', { git: 'M' })
+    ],
+    'demo:ai-copilot': [
+      tab('terminal', 'term:evals', 'Stream partial tool-call arguments', { terminal: 'term_evals', agent: 'claude', paneKey: 'evals' }),
+      file('README.md')
+    ]
+  }
+}
+
+/** The agents of `demoTabs` that run in a terminal. */
+export function demoAgents(now: number = Date.now()): TabAgent[] {
+  return [{ paneKey: 'evals', state: 'waiting', updatedAt: now - 2 * MIN }]
+}
+
+export function demoInstalled(): InstalledAgent[] {
+  return [
+    { id: 'claude', name: 'Claude' },
+    { id: 'codex', name: 'Codex' },
+    { id: 'opencode', name: 'OpenCode' },
+    { id: 'cursor', name: 'Cursor' },
+    { id: 'pi', name: 'Pi' }
+  ]
+}
+
+export function demoModels(now: number = Date.now()): ModelCatalog {
+  const efforts = ['low', 'medium', 'high', 'xhigh', 'max']
+  return {
+    agent: 'claude',
+    models: [
+      { id: 'opus', label: 'Opus', efforts, defaultEffort: 'high', isDefault: true },
+      { id: 'sonnet', label: 'Sonnet', efforts, defaultEffort: 'high' },
+      { id: 'haiku', label: 'Haiku', efforts: [] }
+    ],
+    fetchedAt: now,
+    supported: true
   }
 }

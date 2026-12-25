@@ -24,5 +24,7 @@ Facts keep their original dates. The manifest, worker and panel facts stay in `p
 
 ## Releasing
 
+- Store images: `node scripts/screenshots.mjs` redraws the cover and all slides in `images/` without touching the running Orca; look at them before a commit. Orca lists at most 6 screenshots (`Screenshots, at most 6.` in the 1.4.321 bundle), so a new scene replaces an old one, in `orca-plugin.json` too.
+  - No `theme` on them there: Orca shows a screenshot with one only under a light or dark theme, so half of the scenes would be missing (2026-12-25).
 - The registry (`orca.dev/plugins/...`) reads the version from `orca-plugin.json`, not from the tag name. Bump `version` first, commit, then tag `v<version>` on that commit and push the tag (2026-12-10).
 - A tag whose manifest still holds an already listed version is refused: `tag v0.1.11 moved: version 0.1.10 was first listed at commit 36f6810... publish a new version instead`. A listed version cannot be re-pointed; publish the next version. `v0.1.11` was lost this way and `0.1.12` replaced it (2026-12-10).

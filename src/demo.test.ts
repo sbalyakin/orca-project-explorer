@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { demoTexts, demoTree } from './demo'
+import { demoAgents, demoTabs, demoTexts, demoTree } from './demo'
 import { isOpenable, type TreeNode, type WorkspaceNode } from './types'
 
 function collectOpenable(nodes: TreeNode[]): WorkspaceNode[] {
@@ -23,4 +23,12 @@ test('demoTree and demoTexts cover all openable workspaces with relative timesta
     assert.ok(texts[ws.workspaceId]?.message, `missing message for ${ws.workspaceId}`)
     assert.ok(typeof ws.activeAt === 'number' && ws.activeAt <= now)
   }
+})
+
+test('demo tabs stand under workspaces of the demo tree, and every demo agent has its terminal', () => {
+  const ids = new Set(collectOpenable(demoTree().nodes).map((ws) => ws.workspaceId))
+  const tabs = demoTabs()
+  for (const id of Object.keys(tabs)) assert.ok(ids.has(id), `no workspace ${id}`)
+  const panes = Object.values(tabs).flat().map((tab) => tab.paneKey)
+  for (const { paneKey } of demoAgents()) assert.ok(panes.includes(paneKey), `no terminal for ${paneKey}`)
 })

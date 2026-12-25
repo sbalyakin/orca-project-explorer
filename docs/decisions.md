@@ -11,6 +11,8 @@
 
 ## Rejected
 
+- Demo mode in the plugin (the `.orca/demo` flag, dropped 2026-12-25): it existed only so `orca plugin shot` could photograph made-up projects, and that command cannot click in an HTML panel, so menus and drags were out of reach. The headless panel draws the store images now; `src/demo.ts` holds its data.
+- Each store screenshot in both themes (dropped 2026-12-25, user decision): with a limit of 6 it left room for only 3 scenes.
 - Hook or settings hack to choose model and effort: unnecessary, `orca agent launch` takes them.
 - Loading remote favicons (Google) over the network from the panel: it has no network. Orca's ready images (data URIs) work, and browser tab rows use them (`tabs.md`, `faviconUrl`).
 - Fast toggle: no CLI flag.
