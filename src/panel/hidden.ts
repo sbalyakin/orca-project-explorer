@@ -14,10 +14,9 @@ export function isHiddenCopy(key: string): boolean {
   return key.startsWith(HIDDEN_PREFIX)
 }
 
-/** Every workspace, even a hidden linked checkout, offers New tab; a tab only what Orca can do to it. */
+/** Every workspace, even a hidden linked checkout, offers New tab, and every tab its ID to copy. */
 export function hasRowActions(node: RowNode): boolean {
-  if (node.kind === 'tab') return node.canRename || node.canPin || node.close !== 'never'
-  return node.kind === 'workspace' || node.userGroup === true
+  return node.kind === 'tab' || node.kind === 'workspace' || node.userGroup === true
 }
 
 /** Strips `hidden:` and `fav:` prefixes to get the underlying project/workspace key. */

@@ -197,6 +197,10 @@ export type WorkspaceTab = {
   terminal?: string
   /** Set when Orca saw something running in a pane: the programs it could name, maybe none. */
   running?: string[]
+  /** A browser tab's page, as `orca` page commands take it. */
+  pageId?: string
+  /** A file tab's full path. */
+  filePath?: string
   /** A browser tab's site icon, as a `data:image/` URI. */
   favicon?: string
   /** A file tab's icon from the icon theme chosen in Orca, as a `data:image/` URI. */

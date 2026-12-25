@@ -304,7 +304,7 @@ export type TabMenuOptions = {
   /** Present for a tab with a finished agent. */
   markRead?: { unread: boolean; onToggle: () => void }
   pin?: { active: boolean; onToggle: () => void }
-  onCopyId?: () => void
+  onCopyId: () => void
   onCopySessionId?: () => void
   onRename?: () => void
   onClose?: () => void
@@ -318,8 +318,7 @@ export function buildTabMenu({ onOpen, markRead, pin, onCopyId, onCopySessionId,
   const tab: PlainEntry[] = [['open', 'Open', onOpen]]
   if (markRead) tab.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', markRead.onToggle])
   if (pin) tab.push([pin.active ? 'unpin' : 'pin', pin.active ? 'Unpin' : 'Pin', pin.onToggle])
-  const copy: PlainEntry[] = []
-  if (onCopyId) copy.push(['copy', 'Copy Tab ID', onCopyId])
+  const copy: PlainEntry[] = [['copy', 'Copy Tab ID', onCopyId]]
   if (onCopySessionId) copy.push(['copy', 'Copy Session ID', onCopySessionId])
   const menu = buildPlainMenu(tab, copy, onClose ? [['close', 'Close', onClose]] : [], onRename ? [['edit', 'Rename', onRename]] : [])
   if (color) addColorRow(menu, 'Tab Color', color)

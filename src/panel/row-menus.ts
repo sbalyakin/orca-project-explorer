@@ -309,14 +309,14 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }
           }
         : {}),
-      ...(reference
+      onCopyId: () => {
+        popover.close()
+        void run(async () => {
+          if (!copyText(reference)) throw new Error('Could not copy the ID')
+        })
+      },
+      ...(node.hasAgent
         ? {
-            onCopyId: () => {
-              popover.close()
-              void run(async () => {
-                if (!copyText(reference)) throw new Error('Could not copy the ID')
-              })
-            },
             onCopySessionId: () => {
               popover.close()
               void run(async () => {

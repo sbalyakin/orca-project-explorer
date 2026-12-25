@@ -39,8 +39,10 @@ export type TabNode = {
   canPin: boolean
   /** As in Orca, whose files and browser tabs have no colour. */
   canColor: boolean
-  /** What `Copy Tab ID` copies; only a tab with an agent has it. */
-  reference?: string
+  /** What `Copy Tab ID` copies. */
+  reference: string
+  /** Whether the tab has an agent, whose own ID `Copy Session ID` copies. */
+  hasAgent: boolean
   /** Decides both the row's cross and the menu's `Close`; `confirm` asks first, since closing stops a process or a turn. A pinned tab is asked about always. */
   close: 'never' | 'now' | 'confirm' | 'check'
   /** The programs running in a terminal without an agent, maybe none named; an agent's own mark or age says more. */
@@ -74,9 +76,15 @@ export function terminalCloseNote(programs: readonly string[]): string {
     : 'Stops everything running in this terminal, in all its panes.'
 }
 
-/** The text Orca's own `Copy ID` (`Copy Tab ID` in its tab bar) gives for an agent's tab (`formatTabReference`), so another agent can find it. The tab list names a chat `agent-session:<session id>`, Orca's window as below (a few chats differ). */
-function tabReference({ kind, id, sessionId }: WorkspaceTab): string {
-  return [`orcaTabId: ${kind === 'chat' && sessionId ? `structured-agent-session-${sessionId}` : id}`, `tabKind: ${kind}`, ...(sessionId ? [`orcaSessionId: ${sessionId}`] : [])].join('\n')
+/** The text Orca's own `Copy ID` (`Copy Tab ID` in its tab bar) gives for a tab, so an agent can find it. Orca calls a file tab `editor`. The tab list names a chat `agent-session:<session id>`, Orca's window as below (a few chats differ). */
+function tabReference({ kind, id, sessionId, pageId, filePath }: WorkspaceTab): string {
+  return [
+    `orcaTabId: ${kind === 'chat' && sessionId ? `structured-agent-session-${sessionId}` : id}`,
+    `tabKind: ${kind === 'file' ? 'editor' : kind}`,
+    ...(pageId ? [`browserPageId: ${pageId}`] : []),
+    ...(filePath ? [`filePath: ${filePath}`] : []),
+    ...(sessionId ? [`orcaSessionId: ${sessionId}`] : [])
+  ].join('\n')
 }
 
 /** Only what Orca can do to the tab. A file's unsaved edits are checked at the close itself. */
@@ -120,8 +128,9 @@ function tabNode(parent: WorkspaceNode, tab: WorkspaceTab, { agents, panes }: Ta
     ...tabActions(tab),
     canPin: tab.kind !== 'other',
     canColor: tab.kind === 'chat' || tab.kind === 'terminal',
+    reference: tabReference(tab),
     // `agent` is the shown pane's; a split terminal may have one in another pane.
-    ...(tab.kind === 'chat' || agents.some(({ paneKey }) => paneKey.startsWith(`${tab.id}:`)) ? { reference: tabReference(tab) } : {}),
+    hasAgent: tab.kind === 'chat' || agents.some(({ paneKey }) => paneKey.startsWith(`${tab.id}:`)),
     ...(tab.running && !agent ? { running: tab.running } : {}),
     ...(activeAt ? { activeAt } : {}),
     ...(agent?.message ? { message: agent.message } : {})

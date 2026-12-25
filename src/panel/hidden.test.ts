@@ -28,10 +28,10 @@ function folder(key: string, label: string, children: (GroupNode | WorkspaceNode
   return { kind: 'group', key, label, children }
 }
 
-test('a terminal Orca has not started still has a menu, a tab of an unknown kind has none', () => {
+test('a terminal Orca has not started still has a menu, and so does a tab of an unknown kind', () => {
   const tab = (kind: 'terminal' | 'other') => ({ kind, id: kind, worktree: 'r::/x', title: kind })
   const nodes = shownTabs(ws('w', 'app'), { ...NO_TABS, byWorkspace: { w: [tab('terminal'), tab('other')] } })
-  assert.deepEqual(nodes.map(hasRowActions), [true, false])
+  assert.deepEqual(nodes.map(hasRowActions), [true, true])
 })
 
 test('parseHidden validates stored keys as unique non-empty canonical strings', () => {

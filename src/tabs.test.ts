@@ -100,6 +100,11 @@ test('markdown is a file, an unknown type is kept as other, and a tab without a 
   ])
 })
 
+test('a browser tab names its page and a file tab its path, for the copied tab ID', async () => {
+  const tabs = [browser('b1', { browserPageId: 'p1' }), browser('b2', { browserPageId: null }), { type: 'markdown', id: 'm', title: 'a.md', filePath: '/x/a.md' }]
+  assert.deepEqual((await appTabs(tabs)).map(({ pageId, filePath }) => [pageId, filePath]), [['p1', undefined], [undefined, undefined], [undefined, '/x/a.md']])
+})
+
 test('a file with edits not saved yet is marked', async () => {
   const tabs = [{ type: 'markdown', id: 'm', title: 'README.md', isDirty: true }, { type: 'file', id: 'f', title: 'a.ts', isDirty: false }]
   assert.deepEqual((await appTabs(tabs)).map(({ unsaved }) => unsaved), [true, undefined])

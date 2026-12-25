@@ -109,7 +109,13 @@ function diffFields({ mode, diffSource }: Raw, title: string): Partial<Workspace
 
 function plainTab(entry: Raw, id: string, worktree: string): WorkspaceTab {
   const kind = KINDS[text(entry.type)] ?? 'other'
-  return { kind, id, worktree, title: text(entry.title), ...(kind === 'chat' ? chatFields(entry) : {}), ...(kind === 'browser' ? faviconField(entry) : {}), ...(kind === 'file' ? diffFields(entry, text(entry.title)) : {}) }
+  const tab = { kind, id, worktree, title: text(entry.title) }
+  const pageId = text(entry.browserPageId)
+  const filePath = text(entry.filePath)
+  if (kind === 'chat') return { ...tab, ...chatFields(entry) }
+  if (kind === 'browser') return { ...tab, ...(pageId ? { pageId } : {}), ...faviconField(entry) }
+  if (kind === 'file') return { ...tab, ...(filePath ? { filePath } : {}), ...diffFields(entry, tab.title) }
+  return tab
 }
 
 /** The path of a file tab in its workspace, or ''. A combined diff stands for many files, so it has no mark of one. */

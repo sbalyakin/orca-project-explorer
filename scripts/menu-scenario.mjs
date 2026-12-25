@@ -141,10 +141,17 @@ const CASES = [
 
   ['the menu of a tab without an agent', TABS, async (page) => {
     await openMenu(page, tabKey(TERMINAL))
-    same(await items(page), ['Open', 'Pin', '-', 'Close', '-', 'Rename', 'Tab Color', ''], 'the items of a terminal')
+    same(await items(page), ['Open', 'Pin', '-', 'Copy Tab ID', '-', 'Close', '-', 'Rename', 'Tab Color', ''], 'the items of a terminal')
     await page.keyboard.press('Escape')
     await openMenu(page, tabKey(PINNED))
-    same(await items(page), ['Open', 'Unpin', '-', 'Close'], 'the items of a pinned page')
+    same(await items(page), ['Open', 'Unpin', '-', 'Copy Tab ID', '-', 'Close'], 'the items of a pinned page')
+    await page.keyboard.press('Escape')
+    await openMenu(page, tabKey(FILE))
+    same(await items(page), ['Open', 'Pin', '-', 'Copy Tab ID', '-', 'Close'], 'the items of a file')
+    // `window` hears the event after the panel's own listener on `document` has filled it.
+    await page.evaluate(() => window.addEventListener('copy', (event) => (window.copied = event.clipboardData.getData('text/plain'))))
+    await pick(page, 'Copy Tab ID')
+    same(await page.evaluate(() => window.copied), 'orcaTabId: f1\ntabKind: editor', 'the copied text')
   }],
 
   ['the menu of a user group', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
