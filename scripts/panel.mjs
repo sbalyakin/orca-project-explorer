@@ -33,10 +33,16 @@ function tools() {
   return { esbuild: require('esbuild'), chromium: require('playwright-core').chromium }
 }
 
-// Stand-in colours: Orca passes its own theme to the live panel.
+// Orca's built-in themes, copied from its `main.css` (1.4.321, 2026-12-25); the live panel gets the user's own theme.
 const COLORS = {
-  dark: { background: '#1e1e1e', foreground: '#eee', muted: '#333', 'muted-foreground': '#999', accent: '#383838', 'accent-foreground': '#eee', popover: '#252525', 'popover-foreground': '#eee', border: '#444', input: '#444', ring: '#48f', primary: '#eee', 'primary-foreground': '#111', destructive: '#e55' },
-  light: { background: '#fff', foreground: '#222', muted: '#eee', 'muted-foreground': '#777', accent: '#e8e8e8', 'accent-foreground': '#222', popover: '#fff', 'popover-foreground': '#222', border: '#ddd', input: '#ddd', ring: '#888', primary: '#111', 'primary-foreground': '#fff', destructive: '#c33' }
+  dark: { background: '#0a0a0a', foreground: '#f0f0f0', card: '#171717', 'card-foreground': '#f0f0f0', popover: '#171717', 'popover-foreground': '#f0f0f0', primary: '#e5e5e5', 'primary-foreground': '#171717', secondary: '#262626', 'secondary-foreground': '#f0f0f0', muted: '#262626', 'muted-foreground': '#acacac', accent: '#404040', 'accent-foreground': '#f0f0f0', destructive: '#ff6568', border: '#ffffff12', input: '#ffffff26', ring: '#737373' },
+  light: { background: '#fff', foreground: '#0a0a0a', card: '#fff', 'card-foreground': '#0a0a0a', popover: '#fff', 'popover-foreground': '#0a0a0a', primary: '#171717', 'primary-foreground': '#fafafa', secondary: '#f5f5f5', 'secondary-foreground': '#171717', muted: '#f5f5f5', 'muted-foreground': '#696969', accent: '#f5f5f5', 'accent-foreground': '#171717', destructive: '#e40014', border: '#e5e5e5', input: '#e5e5e5', ring: '#a1a1a1' }
+}
+
+/** Orca's left sidebar under those themes, as the worker's `theme.get` answers. */
+const SIDEBAR = {
+  dark: { background: '#2a2a2a', accent: '#353535', active: null, activeBorder: null },
+  light: { background: '#f5f5f5', accent: '#eaeaea', active: null, activeBorder: null }
 }
 
 /** Runs in the page before the panel's modules. */
@@ -78,7 +84,7 @@ export async function openPanel({ theme = 'dark', width = 360, height = 700, sca
   const bundle = await esbuild.build({ entryPoints: [join(ROOT, 'src', 'panel', 'main.ts')], bundle: true, format: 'esm', write: false, logLevel: 'error', tsconfigRaw: '{}' })
   const colors = Object.entries(COLORS[theme]).map(([name, value]) => `--orca-${name}:${value}`).join(';')
   const head = readFileSync(join(ROOT, 'src', 'panel', 'index.html'), 'utf8').replace('./main.ts', './main.js')
-  const html = `<!doctype html><html class="${theme}" style="${colors};--orca-radius:8px"><head><meta charset="utf-8">${head}</head><body></body></html>`
+  const html = `<!doctype html><html class="${theme}" style="${colors};--orca-radius:.625rem"><head><meta charset="utf-8">${head}</head><body></body></html>`
 
   const browser = await chromium.launch({ executablePath: findChromium() })
   try {
@@ -90,7 +96,7 @@ export async function openPanel({ theme = 'dark', width = 360, height = 700, sca
         ? route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text })
         : route.fulfill({ contentType: 'text/html', body: html })
     )
-    const defaults = { 'tree.load': tree, 'tree.status': tree, 'tabs.load': {}, 'agents.text': { texts: {}, agents: [] }, 'agents.installed': [] }
+    const defaults = { 'tree.load': tree, 'tree.status': tree, 'tabs.load': {}, 'agents.text': { texts: {}, agents: [] }, 'agents.installed': [], 'theme.get': SIDEBAR }
     await page.addInitScript(standInHost, { replies: { ...defaults, ...replies }, storage })
     await page.goto(URL_ROOT)
     await page.locator('.row').first().waitFor({ timeout: 10_000 }).catch((error) => {
