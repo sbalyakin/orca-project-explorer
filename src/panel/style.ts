@@ -1,16 +1,5 @@
 import { GEIST_URL } from './font-data'
 
-// A workspace and its tabs are sibling rows, so "the same group" means: no other kind of row stands between the two.
-// Hover and an open menu get selectors of their own, since each may be in a different group.
-const LIT = [':hover', '.menu-target']
-const litBelow = (lit: string) => `:has(~ .row.tab${lit}):not(:has(~ .row:not(.tab) ~ .row.tab${lit}))`
-const LIT_WORKSPACE = LIT.map((lit) => `.row:not(.tab, .current)${litBelow(lit)}`).join(', ')
-const LIT_TABS = LIT.flatMap((lit) => [
-  `.row.tab${lit}`,
-  `.row${lit} ~ .row.tab:not(.row${lit} ~ .row:not(.tab) ~ .row)`,
-  `.row.tab${litBelow(lit)}`
-]).map((row) => `${row}:not(.in-current) .tab-panel`).join(', ')
-
 // Styled only from Orca's `--orca-*` theme variables, so a theme change needs no reload.
 // Orca's own font (Geist) is bundled: the host does not pass `--font-sans` to panels.
 export const CSS = `
@@ -214,8 +203,7 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
 .row.tab.current-tab:is(:hover, .menu-target)::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 15%, transparent); }
 /* Another workspace's row or tab under the pointer lights the whole group, in the shape of the open workspace's card. */
 .row:not(.tab):has(+ .row.tab) { border-radius: 8px 8px 0 0; }
-${LIT_WORKSPACE} { background: var(--hover-tint); }
-${LIT_TABS} { background: var(--hover-tint); }
+.row.lit:not(.tab, .current), .row.tab.lit:not(.in-current) .tab-panel { background: var(--hover-tint); } /* lightGroups in view.ts */
 .guide.visible { border-color: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
 .guide.subtle { border-color: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 .twistie, .glyph { display: grid; place-items: center; flex: none; width: 16px; height: 16px; }

@@ -624,6 +624,22 @@ const CASES = [
     same(await focused(page), 'Projects', 'the focus after a click on the message')
   }],
 
+  ['the pointer and an open menu light a workspace with all its tabs', TABS, async (page) => {
+    const group = [ROUTER, ...TABS.replies['tabs.load'][ROUTER].map(tabKey)]
+    const lit = () => page.locator('.row.lit').evaluateAll((rows) => rows.map((el) => el.dataset.key))
+    await row(page, tabKey(TERMINAL)).hover()
+    same(await lit(), group, 'the rows lit from a tab')
+    await row(page, DOCS).hover()
+    same(await lit(), [DOCS], 'the rows lit from a row without tabs')
+    await openMenu(page, ROUTER)
+    await page.mouse.move(5, 5)
+    await frames(page, 2)
+    same(await lit(), group, 'the rows lit by the menu')
+    await page.keyboard.press('Escape')
+    await frames(page, 2)
+    same(await lit(), [], 'the rows lit after the menu')
+  }],
+
   ['Shift+F10 opens the menu of the selected row', {}, async (page) => {
     await page.locator('.projects-section .tree').focus()
     await page.keyboard.press('Home')

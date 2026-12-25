@@ -193,6 +193,22 @@ export function refreshRowMarks(container: HTMLElement, rows: readonly Row[], be
   })
 }
 
+/**
+ * Lights the whole group, a workspace and its tabs, of the row under the pointer and of the menu's row.
+ * Not in CSS: `:has(~ …:hover)` over sibling rows costs every pointer move time quadratic in their number (docs/timing.md).
+ */
+export function lightGroups(container: HTMLElement): void {
+  const lit = new Set<Element>()
+  for (const row of container.querySelectorAll('.row:is(:hover, .menu-target)')) {
+    let head = row
+    while (head.classList.contains('tab') && head.previousElementSibling) head = head.previousElementSibling
+    lit.add(head)
+    for (let tab = head.nextElementSibling; tab?.classList.contains('tab'); tab = tab.nextElementSibling) lit.add(tab)
+  }
+  for (const row of container.querySelectorAll('.row.lit')) if (!lit.has(row)) row.classList.remove('lit')
+  for (const row of lit) row.classList.add('lit')
+}
+
 function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   const { node } = row
   const el = document.createElement('div')

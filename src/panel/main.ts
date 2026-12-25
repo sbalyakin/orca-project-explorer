@@ -26,7 +26,7 @@ import { hiddenTabKinds, NO_TABS, tabReader, type TabNode, type TabsView } from 
 import { shrinkImages } from './thumbs'
 import { installTooltips, setTip } from './tooltip'
 import { signatureOf, treeReader } from './tree-reader'
-import { createStatusMark, refreshAges, refreshRowMarks, renderMessage, renderRows, type ViewState } from './view'
+import { createStatusMark, lightGroups, refreshAges, refreshRowMarks, renderMessage, renderRows, type ViewState } from './view'
 
 /** Bump the version when `ProjectTree` changes shape, so an old cache is not drawn. */
 const TREE_KEY = 'tree:v2' // v1 had no primary child under a project with worktrees
@@ -425,6 +425,7 @@ function drawSection(view: SectionView, section: GroupNode | null, needle: strin
 }
 
 function syncSelection(scrollToSelected: boolean): void {
+  lightGroups(scrollEl)
   const selected = scrollEl.querySelector('.row.selected')
   if (!selected) {
     treeEl.removeAttribute('aria-activedescendant')
@@ -775,6 +776,8 @@ scrollEl.addEventListener('click', (event) => {
   }
   activate(row)
 })
+
+for (const type of ['pointerover', 'pointerleave']) scrollEl.addEventListener(type, () => lightGroups(scrollEl))
 
 scrollEl.addEventListener('contextmenu', (event) => {
   event.preventDefault()
