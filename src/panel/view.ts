@@ -7,7 +7,7 @@ import { classifyDraggable, dragContainer } from './drag-drop'
 import { canonicalKey, isInFavoriteGroup } from './favorites'
 import { groupPaint } from './group-color'
 import { hasRowActions, isHiddenCopy } from './hidden'
-import { agentIcon, browserIcon, icon, imageIcon, projectIcon, terminalIcon, type IconName } from './icons'
+import { agentIcon, browserIcon, icon, imageIcon, projectIcon, runningIcon, terminalIcon, type IconName } from './icons'
 import { fileTypeIcon } from './file-type-icons'
 import { rowLayout } from './layout'
 import { isCurrentRow, isInCurrentCard, latestActiveAt, matchRowKeys, isUnreadRow, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
@@ -348,7 +348,7 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   if (row.attention !== 'none' || (node.kind === 'tab' && node.running)) {
     const status = document.createElement('span')
     status.className = node.kind === 'tab' ? 'tab-status' : 'status'
-    status.appendChild(row.attention !== 'none' ? createStatusMark(row.attention) : runningMark())
+    status.appendChild(row.attention !== 'none' ? createStatusMark(row.attention) : runningIcon())
     end.appendChild(status)
   } else if (node.kind === 'tab' && node.tab.unsaved) {
     const dot = document.createElement('span')
@@ -443,13 +443,6 @@ export function createStatusMark(attention: Attention): Element {
   const dot = document.createElement('span')
   dot.className = `dot ${attention}`
   return dot
-}
-
-/** Something runs in a terminal without an agent. */
-function runningMark(): Element {
-  const mark = icon('running')
-  mark.classList.add('running-mark')
-  return mark
 }
 
 export function renderRows(container: HTMLElement, rows: readonly Row[], state: ViewState, idPrefix = 'row'): void {

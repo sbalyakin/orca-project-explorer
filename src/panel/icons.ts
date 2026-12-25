@@ -70,7 +70,6 @@ const PANEL_ICONS = {
   fileChart: 'FileChartColumn',
   fileLock: 'FileLock',
   appWindow: 'AppWindow',
-  running: 'Activity',
   fork: 'GitFork',
   pin: 'Pin',
   unpin: 'PinOff',
@@ -106,7 +105,7 @@ export function icon(name: IconName): SVGSVGElement {
 
 // ---------------------------------------------------------------- agents
 
-/** Only for Orca's own static icons (build.py and below), parsed as XML, never built from user input. */
+/** Only for static icons (Orca's from build.py, and those below), parsed as XML, never built from user input. */
 function staticSvg(svg: string): Element {
   const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
   const node = document.importNode(parsed, true)
@@ -121,6 +120,17 @@ const TERMINAL_TILE =
 
 export function terminalIcon(): Element {
   return staticSvg(TERMINAL_TILE)
+}
+
+/** Something runs in a terminal: three equalizer bars, the panel's own drawing. */
+const RUNNING_BARS =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" aria-hidden="true">' +
+  '<path d="M4 9v6M12 4v16M20 7v10"/></svg>'
+
+export function runningIcon(): Element {
+  const mark = staticSvg(RUNNING_BARS)
+  mark.setAttribute('class', 'running-mark')
+  return mark
 }
 
 /** A browser tab's site icon; Orca's blue globe without one, or when its image is broken. */

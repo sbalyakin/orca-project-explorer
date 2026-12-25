@@ -261,9 +261,8 @@ html.dark .project-badge.project-letters { background: var(--mark-bg-dark); colo
 .failed-mark { width: 12px; height: 12px; color: var(--orca-destructive); }
 /* Orca's Activity glyph for a monitoring agent, in --agent-working-text like the spinner (--spin below). */
 .monitoring-mark { width: 12px; height: 12px; color: var(--spin); }
-/* Tailwind's green-600, green-500 in dark. */
-.running-mark { width: 12px; height: 12px; color: oklch(62.7% 0.194 149.214); }
-html.dark .running-mark { color: oklch(72.3% 0.219 149.579); }
+/* Grey, so that colour stays with the marks that ask for attention. */
+.running-mark { width: 12px; height: 12px; color: color-mix(in srgb, var(--orca-muted-foreground) 75%, transparent); }
 html.dark .permission-mark { color: oklch(70.5% 0.213 47.604); }
 /* Orca's dot on a file tab with unsaved edits. */
 .unsaved-dot { width: 6px; height: 6px; border-radius: 50%; background: color-mix(in srgb, var(--orca-foreground) 60%, transparent); }
