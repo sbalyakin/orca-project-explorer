@@ -1,10 +1,13 @@
 // Workspace metadata commands of the `orca` CLI that have no plugin host method.
 import { endedError } from './catalog/run'
 import { callOrCli, mayHaveHappened, type OrcaLink } from './orca-link'
-import { CHANGED_FILES_NOTE } from './types'
+import { CHANGED_FILES_NOTE, type WorkspaceDetails } from './types'
 
 /** Below `DELETE_REQUEST_TIMEOUT_MS`, so the panel still gets the worker's reason. */
 export const DELETE_TIMEOUT_MS = 110_000
+
+/** Below the 30 s of a panel request, for the same reason. */
+const DETAILS_TIMEOUT_MS = 15_000
 
 /** Turns a `workspace.list` id into the `--worktree` selector `orca` accepts. */
 export function worktreeSelector(workspaceId: string): string {
@@ -39,6 +42,21 @@ export async function setWorkspaceUnread(link: OrcaLink, workspaceId: string, un
   // The CLI changes a folder workspace by another method, after a check of its own.
   if (worktree.startsWith('folder:')) await link.cli(args, fallback)
   else await callOrCli(link, 'worktree.set', { worktree, isUnread: unread, ...(unread ? {} : { acknowledgeAttention: true }), noParent: false }, args, fallback)
+}
+
+export async function setWorkspaceDetails(link: OrcaLink, workspaceId: string, { comment, issue, pullRequest }: WorkspaceDetails): Promise<void> {
+  const flags = [
+    // One argument, so a leading `--` is not read as an option.
+    ...(comment === undefined ? [] : [`--comment=${comment}`]),
+    ...(issue === undefined ? [] : ['--issue', String(issue)]),
+    ...(pullRequest === undefined ? [] : ['--pr', String(pullRequest)])
+  ]
+  const args = ['worktree', 'set', '--worktree', worktreeSelector(workspaceId), ...flags, '--json']
+  await link.cli(args, 'Could not save the details', DETAILS_TIMEOUT_MS).catch((error: Error) => {
+    const ended = endedError(error, DETAILS_TIMEOUT_MS)
+    if (ended === error && !mayHaveHappened(error)) throw error
+    throw new Error(`Could not save the details: ${ended.message.replace(/\.$/, '')}. Orca may still have saved them.`)
+  })
 }
 
 export async function deleteWorkspace(link: OrcaLink, workspaceId: string, force: boolean): Promise<void> {

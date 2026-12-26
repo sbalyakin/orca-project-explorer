@@ -1,9 +1,10 @@
 // What the row menu reads and changes of a workspace, through Orca's internal calls and the `orca` CLI. Undocumented calls:
-// docs/workspace-calls.md has their shapes and the answers they were checked with.
+// docs/workspace-calls.md and docs/windows.md have their shapes and the answers they were checked with.
 import { endedError } from './catalog/run'
 import { descendantsOf, type LinkedWorkspace } from './lineage'
 import { readApplications } from './open-in'
 import { callOrCli, mayHaveHappened, readList, type OrcaLink } from './orca-link'
+import { workspaceSuffix } from './titles'
 import { DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type OpenInApplication, type SleepAnswer, type SleepTarget, type WindowDestination, type WorkspaceMenuState } from './types'
 import { DELETE_TIMEOUT_MS, worktreeSelector } from './worktree'
 
@@ -11,6 +12,7 @@ type Raw = Record<string, unknown>
 
 const isRaw = (value: unknown): value is Raw => typeof value === 'object' && value !== null
 const rows = (value: unknown): Raw[] => (Array.isArray(value) ? value.filter(isRaw) : [])
+const isLink = (value: unknown): value is number | null => value === null || typeof value === 'number'
 const isFolder = (workspaceId: string): boolean => workspaceId.startsWith('folder:')
 const isIdentity = (workspaceId: string): boolean => workspaceId.startsWith('identity:')
 
@@ -155,6 +157,7 @@ export async function readMenuState(link: OrcaLink, workspaceIds: readonly strin
     const entry = isFolder(workspaceId) ? lists.folders?.find(({ id }) => `folder:${id}` === workspaceId) : findWorktree(lists.worktrees ?? [], workspaceId)
     const orcaKey = isIdentity(workspaceId) ? entry?.id : workspaceId
     const error = entry?.firstAgentMessageRenameError
+    const hasLinks = workspaceSuffix(workspaceId) === ''
     const descendants = findDescendants(lists, workspaceId)
     const windows = typeof orcaKey === 'string' ? await readWindows(link, orcaKey, windowsMs) : null
     const openIn = await applications
@@ -163,6 +166,10 @@ export async function readMenuState(link: OrcaLink, workspaceIds: readonly strin
       ...(isRaw(mutes) && typeof orcaKey === 'string' ? { muted: mutes[orcaKey] === true } : {}),
       ...(entry && board.length > 0 ? { status: { board, current: statusOn(board, entry.workspaceStatus) } } : {}),
       ...(typeof error === 'string' && error ? { renameError: error } : {}),
+      ...(typeof entry?.comment === 'string' ? { comment: entry.comment } : {}),
+      // `worktree.list` has the link fields of a folder project's workspace too, but no folder workspace is offered links.
+      ...(hasLinks && isLink(entry?.linkedIssue) ? { issue: entry.linkedIssue } : {}),
+      ...(hasLinks && isLink(entry?.linkedPR) ? { pullRequest: entry.linkedPR } : {}),
       ...(descendants ? { descendants: descendants.map((workspace) => workspace.workspaceId) } : {}),
       ...(windows ? { windows } : {}),
       ...(openIn.length > 0 ? { openIn } : {})

@@ -276,7 +276,7 @@ export function navigate(rows: readonly Row[], selectedKey: string | null, key: 
 }
 
 /**
- * Whether a workspace row offers `Edit Details…`. A rename shows only on a row that draws the workspace's own name:
+ * Whether `Edit Details…` of a workspace row offers the name. A rename shows only on a row that draws the workspace's own name:
  * a project row and the `primary` child draw the project's name instead.
  */
 export function canRename(node: WorkspaceNode): boolean {

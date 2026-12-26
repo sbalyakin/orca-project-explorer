@@ -17,7 +17,8 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/group-drag.md` | Changing how project rows are dragged: drops into, out of and inside groups, a new group by a drop, the insertion line, the drag chip |
 | `docs/tab-rows.md` | Changing where tab rows stand, how they fold, or their look: the card, the line, size, hover, the active tab |
 | `docs/tab-marks.md` | Changing a tab's icon or marks: pin, colour flag, file icon, git letter, unsaved dot, fork, running terminal |
-| `docs/workspace-calls.md` | Changing how a workspace is pinned, muted, put to sleep, moved to a board status or between windows, how its descendants are found, or what its menu reads from Orca; before you pass a workspace id to an internal call |
+| `docs/workspace-calls.md` | Changing how a workspace is pinned, muted, put to sleep or moved to a board status, how its comment and links are saved, how its descendants are found, or what its menu reads from Orca; before you pass a workspace id to an internal call |
+| `docs/windows.md` | Changing how a workspace is moved between Orca's windows or its window is shown |
 | `docs/open-in.md` | Changing where the applications of `Open in` are read, how one is found and started, or what its process gets |
 | `docs/tab-menu.md` | Changing a tab row's menu, when it has a cross, or whether the filter sees tabs |
 | `docs/tab-close.md` | Changing what is asked before a tab closes |

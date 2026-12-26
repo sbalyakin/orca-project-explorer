@@ -67,7 +67,8 @@ export function parseOrcaJsonError(stdout: string, stderr: string, error: Error 
   const ok = !error && reply?.ok !== false
   if (ok) return null
   const message = typeof reply?.error?.message === 'string' ? reply.error.message.trim() : ''
-  const text = message || (stderr.trim() || error?.message.trim() || fallback).slice(-300)
+  // The end of what the command printed, but the start of Node's own text: `endedError` knows it by that.
+  const text = message || stderr.trim().slice(-300) || (error?.message.trim() || fallback).slice(0, 300)
   return reply?.ok === false ? new OrcaRefusal(text, reply.error?.code) : new Error(text, { cause: error })
 }
 

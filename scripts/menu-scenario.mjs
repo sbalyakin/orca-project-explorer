@@ -3,7 +3,7 @@
 // The stand-in host only records requests: nothing is launched, closed or deleted. Not part of check.sh: it needs a browser.
 //   node scripts/menu-scenario.mjs     exits 1 on a difference or a page error, naming each failed case
 import { bundle } from './panel.mjs'
-import { demo, frames, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
+import { demo, frames, rect, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
 
 const [ROUTER, GATEWAY, MOBILE, DOCS, AUTH] = ['tiny-router', 'api-gateway', 'mobile-app', 'docs-site', 'web-platform:auth'].map(demo)
 const DISPLAY = {
@@ -27,15 +27,16 @@ const REMOTE_TREE = { nodes: [{ kind: 'workspace', key: 'demo:far', workspaceId:
 const workspace = (id, label, rest = {}) => ({ kind: 'workspace', key: id, workspaceId: id, path: `/w/${label}`, local: true, label, linked: true, attention: 'none', children: [], ...rest })
 const MAIN = 'demo:notes:main'
 const FOLDER = 'folder:f1'
+const LINKED = 'demo:notes:tax'
 /** A board with a column of the person's own. */
 const BOARD = [{ id: 'todo', label: 'Todo' }, { id: 'blocked', label: 'Waiting for Bob' }, { id: 'completed', label: 'Done' }]
 const STATUS = { board: BOARD, current: 'blocked' }
-const UNSET = { pinned: false, muted: false, status: STATUS }
-const FOLDER_TREE = { nodes: [workspace('demo:notes', 'notes', { linked: false, children: [workspace(MAIN, 'notes', { primary: true }), workspace(FOLDER, 'drafts')] })] }
+const UNSET = { pinned: false, muted: false, comment: '', issue: null, pullRequest: null, status: STATUS }
+const FOLDER_TREE = { nodes: [workspace('demo:notes', 'notes', { linked: false, children: [workspace(MAIN, 'notes', { primary: true }), workspace(FOLDER, 'drafts'), workspace(LINKED, 'fix/tax')] })] }
 const NAMED_TREE = { nodes: [workspace('demo:app', 'app', { linked: false, children: [workspace('demo:main', 'app', { name: 'trunk', primary: true }), workspace('demo:linked', 'fix/tax')] })] }
 
 /** What follows the read mark in the menu of a row that opens a workspace, when it is a project's own and when it is linked. */
-const WORKSPACE_ITEMS = ['Mute Notifications', '-', 'Pin', 'Move to Status', '-', 'Open in Finder', 'Copy Path', 'Copy Name']
+const WORKSPACE_ITEMS = ['Mute Notifications', '-', 'Edit Details…', 'Pin', 'Move to Status', '-', 'Open in Finder', 'Copy Path', 'Copy Name']
 const LINKED_ITEMS = ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', 'Mute Notifications', '-', 'Edit Details…', 'Pin', 'Move to Status', '-', 'Open in Finder', 'Copy Path', 'Copy Name', '-', 'Delete']
 /** The items that need no state. */
 const STATELESS_ITEMS = LINKED_ITEMS.filter((item) => !['Mute Notifications', 'Pin', 'Move to Status'].includes(item))
@@ -52,6 +53,8 @@ const AUTH_TARGET = { workspaceId: AUTH, name: 'feature/oauth-pkce' }
 const APPS = [{ id: 'zed', label: 'Zed' }, { id: 'a1', label: 'Nimble Commander' }, { id: 'cursor', label: 'Cursor' }]
 /** `tiny-router` open, with one tab of each sort under it. */
 const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, FILE, REMOTE_FILE, COMBINED, PINNED] }, 'tab.close': { ok: true } }, storage: { collapsed: [`tabs-open:${ROUTER}`] } }
+/** The linked worktree with every detail set. */
+const DETAILS = { replies: { 'workspace.menuState': { [AUTH]: { comment: 'half\ndone', issue: 12, pullRequest: 7 } } } }
 const tabKey = (tab) => `${ROUTER}/tab:${tab.id}`
 
 const row = (page, key) => page.locator(`.row[data-key="${key}"]`)
@@ -101,6 +104,24 @@ async function keyTo(page, name) {
 async function stopClock(page) {
   await page.clock.install()
   await page.clock.pauseAt(Date.now() + 1000)
+}
+
+/** The fields of the open form with what they hold. */
+const fields = (page) => page.locator('.popover .edit-label').evaluateAll((labels) => labels.map((label) => [label.firstChild.textContent, label.querySelector('.edit-input').value]))
+
+const field = (page, label) => page.locator('.popover').getByLabel(label, { exact: true })
+
+/** Why the open form was not saved. */
+const problem = (page) => page.locator('.popover [role="alert"]').textContent()
+
+/** The label of the field with the focus, or the text of the button. */
+const focusedField = (page) => page.evaluate(() => (document.activeElement.labels?.[0]?.firstChild ?? document.activeElement).textContent)
+
+/** Opens `Edit Details…` of a row. */
+async function openDetails(page, key) {
+  await openMenu(page, key)
+  await pick(page, 'Edit Details…')
+  await page.locator('.popover .edit-input').first().waitFor()
 }
 
 /** A settings window: its titles, and its choices with `*` before the ones that are on. */
@@ -201,6 +222,33 @@ async function endSleep(page, answer, index = 0) {
   await page.waitForFunction((index) => window.panelTest.sleeps.length > index, index, WAIT)
   await page.evaluate(({ answer, index }) => window.panelTest.sleeps.splice(index, 1)[0](answer), { answer, index })
   await frames(page, 2)
+}
+
+/** From now on a request `name` waits, before the host records it, until `release`. */
+const hold = (page, name) =>
+  page.evaluate((name) => {
+    const { panelTest, orca } = window
+    const { request } = orca.plugin
+    panelTest.waiting = []
+    orca.plugin.request = async (asked, input, options) => {
+      if (asked === name) await new Promise((done) => panelTest.waiting.push(done))
+      return request(asked, input, options)
+    }
+  }, name)
+
+const isHeld = (page) => page.waitForFunction(() => window.panelTest.waiting.length === 1, null, WAIT)
+
+const release = (page) => page.evaluate(() => window.panelTest.waiting[0]())
+
+/** While a request is held, types a comment into `Edit Details…` of another workspace, releases the request and checks that the form stays and `reason` is under the tree. */
+async function answerBesideForm(page, reason) {
+  await isHeld(page)
+  await openDetails(page, GATEWAY)
+  await field(page, 'Comment').fill('new\ntext')
+  await release(page)
+  await page.waitForFunction(() => document.querySelector('.footer').classList.contains('error') || document.querySelector('.popover [role="alertdialog"]'), null, WAIT)
+  same([await popovers(page), await page.locator('.popover .edit-comment').count(), await footer(page)], [1, 1, `error: ${reason}`], 'the form and the message after the answer')
+  same(await field(page, 'Comment').inputValue(), 'new\ntext', 'the comment after the answer')
 }
 
 /** Keeps the last copied text in `window.copied`. `window` hears the event after the panel's own listener on `document` has filled it. */
@@ -533,6 +581,272 @@ const CASES = [
     await asked(page, [['workspace.rename', { workspaceId: AUTH, name: 'login' }]], 'the request')
   }],
 
+  [
+    'the fields of Edit Details… of each kind of workspace',
+    {
+      replies: {
+        'tree.load': FOLDER_TREE,
+        'tree.status': FOLDER_TREE,
+        'workspace.menuState': { [MAIN]: { comment: '', issue: null, pullRequest: 7 }, [FOLDER]: { comment: 'ideas' }, [LINKED]: { comment: 'half\ndone', issue: 12, pullRequest: null } }
+      }
+    },
+    async (page) => {
+      await openDetails(page, LINKED)
+      same(await fields(page), [['Name', 'fix/tax'], ['Comment', 'half\ndone'], ['GitHub issue', '12'], ['GitHub pull request', '']], 'the form of a linked worktree')
+      same([await page.locator('.popover .options-title').textContent(), await focusedField(page)], ['Edit details', 'Name'], 'its title and focus')
+      await page.keyboard.press('Escape')
+      await openDetails(page, MAIN)
+      same(await fields(page), [['Comment', ''], ['GitHub issue', ''], ['GitHub pull request', '7']], 'the form of a main checkout')
+      same(await focusedField(page), 'Comment', 'its focus')
+      await page.keyboard.press('Escape')
+      await openDetails(page, FOLDER)
+      same(await fields(page), [['Name', 'drafts'], ['Comment', 'ideas']], 'the form of a folder workspace')
+    }
+  ],
+
+  ['Edit Details… offers no field whose present value is not known', { replies: { 'workspace.menuState': { [AUTH]: { issue: 3 }, [GATEWAY]: { pinned: false, pullRequest: null } } } }, async (page) => {
+    await openDetails(page, AUTH)
+    same(await fields(page), [['Name', 'feature/oauth-pkce'], ['GitHub issue', '3']], 'the form with only an issue known')
+    await page.keyboard.press('Escape')
+    await openDetails(page, GATEWAY)
+    same(await fields(page), [['GitHub pull request', '']], 'the form with only a pull request known')
+    await page.keyboard.press('Escape')
+    await refuse(page, 'workspace.menuState', 'Orca is away')
+    await openDetails(page, AUTH)
+    same(await fields(page), [['Name', 'feature/oauth-pkce']], 'the form with nothing known')
+    await page.keyboard.press('Escape')
+    await openMenu(page, GATEWAY)
+    same((await items(page)).includes('Edit Details…'), false, 'the item without a field to edit')
+  }],
+
+  ['Edit Details… sends only what changed, and an emptied field as cleared', DETAILS, async (page) => {
+    await openDetails(page, AUTH)
+    await press(page, 'Save')
+    same(await popovers(page), 0, 'open forms after no change')
+    await asked(page, [], 'the requests after no change')
+    const text = '--force "a" $HOME\n\n  second line \n'
+    const expected = []
+    const save = async (label, value, ...requests) => {
+      await openDetails(page, AUTH)
+      await field(page, label).fill(value)
+      await press(page, 'Save')
+      expected.push(...requests)
+      await asked(page, expected, `the requests after ${label} ${JSON.stringify(value)}`)
+      same([await popovers(page), await footer(page)], [0, ''], 'open forms and the message')
+    }
+    const details = (changes) => ['workspace.setDetails', { workspaceId: AUTH, ...changes }]
+    await save('Comment', text, details({ comment: text }))
+    await save('GitHub issue', ' 34 ', details({ issue: 34 }))
+    await save('GitHub pull request', '8', details({ pullRequest: 8 }))
+    await save('Comment', '', details({ comment: '' }))
+    await save('GitHub issue', '', details({ issue: null }))
+    await save('GitHub pull request', '', details({ pullRequest: null }))
+    await openDetails(page, AUTH)
+    await field(page, 'Name').fill('login')
+    await field(page, 'Comment').fill('new')
+    await field(page, 'GitHub issue').fill('5')
+    await press(page, 'Save')
+    expected.push(['workspace.rename', { workspaceId: AUTH, name: 'login' }], details({ comment: 'new', issue: 5 }))
+    await asked(page, expected, 'the requests after several changes')
+  }],
+
+  ['a link that is no positive whole number is refused in the form', DETAILS, async (page) => {
+    await openDetails(page, AUTH)
+    await field(page, 'Comment').fill('new')
+    for (const label of ['GitHub issue', 'GitHub pull request']) {
+      const before = await field(page, label).inputValue()
+      for (const value of ['0', '-3', '1.5', '#12', '1e3', 'abc']) {
+        await field(page, label).fill(value)
+        await press(page, 'Save')
+        same([await problem(page), await focusedField(page)], [`${label} must be a positive whole number.`, label], `the reason and the focus after ${value}`)
+      }
+      await field(page, label).fill(before)
+    }
+    await asked(page, [], 'the requests')
+    await field(page, 'Name').fill('  ')
+    await field(page, 'Name').press('Enter')
+    same([await popovers(page), await page.locator('.popover .edit-save').isDisabled()], [1, true], 'the form with an empty name')
+    await asked(page, [], 'the requests after an empty name')
+  }],
+
+  ['Edit Details… by keys', DETAILS, async (page) => {
+    await page.locator('.projects-section .tree').focus()
+    await page.keyboard.press('Home')
+    for (let left = 12; left > 0 && (await page.locator('.row.selected').getAttribute('data-key')) !== AUTH; left--) {
+      await page.keyboard.press('ArrowDown')
+      await frames(page, 2)
+    }
+    const open = async () => {
+      await page.keyboard.press('Shift+F10')
+      await page.locator('.popover .menu').waitFor()
+      await keyTo(page, 'Edit Details…')
+      await page.keyboard.press('Enter')
+      await page.locator('.popover .edit-input').first().waitFor()
+    }
+    const tab = async (keys, expected) => {
+      await page.keyboard.press(keys)
+      same(await focusedField(page), expected, `the focus after ${keys}`)
+    }
+    await open()
+    await page.keyboard.type('login')
+    await page.keyboard.press('Escape')
+    same(await popovers(page), 0, 'open forms after Escape')
+    await asked(page, [], 'the requests after Escape')
+    await open()
+    await tab('Tab', 'Comment')
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('one')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('two')
+    same([await popovers(page), await field(page, 'Comment').inputValue()], [1, 'one\ntwo'], 'the form and the comment after Enter in it')
+    await tab('Tab', 'GitHub issue')
+    await page.keyboard.type('34')
+    await tab('Tab', 'GitHub pull request')
+    await tab('Tab', 'Save')
+    await tab('Tab', 'Name')
+    await tab('Shift+Tab', 'Save')
+    await page.keyboard.press('Enter')
+    await asked(page, [['workspace.setDetails', { workspaceId: AUTH, comment: 'one\ntwo', issue: 34 }]], 'the request')
+    same(await popovers(page), 0, 'open forms after Save')
+  }],
+
+  ['Escape in an input method cancels its composition and leaves the form', DETAILS, async (page) => {
+    await openDetails(page, AUTH)
+    await field(page, 'Comment').fill('typed ')
+    const input = await page.context().newCDPSession(page)
+    await input.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 })
+    same(await field(page, 'Comment').inputValue(), 'typed にほ', 'the comment during the composition')
+    await page.evaluate(() => window.addEventListener('keydown', (event) => (window.composing = event.isComposing), { capture: true, once: true }))
+    await page.keyboard.press('Escape')
+    same(await page.evaluate(() => window.composing), true, 'Escape came during the composition')
+    same(await popovers(page), 1, 'open forms after Escape in the composition')
+    same((await field(page, 'Comment').inputValue()).startsWith('typed '), true, 'the typed text is kept')
+    await input.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+    await page.keyboard.press('Escape')
+    same(await popovers(page), 0, 'open forms after the next Escape')
+  }],
+
+  ['details Orca refuses stay in the form with the reason', DETAILS, async (page) => {
+    await refuse(page, 'workspace.setDetails', 'Orca is away')
+    await openDetails(page, AUTH)
+    await field(page, 'Comment').fill('new\ntext')
+    await field(page, 'GitHub issue').fill('5')
+    await endReloads(page)
+    await reread(page, 'tree.load', () => document.querySelector('.popover .edit-save').click())
+    const typed = [['Name', 'feature/oauth-pkce'], ['Comment', 'new\ntext'], ['GitHub issue', '5'], ['GitHub pull request', '7']]
+    same([await problem(page), await fields(page), await footer(page)], ['Orca is away', typed, ''], 'the reason, the fields and the message')
+    const request = ['workspace.setDetails', { workspaceId: AUTH, comment: 'new\ntext', issue: 5 }]
+    await asked(page, [request], 'the request, not repeated by itself')
+    await refuse(page, 'workspace.setDetails', null)
+    await field(page, 'Comment').press('ControlOrMeta+a')
+    await page.keyboard.type('newer')
+    await press(page, 'Save')
+    await asked(page, [request, ['workspace.setDetails', { workspaceId: AUTH, comment: 'newer', issue: 5 }]], 'the requests after another try')
+    same(await popovers(page), 0, 'open forms after it')
+  }],
+
+  ['details saved in part say which part, and only the rest is sent again', DETAILS, async (page) => {
+    await refuse(page, 'workspace.setDetails', 'Orca is away')
+    await openDetails(page, AUTH)
+    await field(page, 'Name').fill('login')
+    await field(page, 'Comment').fill('new')
+    await field(page, 'GitHub issue').fill('')
+    await field(page, 'GitHub pull request').fill('8')
+    await press(page, 'Save')
+    const requests = [['workspace.rename', { workspaceId: AUTH, name: 'login' }], ['workspace.setDetails', { workspaceId: AUTH, comment: 'new', issue: null, pullRequest: 8 }]]
+    await asked(page, requests, 'the requests')
+    same(await problem(page), 'Saved: name. Failed: comment, GitHub issue, GitHub pull request. Orca is away', 'the reason')
+    await press(page, 'Save')
+    await asked(page, [...requests, requests[1]], 'the requests after another try')
+    await refuse(page, 'workspace.rename', 'The name is taken')
+    await field(page, 'Name').fill('signin')
+    await press(page, 'Save')
+    await asked(page, [...requests, requests[1], ['workspace.rename', { workspaceId: AUTH, name: 'signin' }]], 'the requests after a refused name')
+    same(await problem(page), 'The name is taken', 'the reason when nothing was saved')
+  }],
+
+  ['details that may be saved after a failure are sent again when the old text is typed back', DETAILS, async (page) => {
+    await refuse(page, 'workspace.setDetails', 'timed out')
+    await openDetails(page, AUTH)
+    await field(page, 'Comment').fill('new')
+    await press(page, 'Save')
+    const request = (comment) => ['workspace.setDetails', { workspaceId: AUTH, comment }]
+    await asked(page, [request('new')], 'the request')
+    same(await problem(page), 'timed out', 'the reason')
+    await refuse(page, 'workspace.setDetails', null)
+    await field(page, 'Comment').fill('half\ndone')
+    await press(page, 'Save')
+    await asked(page, [request('new'), request('half\ndone')], 'the requests after the old text')
+    same(await popovers(page), 0, 'open forms after it')
+  }],
+
+  ['Edit Details… stays open with its text when the person leaves the panel', DETAILS, async (page) => {
+    const leave = () => page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    await openMenu(page, AUTH)
+    await leave()
+    same(await popovers(page), 0, 'open menus after leaving')
+    await openDetails(page, AUTH)
+    await field(page, 'Comment').fill('new\ntext')
+    await leave()
+    same([await popovers(page), (await fields(page))[1]], [1, ['Comment', 'new\ntext']], 'the form and its comment after leaving')
+    await page.locator('.projects-section .header-title').click()
+    same(await popovers(page), 0, 'open forms after a press outside')
+  }],
+
+  ['Edit Details… stays open with its text, and in view, when the panel gets narrower', DETAILS, async (page) => {
+    const resize = async (width) => {
+      // Added after the popover's own listener, so it is called after it.
+      await page.evaluate(() => {
+        window.resized = false
+        window.addEventListener('resize', () => (window.resized = true), { once: true })
+      })
+      await page.setViewportSize({ width, height: 700 })
+      await page.waitForFunction(() => window.resized, null, WAIT)
+    }
+    await openMenu(page, AUTH)
+    await page.locator('.popover .menu').waitFor()
+    await resize(400)
+    same(await popovers(page), 0, 'open menus after the change')
+    await openDetails(page, AUTH)
+    await field(page, 'Comment').fill('new\ntext')
+    const before = await rect(page, '.popover')
+    await resize(320)
+    same([await popovers(page), (await fields(page))[1]], [1, ['Comment', 'new\ntext']], 'the form and its comment after the change')
+    const after = await rect(page, '.popover')
+    same([before.right > 320, after.right <= 320, after.left >= 0, after.width], [true, true, true, before.width], 'the place of the form before and after')
+  }],
+
+  ['Edit Details… stays open with its text when the theme changes', DETAILS, async (page) => {
+    const changeTheme = () => reread(page, 'theme.get', () => window.panelTest.emit('theme', {}))
+    await openMenu(page, AUTH)
+    await page.locator('.popover .menu').waitFor()
+    await changeTheme()
+    same(await popovers(page), 0, 'open menus after the change')
+    await openDetails(page, AUTH)
+    await field(page, 'Comment').fill('new\ntext')
+    await changeTheme()
+    same([await popovers(page), (await fields(page))[1]], [1, ['Comment', 'new\ntext']], 'the form and its comment after the change')
+  }],
+
+  ['a form closed while it saves gives the reason under the tree', DETAILS, async (page) => {
+    await refuse(page, 'workspace.setDetails', 'Orca is away')
+    await hold(page, 'workspace.setDetails')
+    await openDetails(page, AUTH)
+    await field(page, 'GitHub issue').fill('5')
+    await page.keyboard.press('Enter')
+    await isHeld(page)
+    // A second Enter must not save again, nor may a text typed now be lost without a word.
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('6')
+    same([(await fields(page))[2], await footer(page)], [['GitHub issue', '5'], 'Saving…'], 'the field and the message while it saves')
+    same(await page.evaluate(() => window.panelTest.waiting.length), 1, 'the saves under way')
+    await page.keyboard.press('Escape')
+    await release(page)
+    await footerIs(page, 'Orca is away')
+    await asked(page, [['workspace.setDetails', { workspaceId: AUTH, issue: 5 }]], 'the request')
+    same(await popovers(page), 0, 'open forms')
+  }],
+
   ['rename a tab', TABS, async (page) => {
     await openMenu(page, tabKey(CHAT))
     await pick(page, 'Rename')
@@ -591,6 +905,22 @@ const CASES = [
     await asked(page, [['tab.close', { tab: FILE }]], 'the requests before the answer')
     await press(page, 'Don’t Save')
     await asked(page, [['tab.close', { tab: FILE }], ['tab.close', { tab: FILE, discard: true }]], 'the requests after the answer')
+  }],
+
+  ['a tab with unsaved edits does not replace a form with typed text', { ...TABS, replies: { ...TABS.replies, 'tab.close': { unsaved: true } } }, async (page) => {
+    await hold(page, 'tab.close')
+    await openMenu(page, tabKey(FILE))
+    await pick(page, 'Close')
+    await answerBesideForm(page, '“notes.md” was not closed. It has unsaved changes.')
+    await asked(page, [['tab.close', { tab: FILE }]], 'the request, not repeated by itself')
+  }],
+
+  ['a question about a busy terminal does not replace a form with typed text', { ...TABS, replies: { ...TABS.replies, 'tab.activity': { idle: false, running: true, programs: ['node'] } } }, async (page) => {
+    await hold(page, 'tab.activity')
+    await openMenu(page, tabKey(TERMINAL))
+    await pick(page, 'Close')
+    await answerBesideForm(page, '“server” was not closed. Running: node. Closing stops everything in this terminal, in all its panes.')
+    await asked(page, [['tab.activity', { tab: TERMINAL }]], 'the requests: the tab is not closed')
   }],
 
   ['pin and unpin a tab', TABS, async (page) => {
@@ -1365,6 +1695,17 @@ const CASES = [
     await press(page, 'Force Delete')
     const request = (force) => ['workspace.delete', { workspaceId: AUTH, force }]
     await asked(page, [request(false), request(false), request(true)], 'the requests')
+  }],
+
+  ['a deletion refused over changed files does not replace a form with typed text', {}, async (page) => {
+    await refuse(page, 'workspace.delete', 'worker: It has changed files. Use Force Delete to delete it anyway.\nM a.ts\n?? b.ts\n?? c.ts')
+    await hold(page, 'workspace.delete')
+    await openMenu(page, AUTH)
+    await pick(page, 'Delete')
+    await press(page, 'Delete')
+    // Without the files: the message has no height limit, a long list would cover the tree.
+    await answerBesideForm(page, 'Could not delete “feature/oauth-pkce”. It has changed files. Use Force Delete to delete it anyway.')
+    await asked(page, [['workspace.delete', { workspaceId: AUTH, force: false }]], 'the request, not repeated by itself')
   }],
 
   ['a failed read of the tree does not replace a refused deletion', {}, async (page) => {

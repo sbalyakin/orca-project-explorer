@@ -492,6 +492,12 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
   background: transparent; border: 1px solid var(--orca-input); border-radius: 7px; outline: none;
 }
 .edit-input:focus-visible { border-color: var(--orca-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent); }
+.edit-comment { height: auto; padding: 6px 8px; line-height: 18px; resize: none; }
+/* The panel can be lower than the four fields; the rest is the popover's padding, border and distance to the edges. */
+.details-form { max-height: calc(100vh - 32px); overflow-y: auto; }
+.details-form > * { flex: none; }
+.confirm-text.edit-problem { color: var(--orca-destructive); }
+.edit-problem:empty { display: none; }
 .confirm-text { padding: 0 8px; color: var(--orca-muted-foreground); font-size: 12px; line-height: 16px; }
 .confirm-failure { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 6px; padding: 4px 6px 2px; }

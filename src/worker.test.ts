@@ -472,6 +472,29 @@ test('a list that cannot be read leaves out only its own part of the menu state'
   assert.deepEqual(calls, [[['worktree', 'list', '--limit', '10000', '--json'], undefined]])
 })
 
+test('the menu state has the comment of every workspace, and the links of all but folder workspaces', async () => {
+  const [linked, main, notes] = ['r1::/ws/fix', 'r1::/ws/app', 'r2::/ws/notes::workspace:u1']
+  const { worker } = await mountLists({
+    'worktree.list': {
+      worktrees: [
+        { id: linked, comment: 'half\ndone', linkedIssue: 12, linkedPR: null },
+        { id: main, comment: '', linkedIssue: null, linkedPR: 7 },
+        { id: notes, comment: 'ideas', linkedIssue: null, linkedPR: null },
+        { id: 'r3::/ws/old' }
+      ]
+    },
+    'folderWorkspace.list': { folderWorkspaces: [{ id: 'f1', comment: 'drafts' }] }
+  })
+  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: [linked, main, notes, 'r3::/ws/old', 'folder:f1'] }), {
+    [linked]: { comment: 'half\ndone', issue: 12, pullRequest: null },
+    [main]: { comment: '', issue: null, pullRequest: 7 },
+    [notes]: { comment: 'ideas' },
+    'r3::/ws/old': {},
+    'folder:f1': { comment: 'drafts' }
+  })
+  await worker.deactivate()
+})
+
 test('the menu state of folder workspaces does not wait for the list of worktrees', async () => {
   const { worker, calls, asked } = await mountLists({ ...LISTS, 'worktree.lineageList': { workspaceLineage: {} } })
   assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false, descendants: [] } })
@@ -746,6 +769,62 @@ test('a refused status answers the reason of Orca, a timed out one says so, and 
     })
     await assert.rejects(() => worker.request('workspace.setStatus', { workspaceId: 'folder:f1', status: 'todo' }), (error) => error instanceof Error && error.message === message)
     assert.deepEqual([calls.length, asked.map(([method]) => method)], [1, ['ui.get']])
+    await worker.deactivate()
+  }
+})
+
+test('changed details go to one orca command, each as it was typed; an empty one clears', async () => {
+  const { worker, calls, asked } = await mountLists({}, () => '')
+  const save = (details: object, workspaceId = 'identity:wt2:local:fix') => worker.request('workspace.setDetails', { workspaceId, ...details })
+  const text = '--force "a" $HOME\n\n  second line \n'
+  assert.deepEqual(await save({ comment: text }), { ok: true })
+  await save({ issue: 12 })
+  await save({ pullRequest: 7 })
+  await save({ comment: '', issue: null, pullRequest: null })
+  await save({ comment: 'ideas' }, 'folder:f1')
+  await save({ comment: 'ideas' }, 'r2::/ws/notes::workspace:u1')
+  const command = (worktree: string, ...flags: string[]) => ['worktree', 'set', '--worktree', worktree, ...flags, '--json']
+  assert.deepEqual(calls.map(([args]) => args), [
+    command('identity:wt2:local:fix', `--comment=${text}`),
+    command('identity:wt2:local:fix', '--issue', '12'),
+    command('identity:wt2:local:fix', '--pr', '7'),
+    command('identity:wt2:local:fix', '--comment=', '--issue', 'null', '--pr', 'null'),
+    command('folder:f1', '--comment=ideas'),
+    command('id:r2::/ws/notes::workspace:u1', '--comment=ideas')
+  ])
+  assert.deepEqual(asked, [])
+  await worker.deactivate()
+})
+
+test('details that are no text or no positive whole number, or none at all, are refused before Orca is asked', async () => {
+  const { worker, calls } = await mountLists({}, () => '')
+  const wrong: [object, RegExp][] = [
+    [{ comment: 5 }, /comment/],
+    [{ issue: 0 }, /issue/],
+    [{ comment: 'a', issue: 1.5 }, /issue/],
+    [{ issue: '12' }, /issue/],
+    [{ pullRequest: -3 }, /pullRequest/],
+    [{}, /nothing to change/]
+  ]
+  for (const [details, reason] of wrong) await assert.rejects(() => worker.request('workspace.setDetails', { workspaceId: 'identity:wt2:local:fix', ...details }), reason)
+  assert.deepEqual(calls, [])
+  await worker.deactivate()
+})
+
+test('a refused save of details answers the reason of Orca, one that ran out of time that it may be done; neither is repeated', async () => {
+  const killed = new Error('Command failed: orca worktree set', { cause: Object.assign(new Error('Command failed'), { killed: true }) })
+  const unanswered = new OrcaRefusal('Orca did not answer.', 'runtime_timeout')
+  const outcomes: [Error, RegExp][] = [
+    [new OrcaRefusal('--issue does not apply to a folder workspace.', 'invalid_argument'), /^(Error: )?--issue does not apply to a folder workspace\.$/],
+    [killed, /timed out after 15 s\. Orca may still have saved/],
+    [unanswered, /Orca did not answer\. Orca may still have saved/]
+  ]
+  for (const [error, reason] of outcomes) {
+    const { worker, calls } = await mountLists({}, () => {
+      throw error
+    })
+    await assert.rejects(() => worker.request('workspace.setDetails', { workspaceId: 'folder:f1', issue: 3 }), reason)
+    assert.equal(calls.length, 1)
     await worker.deactivate()
   }
 })

@@ -20,9 +20,10 @@ One workspace has up to three names, and each call takes its own:
 
 - Pin: `isPinned` in both lists.
 - Mute: `ui.get` → `ui.notificationsMutedByWorktree`, `{<key>: true}`. An unmuted workspace is absent, so an absent key means "not muted" only when the map itself came.
+- Details: `comment` in both lists, an empty text without one. `linkedIssue` and `linkedPR` only in `worktree.list`, a number or null. The worker leaves the links out for a `::workspace:` one too: the form offers no folder workspace any (`menu.md`, `Edit Details…`).
 - Naming error: `firstAgentMessageRenameError` in both lists, null or absent without one. None was seen on a live workspace: the field and its type are read from the bundle.
 - Status: the board is `ui.get` → `ui.workspaceStatuses`, the workspace's own is `workspaceStatus` in both lists; see `Board status` below.
-- Windows: `window.destinations`, see `Windows` below. It is asked after the lists, since it needs their ids, and gets what they left of 130 ms, so a late answer costs only the window items.
+- Windows: `window.destinations`, see `windows.md`. It is asked after the lists, since it needs their ids, and gets what they left of 130 ms, so a late answer costs only the window items.
 - Applications of `Open in`: `open-in.md`.
 - Descendants: from the parent links below. They need the links and every list the links lead to; without one of these the field is absent.
 - The two lists and `ui.get` took 1 to 6 ms each with 29 worktrees (`ui.get` answers 60 KB). The calls run side by side, and a failed one leaves out only its own fields. A list is read only when it holds an asked workspace or, by the links, something under one, so it cannot delay the menu for nothing. Only `worktree.list` has a command to fall back on (`orca worktree list`).
@@ -50,24 +51,20 @@ One workspace has up to three names, and each call takes its own:
 - A folder workspace: `folderWorkspace.update` `{folderWorkspaceId: <uuid>, updates: {isPinned}}`. For one that is gone it answers `{folderWorkspace: null}` without an error (read in the bundle), so the worker refuses it itself.
 - `orca worktree set` has no pin option, so there is no fallback and a refusal is shown as Orca words it.
 
+## Details
+
+`orca worktree set --worktree <selector>` with these flags, all in one command (tried live 2026-12-26, Orca 1.4.323). The name goes by the host's `workspace.rename` (`host-api.md`).
+
+- `--comment=<text>` as one argument keeps a leading `--`, line breaks, quotes and `$`. `--comment=` clears.
+- `--issue <number>` and `--pr <number>` link; `--issue null` and `--pr null` clear.
+- All of them keep the workspace's parent.
+- On a `folder:` workspace the comment works, but `--issue` is refused (`invalid_argument`) before anything is saved. The CLI refuses `--pr` there by the same rule (read in its `folder-workspace-mutations.js`, not tried).
+- The worker stops the command after 15 s. Orca may have saved the change by then, so the message says so, the command is not repeated and the tree is read again.
+
 ## Mute
 
 - `ui.setWorkspaceNotificationMuted` `{worktreeId, muted}` works for every kind, with the key of the table above. No command does it.
 - It stores any key it is given and answers success (read in the bundle). An `identity:` id would be kept and mute nothing, so the worker first looks up the id in `worktree.list`.
-
-## Windows
-
-The item in every call: `{kind: "workspace", hostId: "local", workspaceKey}`, the key being the `worktree.list` id or `folder:<uuid>`. A window's key is `main` or a uuid.
-
-- `window.destinations` `{item}` → `{currentOwnerWindowKey, canOpenInNewWindow, destinations: [{kind, windowKey, label, action, releaseWindowKey?, disabled?}]}`. `action` is `claim` or `release`; `disabled: true` is only on a `claim` (read in the bundle).
-- A new window: `window.claim` `{item, target: "new-window"}` → `{ok: true, windowKey}`. An open window: `target: {windowKey}`.
-- Back to the main window: `window.release` `{windowKey: <releaseWindowKey>, item}` → `{ok: true, windowKey: "main"}`.
-- A refusal is a successful answer, `{ok: false, code}`. Codes: `item_not_found`, `invalid_target`; read in the bundle: `busy`, `workspace_archived`, `target_failed`, `commit_failed`, `host_outdated`.
-- `window.focus` `{windowKey}` → `{focused: boolean}`.
-- Focus afterwards: `window.list` still reported the main window as focused after a claim and after a release. Both were sent without `cause` and `select`: the plugin then counts as `agent`, so the window is shown without focus and an open one does not switch to the workspace.
-- So a claim now has `cause: "user", select: true` and a release `select: true` (it takes no `cause`, so no focus). Read in the bundle, not tried live.
-- A child belongs to its parent's window without a claim of its own: claiming both made one window with a claim for the parent only. `window.release` `{items, sourceWindowKey}` answered `invalid_target` when one item had no claim, so the plugin releases one `item`.
-- Commands as fallback (`--help` only, not run): `orca open --new-window --worktree <selector>`, `orca window focus --window <key>`. None moves to an open window or back.
 
 ## Board status
 

@@ -9,7 +9,7 @@ import { icon, type IconName } from './icons'
 import { readPluginFontCache, restorePluginFont, syncPluginFont } from './fontload'
 import { reloadPace } from './reload-pace'
 import { retry } from './retry'
-import { closePopover } from './menu'
+import { closeTextlessPopover } from './menu'
 import { groupTree } from './grouping'
 import { rowDrag } from './drag'
 import { rowMenus } from './row-menus'
@@ -940,7 +940,7 @@ function pinAnimations(): void {
 document.documentElement.addEventListener('pointerenter', reloadOnLook)
 window.addEventListener('focus', reloadOnLook)
 orca.on('theme', () => {
-  closePopover()
+  closeTextlessPopover()
   // The base has changed: the cached looks cover both, so the colours switch at once; then they are read again.
   applySidebar()
   void loadSidebar()

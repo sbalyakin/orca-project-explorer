@@ -1,5 +1,5 @@
 // The panel <-> worker contract, declared once: both sides read it.
-import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, SleepAnswer, SleepTarget, TabAgent, TerminalActivity, WindowDestination, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
+import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, SleepAnswer, SleepTarget, TabAgent, TerminalActivity, WindowDestination, WorkspaceDetails, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
 
 declare module 'orca' {
   interface PluginRequests {
@@ -11,6 +11,8 @@ declare module 'orca' {
     'workspace.open': { input: { workspaceId: string }; output: { opened: true } }
     /** Renames a workspace in Orca's sidebar; the answer is the name Orca kept. */
     'workspace.rename': { input: { workspaceId: string; name: string }; output: { name: string } }
+    /** Changes the given details of a workspace via `orca worktree set`; an empty comment or a null link clears it. */
+    'workspace.setDetails': { input: { workspaceId: string } & WorkspaceDetails; output: { ok: true } }
     /** Marks a workspace read or unread via `orca worktree set --read|--unread`. */
     'workspace.setUnread': { input: { workspaceId: string; unread: boolean }; output: { ok: true } }
     /** What the row menu needs to know of these workspaces, by id; read when the menu opens. */

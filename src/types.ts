@@ -94,8 +94,17 @@ export type BoardStatus = { id: string; label: string }
 /** A window Orca lets a workspace move to, and how: `claim` gives it to that window, `release` takes it out of `releaseWindowKey`. */
 export type WindowDestination = { label: string; windowKey: string; disabled?: true } & ({ action: 'claim' } | { action: 'release'; releaseWindowKey: string })
 
-/** What a row menu shows of a workspace beyond the tree. A field Orca did not answer is absent, and so are its items. */
-export type WorkspaceMenuState = {
+/** What `Edit Details…` changes of a workspace besides its name. */
+export type WorkspaceDetails = {
+  /** Empty without a comment. */
+  comment?: string
+  /** The number of the linked GitHub issue and pull request, null without one. */
+  issue?: number | null
+  pullRequest?: number | null
+}
+
+/** What a row menu shows of a workspace beyond the tree. A field Orca did not answer is absent, and so are its items; a folder workspace has no links. */
+export type WorkspaceMenuState = WorkspaceDetails & {
   /** Orca's own pin, not the plugin's Favorites. */
   pinned?: boolean
   /** Orca's notifications of the workspace are muted. */

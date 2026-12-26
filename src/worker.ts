@@ -20,7 +20,7 @@ import { openNewWorktreeDialog } from './newworktree'
 import { openIn } from './open-in'
 import { revealFile } from './reveal'
 import { focusWindow, moveToWindow, readMenuState, setWorkspaceMuted, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
-import { deleteWorkspace, removeProject, setWorkspaceUnread } from './worktree'
+import { deleteWorkspace, removeProject, setWorkspaceDetails, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
 import type { AgentText, ProjectTree } from './types'
 
@@ -48,6 +48,13 @@ function requireId(value: unknown, name: string): string {
 /** A new name, trimmed; a blank one is refused. */
 function requireName(value: unknown): string {
   return requireId(typeof value === 'string' ? value.trim() : '', 'name')
+}
+
+/** The number of an issue or a pull request, null to clear the link; undefined leaves it. */
+function optionalLink(value: unknown, name: string): number | null | undefined {
+  if (value === undefined || value === null) return value
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw invalidParams(`${name} must be a positive whole number`)
+  return value
 }
 
 /** Agent ids are what `orca agent launch --agent` takes: short lower-case words. */
@@ -168,6 +175,14 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
   orca.panels.handle('workspace.rename', async ({ workspaceId, name }) => {
     const trimmed = requireName(name)
     return orca.host.call('workspace.rename', { workspaceId: requireId(workspaceId, 'workspaceId'), name: trimmed })
+  })
+
+  orca.panels.handle('workspace.setDetails', async ({ workspaceId, comment, issue, pullRequest }) => {
+    if (comment === undefined && issue === undefined && pullRequest === undefined) throw invalidParams('there is nothing to change')
+    if (comment !== undefined && typeof comment !== 'string') throw invalidParams('comment must be a text')
+    const links = { issue: optionalLink(issue, 'issue'), pullRequest: optionalLink(pullRequest, 'pullRequest') }
+    await setWorkspaceDetails(link, requireId(workspaceId, 'workspaceId'), { comment, ...links })
+    return { ok: true as const }
   })
 
   orca.panels.handle('workspace.setUnread', async ({ workspaceId, unread }) => {

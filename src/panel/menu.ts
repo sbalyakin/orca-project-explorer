@@ -5,12 +5,15 @@ import { el } from './dom'
 import { agentFlyoutWidth, fitFlyoutWidth, FLYOUT_EDGE, flyoutCovers as coversMenu, flyoutLeft, flyoutTop } from './flyout'
 import { icon, type IconName } from './icons'
 import { TAB_COLORS } from '../tab-colors'
+import type { WorkspaceDetails } from '../types'
 import { setTip } from './tooltip'
 
 export type AgentEntry = { id: string; label: string; glyph: () => Element }
 
 export type Popover = {
   close: () => void
+  /** A form whose typed text must not be lost: only the person closes it. */
+  holdsText: boolean
   /**
    * Shows `content` beside the menu, level with `anchor`; at most one at a time. `fit` sizes it to its content
    * (a submenu) instead of the agent flyout's width; `focus: false` leaves the keyboard where it is (opened by hover).
@@ -33,8 +36,18 @@ export function closePopover(): void {
   current?.close()
 }
 
-/** Opens the menu at a point, kept inside the panel; one at a time. */
-export function openPopover(options: { x: number; y: number; onClose: () => void }, content: HTMLElement): Popover {
+/** For a change the person did not make in the panel: a form with typed text stays. */
+export function closeTextlessPopover(): void {
+  if (!isTextHeld()) current?.close()
+}
+
+/** True while a form with typed text is open: a question that comes with a late answer must not take its place. */
+export function isTextHeld(): boolean {
+  return current?.holdsText === true
+}
+
+/** Opens the menu at a point, kept inside the panel; one at a time. With `holdsText` it stays when the person leaves the panel or resizes it. */
+export function openPopover(options: { x: number; y: number; onClose: () => void; holdsText?: boolean }, content: HTMLElement): Popover {
   closePopover()
   const frame = document.createElement('div')
   frame.className = 'popover'
@@ -135,7 +148,8 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
     } else setTimeout(refocus)
   }
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape') return
+    // During a composition Escape belongs to the input method.
+    if (event.key !== 'Escape' || event.isComposing) return
     event.preventDefault()
     event.stopPropagation()
     if (flyoutFrame) closeFlyout(true)
@@ -148,13 +162,15 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
     document.removeEventListener('pointerdown', onPointerDown, true)
     document.removeEventListener('keydown', onKeyDown, true)
     window.removeEventListener('blur', close)
-    window.removeEventListener('resize', close)
+    window.removeEventListener('resize', onResize)
     resize.disconnect()
     frame.remove()
     options.onClose()
   }
+  const onResize = options.holdsText ? place : close
   const popover: Popover = {
     close,
+    holdsText: options.holdsText ?? false,
     flyout,
     closeFlyout: (restoreFocus) => closeFlyout(restoreFocus),
     flyoutCovers,
@@ -164,8 +180,8 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
   current = popover
   document.addEventListener('pointerdown', onPointerDown, true)
   document.addEventListener('keydown', onKeyDown, true)
-  window.addEventListener('blur', close)
-  window.addEventListener('resize', close)
+  if (!options.holdsText) window.addEventListener('blur', close)
+  window.addEventListener('resize', onResize)
   return popover
 }
 
@@ -189,7 +205,7 @@ export type RowMenuOptions = {
   hidden?: { active: boolean; onToggle: () => void }
   /** Present when Orca answered whether the workspace is muted: adds `Mute Notifications` or `Unmute Notifications` after the read mark. */
   mute?: { active: boolean; onToggle: () => void }
-  /** Present for a row whose name the plugin can show and change (a linked worktree): adds `Edit Details…` below a separator. */
+  /** Present for a workspace with a detail the form can offer (a linked worktree always has its name): adds `Edit Details…` below a separator. */
   onEdit?: () => void
   /** Present when Orca answered whether the workspace is pinned there: adds `Pin` or `Unpin` after `Edit Details…`. */
   pin?: { active: boolean; onToggle: () => void }
@@ -572,7 +588,7 @@ function buildSubmenu(entries: readonly SubmenuEntry[], showBack: boolean, onBac
 
 export type EditFormOptions = {
   name: string
-  title?: string
+  title: string
   submitLabel?: string
   /** The `New group` form: adds a `Color` swatch row with this colour selected (null: `None`), and Tab moves focus instead of closing. */
   color?: string | null
@@ -614,29 +630,15 @@ function buildSwatchRow(selected: string | null): { field: HTMLElement; row: HTM
 }
 
 /**
- * Name form (`Edit Details…`, `Rename` of a tab or a group, and with `color` the `New group` form). Enter saves, Escape cancels;
+ * Name form (`Rename` of a tab or a group, and with `color` the `New group` form). Enter saves, Escape cancels;
  * Tab cancels the one-field form and moves between name, swatch row and Save in `New group`.
  */
 export function buildEditForm(options: EditFormOptions): HTMLElement {
   const form = el('form', 'edit-form')
   const title = el('div', 'options-title')
-  title.textContent = options.title ?? 'Edit details'
-  const label = el('label', 'edit-label')
-  label.textContent = 'Name'
-  const input = el('input', 'edit-input')
-  input.type = 'text'
-  input.value = options.name
-  input.maxLength = 200
-  input.dataset.autofocus = ''
-  label.appendChild(input)
-  const save = el('button', 'btn primary edit-save')
-  save.type = 'submit'
-  save.textContent = options.submitLabel ?? 'Save'
-  const sync = (): void => {
-    save.disabled = input.value.trim() === ''
-  }
-  input.addEventListener('input', sync)
-  sync()
+  title.textContent = options.title
+  const save = saveButton(options.submitLabel ?? 'Save')
+  const input = nameInput(options.name, save)
   const swatches = options.color === undefined ? null : buildSwatchRow(options.color)
   form.addEventListener('submit', (event) => {
     event.preventDefault()
@@ -656,16 +658,134 @@ export function buildEditForm(options: EditFormOptions): HTMLElement {
       closePopover()
       return
     }
-    event.preventDefault()
-    const stops = [input, swatches.row.querySelector<HTMLElement>('[tabindex="0"]'), save].filter(
-      (stop): stop is HTMLElement => stop !== null && !(stop instanceof HTMLButtonElement && stop.disabled)
-    )
-    const from = stops.findIndex((stop) => stop.contains(document.activeElement))
-    stops[(from + (event.shiftKey ? stops.length - 1 : 1) + stops.length) % stops.length]?.focus()
+    moveFocus(event, [input, swatches.row.querySelector<HTMLElement>('[tabindex="0"]'), save])
   })
-  form.append(title, label, ...(swatches ? [swatches.field] : []), save)
+  form.append(title, formField('Name', input), ...(swatches ? [swatches.field] : []), save)
+  return form
+}
+
+function formField(text: string, control: HTMLElement): HTMLElement {
+  const label = el('label', 'edit-label', text)
+  label.append(control)
+  return label
+}
+
+function textInput(value: string): HTMLInputElement {
+  const input = el('input', 'edit-input')
+  input.type = 'text'
+  input.value = value
+  return input
+}
+
+/** The name field of a form, focused when it opens; a blank name turns `save` off. */
+function nameInput(name: string, save: HTMLButtonElement): HTMLInputElement {
+  const input = textInput(name)
+  input.maxLength = 200
+  input.dataset.autofocus = ''
+  const sync = (): void => {
+    save.disabled = input.value.trim() === ''
+  }
+  input.addEventListener('input', sync)
+  sync()
   // Select the old name so typing replaces it.
   queueMicrotask(() => input.select())
+  return input
+}
+
+function saveButton(text: string): HTMLButtonElement {
+  const save = el('button', 'btn primary edit-save', text)
+  save.type = 'submit'
+  return save
+}
+
+/** Tab in a form: goes to the next of its `stops`, and from the last to the first. */
+function moveFocus(event: KeyboardEvent, stops: readonly (HTMLElement | null)[]): void {
+  event.preventDefault()
+  const open = stops.filter((stop): stop is HTMLElement => stop !== null && !(stop instanceof HTMLButtonElement && stop.disabled))
+  const from = open.findIndex((stop) => stop.contains(document.activeElement))
+  const next = open[(from + (event.shiftKey ? open.length - 1 : 1) + open.length) % open.length]
+  next.focus()
+  // As the browser's own Tab does.
+  if (next instanceof HTMLInputElement) next.select()
+}
+
+/** The fields of `Edit Details…`; one that is not known is absent or undefined. */
+export type DetailsValues = WorkspaceDetails & { name?: string }
+
+export type DetailsFormOptions = {
+  /** The present values: only their fields are offered. */
+  values: DetailsValues
+  /** Called with the changed fields, maybe none. Closes the form when they are saved, else answers why not and what was saved before that. */
+  onSave: (changes: DetailsValues) => Promise<{ reason: string; saved: DetailsValues } | null>
+}
+
+/** The form of `Edit Details…`. Enter saves, but adds a line in the comment; Tab moves along the fields and Save, Escape cancels. */
+export function buildDetailsForm({ values, onSave }: DetailsFormOptions): HTMLElement {
+  const form = el('form', 'edit-form details-form')
+  const save = saveButton('Save')
+  const name = values.name === undefined ? null : nameInput(values.name, save)
+  const comment = values.comment === undefined ? null : el('textarea', 'edit-input edit-comment')
+  if (comment) {
+    comment.rows = 3
+    comment.value = values.comment ?? ''
+  }
+  const link = (key: 'issue' | 'pullRequest', text: string) => (values[key] === undefined ? [] : [{ key, text, input: textInput(String(values[key] ?? '')) }])
+  const links = [...link('issue', 'GitHub issue'), ...link('pullRequest', 'GitHub pull request')]
+  const controls = [name, comment, ...links.map(({ input }) => input)].filter((control) => control !== null)
+  controls[0].dataset.autofocus = ''
+  const problem = el('div', 'confirm-text confirm-failure edit-problem')
+  problem.setAttribute('role', 'alert')
+  const showProblem = (text: string): void => {
+    problem.textContent = text
+    // In a low panel the form scrolls.
+    problem.scrollIntoView({ block: 'nearest' })
+  }
+
+  // The fields change some texts: a name loses its outer spaces, a comment gets one sort of line ends.
+  let present: DetailsValues = { ...values, name: name?.value.trim(), comment: comment?.value }
+  let saving = false
+  const submit = async (): Promise<void> => {
+    if (saving) return
+    problem.textContent = ''
+    const changes: DetailsValues = {}
+    const newName = name?.value.trim()
+    if (newName === '') return
+    if (newName !== present.name) changes.name = newName
+    if (comment?.value !== present.comment) changes.comment = comment?.value
+    for (const { key, text, input } of links) {
+      const typed = input.value.trim()
+      const number = typed === '' ? null : Number(typed)
+      if (number !== null && !(/^\d+$/.test(typed) && number > 0 && Number.isSafeInteger(number))) {
+        input.focus()
+        showProblem(`${text} must be a positive whole number.`)
+        return
+      }
+      if (number !== present[key]) changes[key] = number
+    }
+    const lock = (on: boolean): void => {
+      saving = on
+      for (const control of controls) control.readOnly = on
+    }
+    lock(true)
+    const failure = await onSave(changes)
+    lock(false)
+    if (!failure) return
+    // A failed change may still have reached Orca, so its present value is unknown and the next Save sends the field again.
+    const unknown = Object.fromEntries(Object.keys(changes).map((key) => [key, undefined]))
+    present = { ...present, ...unknown, ...failure.saved }
+    showProblem(failure.reason)
+  }
+  form.addEventListener('submit', (event) => {
+    event.preventDefault()
+    void submit()
+  })
+  form.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') moveFocus(event, [...controls, save])
+  })
+  form.append(el('div', 'options-title', 'Edit details'))
+  if (name) form.append(formField('Name', name))
+  if (comment) form.append(formField('Comment', comment))
+  form.append(...links.map(({ text, input }) => formField(text, input)), problem, save)
   return form
 }
 

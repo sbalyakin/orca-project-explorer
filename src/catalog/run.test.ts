@@ -18,6 +18,12 @@ test('runOrca stops a command at the time limit it is given', async () => {
   assert.equal(endedError(error, 200).message, 'timed out after 0.2 s')
 })
 
+test('a long command that fails without a word ends with its exit code, not with its own arguments', async () => {
+  const error = await runScript(`exit 3 # ${'comment '.repeat(80)}`)
+  assert.ok(error instanceof Error, String(error))
+  assert.equal(endedError(error, 200).message, 'the orca command ended with exit code 3')
+})
+
 test('runOrca rejects with the message and code of ok: false from a command that exits with 1', async () => {
   const error = await runScript(`echo '{"ok":false,"error":{"code":"model_catalog_timeout","message":"Try again."}}'; exit 1`)
   assert.ok(error instanceof OrcaRefusal, String(error))

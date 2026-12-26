@@ -27,7 +27,7 @@ import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, projectIcon } from './icons'
 import { buildLauncher, type LauncherChoice } from './launcher'
 import { manualOrderBucket } from './manual-order'
-import { buildCloseConfirm, buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildTabMenu, buildUnsavedConfirm, openPopover, type Popover } from './menu'
+import { buildCloseConfirm, buildDeleteConfirm, buildDetailsForm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover } from './menu'
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { retry } from './retry'
@@ -88,6 +88,9 @@ const MARK_DELAY_MS = 500
 
 /** How long a workspace's menu waits for the state its items name. */
 const STATE_WAIT_MS = 150
+
+/** How a message calls the fields of `Edit Details…`. */
+const DETAIL_NAMES = { comment: 'comment', issue: 'GitHub issue', pullRequest: 'GitHub pull request' }
 
 /** The keys the tree acts on, without the ones that open a menu. */
 const TREE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '])
@@ -165,7 +168,8 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
   }
 
   /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
-  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, { pinned, muted, status, renameError, descendants = [], windows, openIn }: WorkspaceMenuState): void {
+  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, menuState: WorkspaceMenuState): void {
+    const { pinned, muted, status, renameError, comment, issue, pullRequest, descendants = [], windows, openIn } = menuState
     const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
     const groupMenu = canGroup
       ? projectGroupMenu(
@@ -185,6 +189,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       popover.close()
       void run(() => orca.plugin.request('workspace.moveToWindow', { workspaceId: node.workspaceId, to }), 'Moving…').then(reloadSoon)
     }
+    const details: DetailsValues = { name: canRename(node) ? node.label : undefined, comment, issue, pullRequest }
     const menu = buildRowMenu({
       onNewTab: () => {
         popover.close()
@@ -358,12 +363,16 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
               : {})
           }
         : {}),
-      ...(canRename(node)
+      ...(Object.values(details).some((value) => value !== undefined)
         ? {
             onEdit: () => {
               popover.close()
-              showEditDetails(node, x, y)
-            },
+              showEditDetails(node, x, y, details)
+            }
+          }
+        : {}),
+      ...(canRename(node)
+        ? {
             onDelete: () => {
               popover.close()
               showDeleteConfirm(node, x, y)
@@ -537,13 +546,16 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
 
   function closeTabRow(node: TabNode, x: number, y: number): void {
     const close = (): void => void run(async () => {
-      if ('unsaved' in (await orca.plugin.request('tab.close', { tab: node.tab }))) confirmDiscard(node, x, y)
+      if (!('unsaved' in (await orca.plugin.request('tab.close', { tab: node.tab })))) return
+      if (isTextHeld()) throw new Error(`“${node.label}” was not closed. It has unsaved changes.`)
+      confirmDiscard(node, x, y)
     }, 'Closing…').then(loadTabs)
     if (node.close === 'never') return
     const ask = (busyNote: string, idle?: boolean): void => {
       const question = closeQuestion(node, idle)
       if (question === 'none') close()
       else if (question === 'unsaved') confirmDiscard(node, x, y)
+      else if (isTextHeld()) flash(`“${node.label}” was not closed. ${question === 'busy' ? busyNote : 'It is pinned.'}`)
       else confirmClose(node, x, y, question === 'busy' ? busyNote : '', close)
     }
     if (node.close !== 'check') return ask('Its agent is working or waiting for you; closing stops the turn.')
@@ -652,23 +664,49 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     const popover = openRowMenu(node, x, y, form)
   }
 
-  /** `Edit Details…`: a name field in place of the row menu; saving renames the workspace and reloads the tree. */
-  function showEditDetails(node: WorkspaceNode, x: number, y: number): void {
-    const form = buildEditForm({
-      name: node.label,
-      onSave: (name) => {
-        popover.close()
-        if (name === node.label) return
-        void run(() => orca.plugin.request('workspace.rename', { workspaceId: node.workspaceId, name }), 'Renaming…').then(reloadSoon)
+  /** `Edit Details…`: a form in place of the row menu, with the fields of `values`; saving reloads the tree. */
+  function showEditDetails(node: WorkspaceNode, x: number, y: number, values: DetailsValues): void {
+    const { workspaceId } = node
+    let open = true
+    const form = buildDetailsForm({
+      values,
+      onSave: async ({ name, ...details }) => {
+        const rest = Object.keys(details) as (keyof typeof details)[]
+        if (name === undefined && rest.length === 0) {
+          popover.close()
+          return null
+        }
+        const owner = showFooter('Saving…', false)
+        let saved: DetailsValues = {}
+        try {
+          if (name !== undefined) {
+            await orca.plugin.request('workspace.rename', { workspaceId, name })
+            saved = { name }
+          }
+          if (rest.length > 0) await orca.plugin.request('workspace.setDetails', { workspaceId, ...details })
+          popover.close()
+          return null
+        } catch (error: unknown) {
+          const why = error instanceof Error ? error.message : String(error)
+          const reason = saved.name === undefined ? why : `Saved: name. Failed: ${rest.map((key) => DETAIL_NAMES[key]).join(', ')}. ${why}`
+          if (!open) showDeleteError(reason)
+          return { reason, saved }
+        } finally {
+          clearFooter(owner)
+          // Read again after a failure too: a part may be saved, and so may be a change that ran out of time.
+          reloadSoon()
+        }
       }
     })
-    const popover = openRowMenu(node, x, y, form)
+    // The person may leave the panel to copy a number: the typed text must stay.
+    const popover = openRowMenu(node, x, y, form, () => (open = false), true, true)
   }
 
   /**
    * Confirmation popover before deleting a linked worktree or non-root folder workspace. When a delete is refused
    * over changed files it opens again with the file list and Force Delete, as Orca's own toast does; Orca offers force
    * only for refusals it recognises, so any other error (timeout, not found) is shown under the tree, which is reread.
+   * So is this refusal while a form with typed text is open: the dialog would take its place.
    */
   function showDeleteConfirm(node: WorkspaceNode, x: number, y: number, failure?: string): void {
     const dialog = buildDeleteConfirm({
@@ -693,6 +731,12 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
               return
             }
             clearFooter(owner)
+            if (isTextHeld()) {
+              // Without the files: this message has no height limit, a long list would cover the tree.
+              showDeleteError(`Could not delete “${node.label}”. ${CHANGED_FILES_NOTE}`)
+              reloadSoon()
+              return
+            }
             // The host may prefix a worker error, so the dialog starts at the note.
             showDeleteConfirm(node, x, y, text.slice(text.indexOf(CHANGED_FILES_NOTE)))
           }
@@ -861,7 +905,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
    * taken over (so New tab, which closes one menu and opens the next, keeps the row marked). A menu with no row
    * (the `+` one) marks nothing. The row is also selected, unless `select` is false. Returns the popover.
    */
-  function openRowMenu(node: RowNode | null, x: number, y: number, content: HTMLElement, onClose: () => void = () => {}, select = true): Popover {
+  function openRowMenu(node: RowNode | null, x: number, y: number, content: HTMLElement, onClose: () => void = () => {}, select = true, holdsText = false): Popover {
     const menuSeq = ++menuCount
     waiting?.abort()
     // A menu opened while the left button is held (right click, ContextMenu key) must not turn into a drag.
@@ -871,6 +915,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       {
         x,
         y,
+        holdsText,
         onClose: () => {
           onClose()
           if (menuSeq === menuCount) setState({ menuKey: null })

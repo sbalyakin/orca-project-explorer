@@ -13,7 +13,7 @@ What the menu of a row holds and why. The look of the new-tab menu and its flyou
   - Not `Group by: Status`, which is what the agents are doing. The tree does not show the board status.
   - Picking the marked one only closes the menu: Orca would store it on a workspace that has none.
   - Plain labels, without Orca's coloured icons, as in the plugin's other submenus.
-- The window items follow Orca's `window.destinations` (`workspace-calls.md`, `Windows`); the plugin does not work out by itself what is allowed. Absent on another host: the calls are sent with `hostId: "local"`.
+- The window items follow Orca's `window.destinations` (`windows.md`); the plugin does not work out by itself what is allowed. Absent on another host: the calls are sent with `hostId: "local"`.
   - `Show Window` only when a window other than the main one holds the workspace.
   - `Open in New Window` only when Orca allows it (`canOpenInNewWindow`).
   - `Move to Window` lists Orca's destinations by their labels and in their order, the main window among them when Orca offers it. Without destinations the item is absent.
@@ -26,6 +26,17 @@ What the menu of a row holds and why. The look of the new-tab menu and its flyou
   - Nothing is inserted into an open menu: an item would move under the pointer.
   - A press, a key or leaving the panel meanwhile drops the menu that waits. The key does nothing else: `Enter` meant for the menu must not open the workspace. `Shift+F10` and the Menu key start the menu again.
   - One request for all parts. A part Orca did not give removes only its own items.
+
+## `Edit Details…` (2026-12-26)
+
+Fields: name, comment, GitHub issue, GitHub pull request. The calls: `workspace-calls.md`.
+
+- No name on a main checkout: its row draws the project's name, so a rename would not show. No links on a folder workspace (`folder:` and `::workspace:`): Orca refuses them on the first.
+- A field whose present value Orca did not give is absent, else saving could wipe a value the person never saw. The name comes from the tree, so a linked worktree always has it. Without any field there is no item.
+- Only changed fields are sent: the name first, then the rest in one command, so only the name can be saved alone. Then the message says `Saved: name. Failed: …`, and another `Save` sends only the rest.
+- A failure keeps the form open. If it was closed meanwhile, the reason goes under the tree. A failed change may still have reached Orca, so the next `Save` sends its field even with the old value typed back.
+- Leaving the panel, resizing it or a new theme does not close the form, unlike a menu (`holdsText`): the person may go to copy a number, and the typed text must stay. After a resize it moves back into view. `Esc` and a press elsewhere in the panel close it.
+  - Nor does a question that comes with a late answer (a delete refused over changed files, a tab with unsaved edits, a busy terminal). It is not asked: nothing is deleted or closed, the reason (no file list) goes under the tree, and the person can repeat it after the form.
 
 ## `Copy Path` and `Open in Finder` of a workspace (user request 2026-12-25)
 

@@ -44,7 +44,7 @@ Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run
 | Action in Orca's workspace menu | Plugin route |
 |---|---|
 | List, show, rename or close a tab | No host method (`terminal.list` has terminals only). Internal RPC and CLI, see `tab-calls.md` |
-| Edit Details (name) | `workspace.rename`. Comment and links: CLI only, `orca worktree set --comment`, `--issue`, `--pr`. `--display-name` also exists in the CLI (not tried). |
+| Edit Details | Name: `workspace.rename`. Comment and links: CLI `orca worktree set --comment`, `--issue`, `--pr`; tried live 2026-12-26 on Orca 1.4.323 (`workspace-calls.md`) |
 | Mark read / unread | Internal `worktree.set` `{worktree, isUnread}`, fallback CLI `orca worktree set --read` / `--unread`; a `folder:` workspace by the CLI only |
 | Parent & Children | CLI `--parent-worktree <selector>` / `--no-parent` |
 | Move to Status | CLI `--workspace-status <id>`, every kind; tried live (`workspace-calls.md`) |
@@ -55,7 +55,7 @@ Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run
 | Sleep | Internal `worktree.sleep` `{worktree}`, one workspace per call (`workspace-calls.md`) |
 | Pin | Internal `worktree.set` `{worktree, isPinned}` (`workspace-calls.md`). Tabs: `session.tabs.setTabProps` (`tab-calls.md`) |
 | Mute Notifications | Internal `ui.setWorkspaceNotificationMuted` `{worktreeId, muted}` (`workspace-calls.md`) |
-| Open in New Window, Move to Window | Internal `window.*` (`workspace-calls.md`) |
+| Open in New Window, Move to Window | Internal `window.*` (`windows.md`) |
 | Copy path or branch | Not needed; `tree.load` carries both |
 | Reveal a file or a workspace's folder in Finder | `open -R <path>` from the worker (`src/reveal.ts`) |
 | Open in → an application | The worker runs its command (`open-in.md`). Internal `settings.get` does not return the list, `openInApplications` (1.4.323, 2026-12-26) |
