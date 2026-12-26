@@ -80,7 +80,8 @@ const PANEL_ICONS = {
   unpin: 'PinOff',
   copy: 'Copy',
   diff: 'GitCompareArrows',
-  board: 'Kanban'
+  board: 'Kanban',
+  showWindow: 'ArrowUpRight'
 } as const
 
 export type IconName = keyof typeof PANEL_ICONS

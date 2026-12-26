@@ -3,8 +3,8 @@
 import { endedError } from './catalog/run'
 import { descendantsOf, type LinkedWorkspace } from './lineage'
 import { readApplications } from './open-in'
-import { mayHaveHappened, readList, type OrcaLink } from './orca-link'
-import { DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type OpenInApplication, type SleepAnswer, type SleepTarget, type WorkspaceMenuState } from './types'
+import { callOrCli, mayHaveHappened, readList, type OrcaLink } from './orca-link'
+import { DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type OpenInApplication, type SleepAnswer, type SleepTarget, type WindowDestination, type WorkspaceMenuState } from './types'
 import { DELETE_TIMEOUT_MS, worktreeSelector } from './worktree'
 
 type Raw = Record<string, unknown>
@@ -19,6 +19,12 @@ const WORKTREE_LIMIT = 10_000
 
 /** Passed to the command, so that the message of a timeout can name it. */
 const STATUS_TIMEOUT_MS = 15_000
+
+/** Orca itself waits up to 10 s for a window to get ready. Below the 30 s of a panel request, so the panel gets the worker's reason. */
+const WINDOW_TIMEOUT_MS = 20_000
+
+/** For the lists and the windows, asked after them: the panel waits 150 ms (`STATE_WAIT_MS`), and a late answer must cost only the window items. */
+const WINDOWS_BUDGET_MS = 130
 
 const NOT_LISTED = 'Orca does not list this workspace'
 
@@ -119,30 +125,50 @@ async function readOpenIn(link: OrcaLink): Promise<OpenInApplication[]> {
   return Promise.race([applications, late]).finally(() => clearTimeout(timer))
 }
 
+/** A workspace as the window calls take it, by the key Orca keeps it by. The panel offers them only for workspaces on this Mac. */
+const windowItem = (workspaceKey: string): Raw => ({ kind: 'workspace', hostId: 'local', workspaceKey })
+
+/** The window that holds the workspace and those Orca lets it move to; null when Orca does not say or no time is left to ask. */
+async function readWindows(link: OrcaLink, workspaceKey: string, timeoutMs: number): Promise<WorkspaceMenuState['windows'] | null> {
+  if (timeoutMs <= 0) return null
+  const answer = await link.runtime('window.destinations', { item: windowItem(workspaceKey) }, timeoutMs).catch(() => null)
+  if (!isRaw(answer) || typeof answer.currentOwnerWindowKey !== 'string') return null
+  const destinations = rows(answer.destinations).flatMap(({ label, windowKey, action, releaseWindowKey, disabled }): WindowDestination[] => {
+    if (typeof label !== 'string' || typeof windowKey !== 'string') return []
+    const place = { label, windowKey, ...(disabled === true ? { disabled: true as const } : {}) }
+    if (action === 'claim') return [{ ...place, action }]
+    return action === 'release' && typeof releaseWindowKey === 'string' ? [{ ...place, action, releaseWindowKey }] : []
+  })
+  return { owner: answer.currentOwnerWindowKey, canOpenNew: answer.canOpenInNewWindow === true, destinations }
+}
+
 /** What the row menu needs of these workspaces. Each list that cannot be read leaves out only its own fields. */
 export async function readMenuState(link: OrcaLink, workspaceIds: readonly string[]): Promise<Record<string, WorkspaceMenuState>> {
-  const [lists, ui, openIn] = await Promise.all([
-    readLists(link, workspaceIds),
-    link.runtime('ui.get', {}).catch(() => null),
-    readOpenIn(link)
-  ])
-  const mutes = isRaw(ui) && isRaw(ui.ui) ? ui.ui.notificationsMutedByWorktree : null
+  const startedAt = Date.now()
+  // Not awaited with the lists: the windows are asked after those, and the two waits together would be longer than the panel's.
+  const applications = readOpenIn(link)
+  const [lists, ui] = await Promise.all([readLists(link, workspaceIds), link.runtime('ui.get', {}).catch(() => null)])
+  const windowsMs = WINDOWS_BUDGET_MS - (Date.now() - startedAt)
+  const mutes = isRaw(ui) &&isRaw(ui.ui) ? ui.ui.notificationsMutedByWorktree : null
   const board = boardOf(ui)
-  const stateOf = (workspaceId: string): WorkspaceMenuState => {
+  const stateOf = async (workspaceId: string): Promise<WorkspaceMenuState> => {
     const entry = isFolder(workspaceId) ? lists.folders?.find(({ id }) => `folder:${id}` === workspaceId) : findWorktree(lists.worktrees ?? [], workspaceId)
-    const muteKey = isIdentity(workspaceId) ? entry?.id : workspaceId
+    const orcaKey = isIdentity(workspaceId) ? entry?.id : workspaceId
     const error = entry?.firstAgentMessageRenameError
     const descendants = findDescendants(lists, workspaceId)
+    const windows = typeof orcaKey === 'string' ? await readWindows(link, orcaKey, windowsMs) : null
+    const openIn = await applications
     return {
       ...(typeof entry?.isPinned === 'boolean' ? { pinned: entry.isPinned } : {}),
-      ...(isRaw(mutes) && typeof muteKey === 'string' ? { muted: mutes[muteKey] === true } : {}),
+      ...(isRaw(mutes) && typeof orcaKey === 'string' ? { muted: mutes[orcaKey] === true } : {}),
       ...(entry && board.length > 0 ? { status: { board, current: statusOn(board, entry.workspaceStatus) } } : {}),
       ...(typeof error === 'string' && error ? { renameError: error } : {}),
       ...(descendants ? { descendants: descendants.map((workspace) => workspace.workspaceId) } : {}),
+      ...(windows ? { windows } : {}),
       ...(openIn.length > 0 ? { openIn } : {})
     }
   }
-  return Object.fromEntries(workspaceIds.map((id) => [id, stateOf(id)]))
+  return Object.fromEntries(await Promise.all(workspaceIds.map(async (id) => [id, await stateOf(id)] as const)))
 }
 
 /** No `orca` command puts a workspace to sleep, so a refusal has no fallback. */
@@ -188,11 +214,66 @@ export async function setWorkspacePinned(link: OrcaLink, workspaceId: string, is
   if (isRaw(answer) && answer.folderWorkspace === null) throw new Error(NOT_LISTED)
 }
 
-/** Orca stores any key it is given without a word, so an `identity:` id is first turned into the one it keeps mutes by. */
+/** The key Orca keeps a workspace's mutes and windows by; an `identity:` id is first looked up. */
+async function orcaKeyOf(link: OrcaLink, workspaceId: string): Promise<string> {
+  const key = isIdentity(workspaceId) ? findWorktree(await readWorktrees(link), workspaceId)?.id : workspaceId
+  if (typeof key !== 'string') throw new Error(NOT_LISTED)
+  return key
+}
+
+/** Orca stores any key it is given without a word, so the key must be the right one. */
 export async function setWorkspaceMuted(link: OrcaLink, workspaceId: string, muted: boolean): Promise<void> {
-  const worktreeId = isIdentity(workspaceId) ? findWorktree(await readWorktrees(link), workspaceId)?.id : workspaceId
-  if (typeof worktreeId !== 'string') throw new Error(NOT_LISTED)
-  await link.runtime('ui.setWorkspaceNotificationMuted', { worktreeId, muted })
+  await link.runtime('ui.setWorkspaceNotificationMuted', { worktreeId: await orcaKeyOf(link, workspaceId), muted })
+}
+
+/** Orca answers a refused window call with a code, mostly without a message. */
+const WINDOW_REFUSALS: Record<string, string> = {
+  busy: 'The workspace is already moving between windows',
+  item_not_found: 'Orca no longer has this workspace',
+  workspace_archived: 'An archived workspace cannot move to another window',
+  invalid_target: 'That window is closed or cannot hold this workspace'
+}
+
+/** Why Orca refused a window call, in words: ours for a known code, else its message unless that only repeats the code. */
+function windowRefusal(refusal: unknown, general: string): string {
+  const { code, message } = (refusal ?? {}) as { code?: unknown; message?: unknown }
+  const isWords = typeof message === 'string' && /\s/.test(message) && !(typeof code === 'string' && message.includes(code))
+  return WINDOW_REFUSALS[String(code)] ?? (isWords ? message : general)
+}
+
+/** Waits for a window call and tells its failure in words; `action` completes "Orca could not …". */
+async function windowChange(call: Promise<unknown>, isDone: (answer: Raw) => boolean, action: string): Promise<void> {
+  const general = `Orca could not ${action}`
+  const answer = await call.catch((error: Error) => {
+    const ended = endedError(error, WINDOW_TIMEOUT_MS)
+    if (ended !== error) throw new Error(`${general}: ${ended.message}`)
+    throw new Error(mayHaveHappened(error) ? `Orca did not answer in time and may still ${action}` : windowRefusal(error, general))
+  })
+  // Null: the `orca` command did it.
+  if (answer !== null && !(isRaw(answer) && isDone(answer))) throw new Error(windowRefusal(answer, general))
+}
+
+/** Brings a window of Orca to the front. */
+export async function focusWindow(link: OrcaLink, windowKey: string): Promise<void> {
+  const args = ['window', 'focus', '--window', windowKey, '--json']
+  await windowChange(callOrCli(link, 'window.focus', { windowKey }, args, 'Could not show the window', WINDOW_TIMEOUT_MS), ({ focused }) => focused === true, 'show the window')
+}
+
+/** Gives a workspace to a new window or an open one, or releases it from its window, as the destination says. Only the first has an `orca` command. */
+export async function moveToWindow(link: OrcaLink, workspaceId: string, to: 'new-window' | WindowDestination): Promise<void> {
+  const item = windowItem(await orcaKeyOf(link, workspaceId))
+  // As Orca's own menu asks: else Orca takes the caller for an agent, shows the window without focus and does not select the workspace in an open one.
+  const byUser = { cause: 'user', select: true }
+  const move = (): Promise<unknown> => {
+    if (to === 'new-window') {
+      const args = ['open', '--new-window', '--worktree', worktreeSelector(workspaceId), '--json']
+      return callOrCli(link, 'window.claim', { item, target: to, ...byUser }, args, 'Could not open a new window', WINDOW_TIMEOUT_MS)
+    }
+    if (to.action === 'claim') return link.runtime('window.claim', { item, target: { windowKey: to.windowKey }, ...byUser }, WINDOW_TIMEOUT_MS)
+    // A release takes no `cause`.
+    return link.runtime('window.release', { windowKey: to.releaseWindowKey, item, select: true }, WINDOW_TIMEOUT_MS)
+  }
+  await windowChange(move(), ({ ok }) => ok === true, 'move the workspace to the window')
 }
 
 /** Orca stores any status it is given and exits with 0, so one that is not on the board is refused here. */

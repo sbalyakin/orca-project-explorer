@@ -1,33 +1,10 @@
 # The right-click menu
 
-It copies Orca's new-tab menu (search, icon row, agent rows with a chevron segment, setup flyout). Checked against a screenshot of Orca 1.4.261 on 2026-11-17 (installed now: 1.4.321). Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
-
-## Orca sources to compare with
-
-Under `~/Space/Development/_external/orca/src/renderer/src/components` (a checkout at `v1.4.261`, behind the installed app; see `dev-env.md`, `Machine environment`):
-
-- `tab-bar/create-menu/TabBarCreateRow.tsx` and `TabBarCreateRowIcons.tsx`: the search field, icon row, separators.
-- `agent/AgentLaunchPickerMenuRow.tsx` and `AgentLaunchSetupSubmenu.tsx`: the agent row and its chevron segment (hover opens, click opens, `Right` opens, `Left` and `Escape` close).
-- `agent/AgentLaunchSetupPanel.tsx` and `AgentLaunchSetupFooter.tsx`: the flyout (search, list, levels, prompt, buttons).
-- `ui/menu-item.ts`, `ui/menu-surface.ts`, `ui/command.tsx`, `ui/button.tsx`, `ui/toggle.tsx`: the Tailwind classes behind every size, radius and state.
-- Agent icons: `agent/icons/AgentIcon.tsx`, `agent-icon-glyphs.tsx`, `agent-favicon-assets.ts`, `status-bar/accounts/provider-icons.tsx`.
-
-## Where the code and the screen disagree
-
-- The source gives the model rows and the search field `h-9`; the screenshot shows about 30 px rows and a 40 px field. The plugin follows the screenshot. If Orca is updated, re-measure before trusting either.
-- The composer box below the levels has no top border on screen although the source has one; the plugin follows the screen.
-
-## Highlights in dark themes
-
-The agent row (the split variant, `ui/menu-item.ts:81`), the model row (`ui/command.tsx`), the effort toggle and `Button` hover all use `--accent`, so the plugin uses `--orca-accent` too. In some dark themes (the user's, 2026-11-17) that is nearly the menu's colour, and Orca's own menu looks the same. A stronger white overlay was tried and reverted at the user's request: match Orca, not the contrast. Only `white/14` rows (`ROW_FOCUS`, the icon buttons) are a different Orca variant.
-
-## Not reproducible with the plugin API
-
-Browser and new-file icons, the gear, `Agent settings...`, row shortcut hints (`Cmd+Alt+T`), `No chat on this host`, and `/` and `@` in the prompt (the real one is Orca's chat composer). The panel's tooltips copy `ui/tooltip.tsx` (inverted bubble, arrow, 600 ms delay; `src/panel/tooltip.ts`, opt in with `data-tip`). They have no shortcut chips, since the panel has no shortcuts (checked live 2026-11-17: the bubble opens under the fold button, since there is no room above; not compared pixel by pixel). `pointerenter` fires inside the panel iframe (checked 2026-11-17).
+What the menu of a row holds and why. The look of the new-tab menu and its flyout, and the Orca sources to compare with, are in `menu-look.md`. Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
 
 ## Workspace items from Orca's own menu (user request 2026-12-26)
 
-- Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; `Sleep`, read mark, mute; `Edit Details…`, `Pin`, `Move to Status`; `Open in`; `Open in Finder` and the copies; the red items last.
+- Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; `Sleep`, read mark, mute; `Edit Details…`, `Pin`, `Move to Status`; `Show Window`, `Open in New Window`, `Move to Window`, `Open in`; `Open in Finder` and the copies; the red items last.
 - `Pin`/`Unpin` is Orca's pin; the plugin's `Favorites` is separate, and neither changes the other. `Mute Notifications`/`Unmute Notifications` has Orca's icons, unlike those of the read mark. The tree shows neither state. The calls: `workspace-calls.md`.
 - `Sleep` closes what is open in the workspace, without a question, as in Orca. Absent on another host (not tried there).
   - With descendants: a submenu, `This Workspace` and `With Descendants (N)`. The worker finds them again at the click. Unread links leave the plain item.
@@ -36,6 +13,12 @@ Browser and new-file icons, the gear, `Agent settings...`, row shortcut hints (`
   - Not `Group by: Status`, which is what the agents are doing. The tree does not show the board status.
   - Picking the marked one only closes the menu: Orca would store it on a workspace that has none.
   - Plain labels, without Orca's coloured icons, as in the plugin's other submenus.
+- The window items follow Orca's `window.destinations` (`workspace-calls.md`, `Windows`); the plugin does not work out by itself what is allowed. Absent on another host: the calls are sent with `hostId: "local"`.
+  - `Show Window` only when a window other than the main one holds the workspace.
+  - `Open in New Window` only when Orca allows it (`canOpenInNewWindow`).
+  - `Move to Window` lists Orca's destinations by their labels and in their order, the main window among them when Orca offers it. Without destinations the item is absent.
+  - A destination Orca marks as disabled stays in the list, dimmed, so the person sees that the window exists.
+  - A refusal is told in the plugin's words, since Orca mostly gives only a code; an unknown code gets a general sentence.
 - `Copy Name` copies the workspace's own name. A main checkout is labelled with its project's name, so the tree carries the other one as `name`.
 - `Copy Auto-Name Error` stands only on a workspace whose automatic name failed, and copies Orca's text.
 - What the items name is read when the menu opens (`workspace.menuState`), not with the tree, which is read every 5 s.
@@ -60,9 +43,9 @@ Red, last on a project row, also one that only folds. Absent on another host: `r
 
 ## `Open in` (user request 2026-12-26)
 
-A submenu with the applications of Orca's own settings, by label and in Orca's order. Where the list comes from: `workspace-calls.md`; how their commands are run: `open-in.md`.
+A submenu with the applications of Orca's own settings, by label and in Orca's order. Where the list comes from and how their commands are run: `open-in.md`.
 
-- A group by itself above `Open in Finder`, which stays a top-level item: the plugin had it there first. Orca keeps Finder inside its submenu, and has `Customize apps...` there, which is out of scope here.
+- After the window items, in the group above `Open in Finder`, which stays a top-level item: the plugin had it there first. Orca keeps Finder inside its submenu, and has `Customize apps...` there, which is out of scope here.
 - Absent without applications, when the list cannot be read, and on another host.
 - The panel gets ids and labels and sends back an id with the workspace. The worker reads the command and the folder itself, so the panel cannot make it run anything else.
 - An application that does not start or fails at once gives a message with its name.

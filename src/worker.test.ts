@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { parseOrcaJsonError } from './catalog/run'
+import { OrcaRefusal, parseOrcaJsonError } from './catalog/run'
 import { orcaLink, type OrcaLink } from './orca-link'
 import { CHANGED_FILES_NOTE, type AgentLaunch, type ProjectTree } from './types'
 import * as main from './worker'
@@ -475,7 +475,7 @@ test('a list that cannot be read leaves out only its own part of the menu state'
 test('the menu state of folder workspaces does not wait for the list of worktrees', async () => {
   const { worker, calls, asked } = await mountLists({ ...LISTS, 'worktree.lineageList': { workspaceLineage: {} } })
   assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false, descendants: [] } })
-  assert.deepEqual(asked.map(([method]) => method).sort(), ['folderWorkspace.list', 'settings.get', 'ui.get', 'worktree.lineageList'])
+  assert.deepEqual(asked.map(([method]) => method).sort(), ['folderWorkspace.list', 'settings.get', 'ui.get', 'window.destinations', 'worktree.lineageList'])
   assert.deepEqual(calls, [])
   await worker.deactivate()
 })
@@ -750,6 +750,151 @@ test('a refused status answers the reason of Orca, a timed out one says so, and 
   }
 })
 
+const MAIN_WINDOW = { label: 'Main Window', windowKey: 'main', action: 'release', releaseWindowKey: 'win-1' } as const
+const DOCS_WINDOW = { label: 'docs · drafts', windowKey: 'win-2', action: 'claim' } as const
+
+/** `window.destinations` as Orca answers it, with the parts the menu does not need. */
+const DESTINATIONS = { currentOwnerWindowKey: 'win-1', canOpenInNewWindow: false, destinations: [{ kind: 'main', ...MAIN_WINDOW }, { kind: 'workspace', ...DOCS_WINDOW, disabled: true }] }
+
+test('the menu state has the windows as Orca allows them, asked by the id Orca knows the workspace by', async () => {
+  const { worker, asked } = await mountLists({ ...LISTS, 'window.destinations': DESTINATIONS })
+  const workspaceIds = ['identity:wt2:local:main', 'r2::/ws/notes::workspace:u1', 'folder:f1', 'identity:wt2:local:gone']
+  const state = await worker.request('workspace.menuState', { workspaceIds })
+  const windows = { owner: 'win-1', canOpenNew: false, destinations: [MAIN_WINDOW, { ...DOCS_WINDOW, disabled: true }] }
+  assert.deepEqual(workspaceIds.map((id) => state[id]!.windows), [windows, windows, windows, undefined])
+  assert.deepEqual(asked.filter(([method]) => method === 'window.destinations').map(([, params]) => params), [
+    { item: { kind: 'workspace', hostId: 'local', workspaceKey: 'r1::/ws/app' } },
+    { item: { kind: 'workspace', hostId: 'local', workspaceKey: 'r2::/ws/notes::workspace:u1' } },
+    { item: { kind: 'workspace', hostId: 'local', workspaceKey: 'folder:f1' } }
+  ])
+  await worker.deactivate()
+  const free = await mountLists({ ...LISTS, 'window.destinations': { ...DESTINATIONS, canOpenInNewWindow: true } })
+  const answer = await free.worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] })
+  assert.equal(answer['folder:f1']!.windows?.canOpenNew, true)
+  await free.worker.deactivate()
+})
+
+test('a late answer about windows is given up before the menu stops waiting, and leaves out only the windows', async () => {
+  const limits: unknown[] = []
+  const lists: Record<string, unknown> = { ...LISTS, 'worktree.lineageList': { workspaceLineage: {} } }
+  const { now } = Date
+  let clock = now()
+  let listMs = 0
+  const { worker } = await mountLinked(refuse, host(), async (method, _params, timeoutMs) => {
+    if (method === 'folderWorkspace.list') clock += listMs
+    if (method !== 'window.destinations') return lists[method]
+    limits.push(timeoutMs)
+    throw Object.assign(new Error('Timed out waiting for the Orca runtime to respond.'), { code: 'runtime_timeout' })
+  })
+  Date.now = () => clock
+  try {
+    for (listMs of [0, 70, 130, 140]) {
+      assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false, descendants: [] } })
+    }
+  } finally {
+    Date.now = now
+  }
+  // With the time of the lists below the 150 ms the panel waits for the whole answer; not asked at all when nothing is left.
+  assert.deepEqual(limits, [130, 60])
+  await worker.deactivate()
+})
+
+test('a workspace moves to a new window or an open one by a claim, and out of its window by a release', async () => {
+  const { worker, calls, asked } = await mountLists({ ...LISTS, 'window.claim': { ok: true, windowKey: 'win-9' }, 'window.release': { ok: true, windowKey: 'main' } })
+  assert.deepEqual(await worker.request('workspace.moveToWindow', { workspaceId: 'identity:wt2:local:fix', to: 'new-window' }), { ok: true })
+  await worker.request('workspace.moveToWindow', { workspaceId: 'folder:f1', to: DOCS_WINDOW })
+  await worker.request('workspace.moveToWindow', { workspaceId: 'r2::/ws/notes::workspace:u1', to: MAIN_WINDOW })
+  const item = (workspaceKey: string) => ({ kind: 'workspace', hostId: 'local', workspaceKey })
+  assert.deepEqual(asked, [
+    ['worktree.list', { limit: 10_000 }],
+    ['window.claim', { item: item('r1::/ws/fix'), target: 'new-window', cause: 'user', select: true }],
+    ['window.claim', { item: item('folder:f1'), target: { windowKey: 'win-2' }, cause: 'user', select: true }],
+    ['window.release', { windowKey: 'win-1', item: item('r2::/ws/notes::workspace:u1'), select: true }]
+  ])
+  await assert.rejects(() => worker.request('workspace.moveToWindow', { workspaceId: 'identity:wt2:local:gone', to: 'new-window' }), /Orca does not list this workspace/)
+  assert.equal(asked.filter(([method]) => method === 'window.claim').length, 2)
+  assert.deepEqual(calls, [])
+  await worker.deactivate()
+})
+
+const reasonOf = (request: Promise<unknown>): Promise<string> => request.then(() => 'no refusal', (error: Error) => error.message)
+
+test('a refused move to a window is told in words, never as a code', async () => {
+  const general = 'Orca could not move the workspace to the window'
+  const refusals: [unknown, string][] = [
+    [{ ok: false, code: 'busy' }, 'The workspace is already moving between windows'],
+    [{ ok: false, code: 'item_not_found' }, 'Orca no longer has this workspace'],
+    [{ ok: false, code: 'invalid_target' }, 'That window is closed or cannot hold this workspace'],
+    [{ ok: false, code: 'brand_new_code' }, general],
+    [{ ok: false, code: 'brand_new_code', message: 'The window is on another display.' }, 'The window is on another display.'],
+    [{}, general]
+  ]
+  for (const [answer, reason] of refusals) {
+    const { worker, calls } = await mountLists({ 'window.claim': answer, 'window.release': answer })
+    for (const to of ['new-window', DOCS_WINDOW, MAIN_WINDOW] as const) assert.equal(await reasonOf(worker.request('workspace.moveToWindow', { workspaceId: 'folder:f1', to })), reason)
+    assert.deepEqual(calls, [])
+    await worker.deactivate()
+  }
+})
+
+test('a move to a window has 20 s, and one that runs out of time says so and is not repeated', async () => {
+  const limits: unknown[] = []
+  const { worker, calls } = await mountLinked(() => '', host(), async (method, _params, timeoutMs) => {
+    limits.push([method, timeoutMs])
+    throw Object.assign(new Error('Timed out waiting for the Orca runtime to respond.'), { code: 'runtime_timeout' })
+  })
+  for (const to of ['new-window', DOCS_WINDOW, MAIN_WINDOW] as const) {
+    assert.equal(await reasonOf(worker.request('workspace.moveToWindow', { workspaceId: 'folder:f1', to })), 'Orca did not answer in time and may still move the workspace to the window')
+  }
+  assert.deepEqual(limits, [['window.claim', 20_000], ['window.claim', 20_000], ['window.release', 20_000]])
+  assert.deepEqual(calls, [])
+  await worker.deactivate()
+})
+
+test('without the internal call a new window is opened by the orca command, and the other moves are refused', async () => {
+  let answer = () => ''
+  const { worker, calls } = await mountLists(LISTS, () => answer())
+  const move = (workspaceId: string, to: 'new-window' | typeof DOCS_WINDOW | typeof MAIN_WINDOW) => worker.request('workspace.moveToWindow', { workspaceId, to })
+  assert.deepEqual(await move('identity:wt2:local:fix', 'new-window'), { ok: true })
+  await move('folder:f1', 'new-window')
+  const command = (selector: string) => [['open', '--new-window', '--worktree', selector, '--json'], 20_000]
+  assert.deepEqual(calls, [command('identity:wt2:local:fix'), command('folder:f1')])
+  const failures: [Error, string][] = [
+    [new OrcaRefusal('Could not open workspace "fix" in a new window (busy).', 'busy'), 'The workspace is already moving between windows'],
+    [new OrcaRefusal('Could not open workspace "fix" in a new window (target_failed).', 'target_failed'), 'Orca could not move the workspace to the window'],
+    [new Error('Command failed: orca open', { cause: Object.assign(new Error('Command failed: orca open'), { killed: true }) }), 'Orca could not move the workspace to the window: timed out after 20 s']
+  ]
+  for (const [error, reason] of failures) {
+    answer = () => {
+      throw error
+    }
+    assert.equal(await reasonOf(move('folder:f1', 'new-window')), reason)
+  }
+  assert.equal(calls.length, 5)
+  assert.equal(await reasonOf(move('folder:f1', DOCS_WINDOW)), 'window.claim was refused')
+  assert.equal(await reasonOf(move('folder:f1', MAIN_WINDOW)), 'window.release was refused')
+  assert.equal(calls.length, 5)
+  await worker.deactivate()
+})
+
+test('a window is shown by its key: a refusal is told in words, the orca command stands in for a missing call, a timeout is not repeated', async () => {
+  const shown = await mountLists({ 'window.focus': { focused: true } })
+  assert.deepEqual(await shown.worker.request('window.focus', { windowKey: 'win-1' }), { ok: true })
+  assert.deepEqual([shown.asked, shown.calls], [[['window.focus', { windowKey: 'win-1' }]], []])
+  const general = 'Orca could not show the window'
+  const gone = await mountLists({ 'window.focus': { focused: false } })
+  assert.equal(await reasonOf(gone.worker.request('window.focus', { windowKey: 'win-1' })), general)
+  const missing = await mountLists({}, () => '')
+  assert.deepEqual(await missing.worker.request('window.focus', { windowKey: 'win-1' }), { ok: true })
+  assert.deepEqual(missing.calls.map(([args]) => args), [['window', 'focus', '--window', 'win-1', '--json']])
+  const late = await mountLinked(() => '', host(), async () => {
+    throw Object.assign(new Error('Timed out waiting for the Orca runtime to respond.'), { code: 'runtime_timeout' })
+  })
+  assert.equal(await reasonOf(late.worker.request('window.focus', { windowKey: 'win-1' })), 'Orca did not answer in time and may still show the window')
+  assert.deepEqual([gone.calls, late.calls], [[], []])
+  for (const { worker } of [shown, gone, missing, late]) await worker.deactivate()
+})
+
 /** Runs `body` in an empty home folder, so the person's own Orca shortcuts are not read. */
 async function withEmptyHome(body: () => Promise<void>) {
   const before = process.env.HOME
@@ -861,6 +1006,23 @@ test('a list of applications that does not come leaves out only itself, does not
   assert.ok(wasAsked, 'the applications were not asked for')
   assert.deepEqual(state, { 'folder:f2': { pinned: true, muted: true, renameError: 'Timed out' } })
   assert.deepEqual(warnings, ['The applications of Open in came too late for the menu'])
+  await worker.deactivate()
+})
+
+test('the windows are asked for while the applications are still being read, so their waits do not add up', async () => {
+  const answers: Record<string, unknown> = { ...LISTS, 'window.destinations': DESTINATIONS }
+  let windowsAsked = () => {}
+  const asked = new Promise<void>((done) => (windowsAsked = done))
+  const { worker } = await mountLinked(refuse, host(), async (method) => {
+    if (method === 'window.destinations') windowsAsked()
+    if (method !== 'settings.get') return answers[method]
+    // Comes only after the windows were asked for, or not at all.
+    await asked
+    return { settings: { openInApplications: APPS } }
+  })
+  const state = await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] })
+  assert.equal(state['folder:f1']!.windows?.owner, 'win-1')
+  assert.deepEqual(state['folder:f1']!.openIn, LISTED_APPS)
   await worker.deactivate()
 })
 

@@ -19,7 +19,7 @@ import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList
 import { openNewWorktreeDialog } from './newworktree'
 import { openIn } from './open-in'
 import { revealFile } from './reveal'
-import { readMenuState, setWorkspaceMuted, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
+import { focusWindow, moveToWindow, readMenuState, setWorkspaceMuted, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
 import { deleteWorkspace, removeProject, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
 import type { AgentText, ProjectTree } from './types'
@@ -197,6 +197,16 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
 
   orca.panels.handle('workspace.setStatus', async ({ workspaceId, status }) => {
     await setWorkspaceStatus(link, requireId(workspaceId, 'workspaceId'), requireId(status, 'status'))
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('workspace.moveToWindow', async ({ workspaceId, to }) => {
+    await moveToWindow(link, requireId(workspaceId, 'workspaceId'), to)
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('window.focus', async ({ windowKey }) => {
+    await focusWindow(link, requireId(windowKey, 'windowKey'))
     return { ok: true as const }
   })
 

@@ -1,4 +1,4 @@
-# Submenus (`Move to group`, 2026-12-10; `Sleep`, `Move to Status` and `Open in`, 2026-12-26)
+# Submenus (`Move to group`, 2026-12-10; `Sleep`, `Move to Status`, `Move to Window` and `Open in`, 2026-12-26)
 
 The menu itself is in `menu.md`.
 

@@ -37,12 +37,12 @@ export function mayHaveHappened(error: unknown): boolean {
  * A change made by the runtime call an `orca` command makes itself, without starting that command: about 50 ms less.
  * The method is internal, so when it fails the command is asked, which also words Orca's refusals; then the answer is null.
  */
-export async function callOrCli(link: OrcaLink, method: string, params: Record<string, unknown>, args: string[], fallback: string): Promise<unknown> {
+export async function callOrCli(link: OrcaLink, method: string, params: Record<string, unknown>, args: string[], fallback: string, timeoutMs?: number): Promise<unknown> {
   try {
-    return await link.runtime(method, params)
+    return await link.runtime(method, params, timeoutMs)
   } catch (error) {
     if (mayHaveHappened(error)) throw error
-    await link.cli(args, fallback)
+    await link.cli(args, fallback, timeoutMs)
     return null
   }
 }

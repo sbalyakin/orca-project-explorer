@@ -1,6 +1,15 @@
-# How the applications of `Open in` are started
+# The applications of `Open in`
 
-The worker runs the command itself (`src/open-in.ts`). Where the list comes from and the live try: `workspace-calls.md`, `Open in`. The menu item: `menu.md`.
+No host method, command or internal call opens a folder in an outside application, so the worker runs the application's command itself (`src/open-in.ts`). Tried live with VS Code and a folder with spaces in its name on 2026-12-26, Orca 1.4.323; Orca's settings were not changed. The menu item: `menu.md`.
+
+## Where the list comes from
+
+`openInApplications`: `[{id, label, command}]`.
+
+- Internal `settings.get` does not return it in 1.4.323. The worker asks it first all the same, since a later version may.
+- Else it is read from `profile-state.db`, table `profile_state_documents`, row `domain = 'settings'` (user agreement to a read-only read, 2026-12-26). `sqlite3 -readonly` alone can fail there: `theme-font.md`, `Sidebar colours`. `orca-data.json` is an old export: do not read it.
+
+The menu waits for the list only 100 ms, less than the panel's 150 ms, so a slow read drops `Open in` and not the rest of the state; the plugin's log says so. The read runs beside the lists and the windows of the menu state (`workspace-calls.md`), so the waits do not add up. Opening waits as long as the read takes.
 
 ## Orca on macOS
 

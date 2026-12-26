@@ -1,5 +1,5 @@
 // The panel <-> worker contract, declared once: both sides read it.
-import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, SleepAnswer, SleepTarget, TabAgent, TerminalActivity, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
+import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, SleepAnswer, SleepTarget, TabAgent, TerminalActivity, WindowDestination, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
 
 declare module 'orca' {
   interface PluginRequests {
@@ -26,6 +26,10 @@ declare module 'orca' {
     'workspace.sleep': { input: { targets: SleepTarget[]; withDescendants?: true }; output: SleepAnswer }
     /** Moves a workspace to a column of Orca's board via `orca worktree set --workspace-status`; rejects an id that is on no column. */
     'workspace.setStatus': { input: { workspaceId: string; status: string }; output: { ok: true } }
+    /** Moves a workspace to a window of its own or to one of the destinations `workspace.menuState` gave; a refusal is in words. */
+    'workspace.moveToWindow': { input: { workspaceId: string; to: 'new-window' | WindowDestination }; output: { ok: true } }
+    /** Brings a window of Orca to the front; rejects when it is no longer open. */
+    'window.focus': { input: { windowKey: string }; output: { ok: true } }
     /** Deletes a linked worktree or non-root folder workspace via `orca worktree rm`; `force` adds `--force`. */
     'workspace.delete': { input: { workspaceId: string; force?: boolean }; output: { ok: true } }
     /** Makes Orca forget the project of a workspace; everything on disk stays. */

@@ -195,7 +195,13 @@ export type RowMenuOptions = {
   pin?: { active: boolean; onToggle: () => void }
   /** Present when Orca answered with its board: adds the `Move to Status` submenu with the board's statuses after `Pin`. */
   moveToStatus?: readonly SubmenuEntry[]
-  /** Present for an openable workspace on this Mac when Orca has applications for it: adds the `Open in` submenu with them below a separator. */
+  /** Present when a window other than the main one holds the workspace: adds `Show Window` below a separator. */
+  onShowWindow?: () => void
+  /** Present when Orca lets the workspace have a window of its own: adds `Open in New Window` after `Show Window`. */
+  onOpenInNewWindow?: () => void
+  /** Present when Orca named windows to move to: adds the `Move to Window` submenu with them after `Open in New Window`. */
+  moveToWindow?: readonly SubmenuEntry[]
+  /** Present for an openable workspace on this Mac when Orca has applications for it: adds the `Open in` submenu with them after `Move to Window`. */
   openIn?: readonly SubmenuEntry[]
   /** Present for a workspace on this Mac: adds `Open in Finder` below a separator. */
   onReveal?: () => void
@@ -215,7 +221,7 @@ export type RowMenuOptions = {
 
 /** The menu of a project or worktree row: plain items, laid out like Orca's popup menu. */
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
-  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, moveToStatus, openIn, onReveal, onCopyPath, onCopyName, onCopyRenameError, onDelete, onRemoveProject } = options
+  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, moveToStatus, onShowWindow, onOpenInNewWindow, moveToWindow, openIn, onReveal, onCopyPath, onCopyName, onCopyRenameError, onDelete, onRemoveProject } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
   const top: PlainEntry[] = [['add', labels.tab, onNewTab]]
   if (onNewWorkspace) top.push(['branch', labels.workspace, onNewWorkspace])
@@ -234,6 +240,9 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   if (pin) details.push([pin.active ? 'unpin' : 'pin', pin.active ? 'Unpin' : 'Pin', pin.onToggle])
   if (moveToStatus) details.push(['board', 'Move to Status', moveToStatus])
   const elsewhere: PlainEntry[] = []
+  if (onShowWindow) elsewhere.push(['showWindow', 'Show Window', onShowWindow])
+  if (onOpenInNewWindow) elsewhere.push(['open', 'Open in New Window', onOpenInNewWindow])
+  if (moveToWindow) elsewhere.push(['appWindow', 'Move to Window', moveToWindow])
   if (openIn) elsewhere.push(['folderOpen', 'Open in', openIn])
   const folder: PlainEntry[] = []
   if (onReveal) folder.push(['open', 'Open in Finder', onReveal])

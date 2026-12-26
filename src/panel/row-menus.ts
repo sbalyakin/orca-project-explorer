@@ -1,7 +1,7 @@
 // Opens the menus and forms of the panel and does what their items say: of a row, a tab, a group, `+`, the two settings
 // windows, and the menu that starts a terminal or an agent. `menu.ts`, `launcher.ts` and `options-menu.ts` draw them.
 import '../protocol'
-import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SleepAnswer, type SleepTarget, type TreeNode, type WorkspaceMenuState, type WorkspaceNode, type WorkspaceTabs } from '../types'
+import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SleepAnswer, type SleepTarget, type TreeNode, type WindowDestination, type WorkspaceMenuState, type WorkspaceNode, type WorkspaceTabs } from '../types'
 import { agentLabel } from './agents'
 import { needsAgentText, type DisplayOptions } from './display'
 import { copyText } from './dom'
@@ -165,7 +165,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
   }
 
   /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
-  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, { pinned, muted, status, renameError, descendants = [], openIn }: WorkspaceMenuState): void {
+  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, { pinned, muted, status, renameError, descendants = [], windows, openIn }: WorkspaceMenuState): void {
     const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
     const groupMenu = canGroup
       ? projectGroupMenu(
@@ -180,6 +180,10 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     const sleep = (withDescendants: boolean) => (): void => {
       popover.close()
       void sleepWorkspaces({ workspaceId: node.workspaceId, name: node.label }, withDescendants)
+    }
+    const moveToWindow = (to: 'new-window' | WindowDestination) => (): void => {
+      popover.close()
+      void run(() => orca.plugin.request('workspace.moveToWindow', { workspaceId: node.workspaceId, to }), 'Moving…').then(reloadSoon)
     }
     const menu = buildRowMenu({
       onNewTab: () => {
@@ -301,6 +305,22 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
                 void run(() => orca.plugin.request('workspace.setStatus', { workspaceId: node.workspaceId, status: id }), 'Moving…').then(reloadSoon)
               }
             }))
+          }
+        : {}),
+      ...(windows && local
+        ? {
+            ...(windows.owner !== 'main'
+              ? {
+                  onShowWindow: () => {
+                    popover.close()
+                    void run(() => orca.plugin.request('window.focus', { windowKey: windows.owner }))
+                  }
+                }
+              : {}),
+            ...(windows.canOpenNew ? { onOpenInNewWindow: moveToWindow('new-window') } : {}),
+            ...(windows.destinations.length > 0
+              ? { moveToWindow: windows.destinations.map((to) => ({ label: to.label, onPick: moveToWindow(to), disabled: to.disabled })) }
+              : {})
           }
         : {}),
       ...(openIn && local

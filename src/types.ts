@@ -91,6 +91,9 @@ export type ProjectTree = {
 /** A column of Orca's workspace board. */
 export type BoardStatus = { id: string; label: string }
 
+/** A window Orca lets a workspace move to, and how: `claim` gives it to that window, `release` takes it out of `releaseWindowKey`. */
+export type WindowDestination = { label: string; windowKey: string; disabled?: true } & ({ action: 'claim' } | { action: 'release'; releaseWindowKey: string })
+
 /** What a row menu shows of a workspace beyond the tree. A field Orca did not answer is absent, and so are its items. */
 export type WorkspaceMenuState = {
   /** Orca's own pin, not the plugin's Favorites. */
@@ -103,6 +106,8 @@ export type WorkspaceMenuState = {
   renameError?: string
   /** The ids of the workspaces under it in Orca, at any depth, on the same host; empty without any. */
   descendants?: string[]
+  /** The window that holds the workspace (`main` for the main one), and where Orca lets it move. */
+  windows?: { owner: string; canOpenNew: boolean; destinations: WindowDestination[] }
   /** The applications of Orca's `Open in`, in its order; absent without any. The same for every workspace. */
   openIn?: OpenInApplication[]
 }

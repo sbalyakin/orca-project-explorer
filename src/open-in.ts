@@ -1,5 +1,5 @@
 // The applications of Orca's `Open in`: the list, and a folder opened in one of them. How Orca itself runs their commands and what is
-// done otherwise here: docs/open-in.md. Where the list is stored: docs/workspace-calls.md.
+// done otherwise here, and where the list is stored: docs/open-in.md.
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'

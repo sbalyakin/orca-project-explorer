@@ -39,6 +39,12 @@ const WORKSPACE_ITEMS = ['Mute Notifications', '-', 'Pin', 'Move to Status', '-'
 const LINKED_ITEMS = ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', 'Mute Notifications', '-', 'Edit Details…', 'Pin', 'Move to Status', '-', 'Open in Finder', 'Copy Path', 'Copy Name', '-', 'Delete']
 /** The items that need no state. */
 const STATELESS_ITEMS = LINKED_ITEMS.filter((item) => !['Mute Notifications', 'Pin', 'Move to Status'].includes(item))
+/** Where Orca lets a workspace move: out of `win-1`, to an open window, and to one that is off now. */
+const MAIN_WINDOW = { label: 'Main Window', windowKey: 'main', action: 'release', releaseWindowKey: 'win-1' }
+const DOCS_WINDOW = { label: 'docs · drafts', windowKey: 'win-2', action: 'claim' }
+const CLOSED_WINDOW = { label: 'mobile-app', windowKey: 'win-3', action: 'claim', disabled: true }
+const ALONE = { owner: 'main', canOpenNew: true, destinations: [] }
+const REMOTE_AND_LOCAL = { nodes: [...REMOTE_TREE.nodes, workspace('demo:near', 'near', { linked: false }), workspace('demo:shut', 'shut', { linked: false })] }
 /** The answer to a sleep that went well, and how the panel names `AUTH` in its request. */
 const SLEPT = { failed: [], left: [] }
 const AUTH_TARGET = { workspaceId: AUTH, name: 'feature/oauth-pkce' }
@@ -57,6 +63,9 @@ const popovers = (page) => page.locator('.popover').count()
 /** The items of the open menu, `-` for a line between them. */
 const items = (page, menu = '.popover .menu') =>
   page.locator(menu).evaluate((el) => [...el.children].map((child) => (child.getAttribute('role') === 'separator' ? '-' : child.textContent)))
+
+/** The items of the open menu that are about windows. */
+const windowItems = async (page) => (await items(page)).filter((item) => item.includes('Window'))
 
 /** The items of the open submenu, null without one. */
 const submenu = async (page) => ((await page.locator('.submenu').count()) ? items(page, '.submenu .menu') : null)
@@ -860,6 +869,74 @@ const CASES = [
     await footerIs(page, 'selector_not_found')
     same(await footer(page), 'error: selector_not_found', 'the message')
     await asked(page, [['workspace.setStatus', { workspaceId: AUTH, status: 'completed' }]], 'the request, made once')
+  }],
+
+  ['the window items of a workspace in the main window', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { ...UNSET, windows: { owner: 'main', canOpenNew: true, destinations: [CLOSED_WINDOW, DOCS_WINDOW] } } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    const at = LINKED_ITEMS.indexOf('Open in Finder')
+    same(await items(page), [...LINKED_ITEMS.slice(0, at), 'Open in New Window', 'Move to Window', '-', ...LINKED_ITEMS.slice(at)], 'the items')
+    await page.getByRole('menuitem', { name: 'Move to Window' }).hover()
+    same(await submenu(page), ['mobile-app', 'docs · drafts'], 'the windows')
+    same(await page.locator('.submenu button').evaluateAll((all) => all.map((el) => el.disabled)), [true, false], 'the windows that are off')
+    await pick(page, 'docs · drafts')
+    same(await popovers(page), 0, 'open menus after a choice')
+    const claim = ['workspace.moveToWindow', { workspaceId: AUTH, to: DOCS_WINDOW }]
+    await asked(page, [claim], 'the request of Move to Window')
+    await openMenu(page, AUTH)
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await pick(page, 'Open in New Window')
+    await asked(page, [claim, ['workspace.moveToWindow', { workspaceId: AUTH, to: 'new-window' }]], 'the request of Open in New Window')
+    same(await footer(page), '', 'the message')
+    await readAgain(page, reads)
+  }],
+
+  ['the window items and Open in stand together', { replies: { 'workspace.menuState': { [AUTH]: { ...UNSET, windows: { owner: 'win-1', canOpenNew: true, destinations: [MAIN_WINDOW] }, openIn: APPS } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    const at = LINKED_ITEMS.indexOf('Open in Finder')
+    same(await items(page), [...LINKED_ITEMS.slice(0, at), 'Show Window', 'Open in New Window', 'Move to Window', 'Open in', '-', ...LINKED_ITEMS.slice(at)], 'the items')
+  }],
+
+  ['the window items of a workspace in another window',{ width: 800, replies: { 'workspace.menuState': { [AUTH]: { windows: { owner: 'win-1', canOpenNew: false, destinations: [MAIN_WINDOW] } } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    same(await windowItems(page), ['Show Window', 'Move to Window'], 'the items')
+    await pick(page, 'Show Window')
+    const focus = ['window.focus', { windowKey: 'win-1' }]
+    await asked(page, [focus], 'the request of Show Window')
+    await openMenu(page, AUTH)
+    await keyTo(page, 'Move to Window')
+    await page.keyboard.press('ArrowRight')
+    same([await submenu(page), await focused(page)], [['Main Window'], 'Main Window'], 'the windows and the focus')
+    await page.keyboard.press('Enter')
+    await asked(page, [focus, ['workspace.moveToWindow', { workspaceId: AUTH, to: MAIN_WINDOW }]], 'the requests after a choice by keys')
+  }],
+
+  ['no window items beyond what Orca allows', { replies: { 'tree.load': REMOTE_AND_LOCAL, 'tree.status': REMOTE_AND_LOCAL, 'workspace.menuState': { 'demo:far': { windows: ALONE }, 'demo:near': { windows: ALONE }, 'demo:shut': { windows: { owner: 'main', canOpenNew: false, destinations: [] } } } } }, async (page) => {
+    const itemsOf = async (key) => {
+      await openMenu(page, key)
+      const found = await windowItems(page)
+      await page.keyboard.press('Escape')
+      return found
+    }
+    same(await itemsOf('demo:near'), ['Open in New Window'], 'the items without destinations')
+    same(await itemsOf('demo:shut'), [], 'the items of a workspace that cannot move')
+    same(await itemsOf('demo:far'), [], 'the items of a workspace on another host')
+  }],
+
+  ['a refused window action is shown and made once', { replies: { 'workspace.menuState': { [AUTH]: { windows: { owner: 'win-1', canOpenNew: true, destinations: [] } } } } }, async (page) => {
+    await refuse(page, 'window.focus', 'Orca could not show the window')
+    await openMenu(page, AUTH)
+    await pick(page, 'Show Window')
+    await footerIs(page, 'Orca could not show the window')
+    await refuse(page, 'workspace.moveToWindow', 'The workspace is already moving between windows')
+    await openMenu(page, AUTH)
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await pick(page, 'Open in New Window')
+    await footerIs(page, 'The workspace is already moving between windows')
+    same((await footer(page)).startsWith('error: '), true, 'the message is an error')
+    await readAgain(page, reads)
+    await asked(page, [['window.focus', { windowKey: 'win-1' }], ['workspace.moveToWindow', { workspaceId: AUTH, to: 'new-window' }]], 'the requests')
   }],
 
   ['mark a workspace read', {}, async (page) => {

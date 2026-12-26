@@ -22,6 +22,8 @@ One workspace has up to three names, and each call takes its own:
 - Mute: `ui.get` → `ui.notificationsMutedByWorktree`, `{<key>: true}`. An unmuted workspace is absent, so an absent key means "not muted" only when the map itself came.
 - Naming error: `firstAgentMessageRenameError` in both lists, null or absent without one. None was seen on a live workspace: the field and its type are read from the bundle.
 - Status: the board is `ui.get` → `ui.workspaceStatuses`, the workspace's own is `workspaceStatus` in both lists; see `Board status` below.
+- Windows: `window.destinations`, see `Windows` below. It is asked after the lists, since it needs their ids, and gets what they left of 130 ms, so a late answer costs only the window items.
+- Applications of `Open in`: `open-in.md`.
 - Descendants: from the parent links below. They need the links and every list the links lead to; without one of these the field is absent.
 - The two lists and `ui.get` took 1 to 6 ms each with 29 worktrees (`ui.get` answers 60 KB). The calls run side by side, and a failed one leaves out only its own fields. A list is read only when it holds an asked workspace or, by the links, something under one, so it cannot delay the menu for nothing. Only `worktree.list` has a command to fall back on (`orca worktree list`).
 
@@ -53,6 +55,20 @@ One workspace has up to three names, and each call takes its own:
 - `ui.setWorkspaceNotificationMuted` `{worktreeId, muted}` works for every kind, with the key of the table above. No command does it.
 - It stores any key it is given and answers success (read in the bundle). An `identity:` id would be kept and mute nothing, so the worker first looks up the id in `worktree.list`.
 
+## Windows
+
+The item in every call: `{kind: "workspace", hostId: "local", workspaceKey}`, the key being the `worktree.list` id or `folder:<uuid>`. A window's key is `main` or a uuid.
+
+- `window.destinations` `{item}` → `{currentOwnerWindowKey, canOpenInNewWindow, destinations: [{kind, windowKey, label, action, releaseWindowKey?, disabled?}]}`. `action` is `claim` or `release`; `disabled: true` is only on a `claim` (read in the bundle).
+- A new window: `window.claim` `{item, target: "new-window"}` → `{ok: true, windowKey}`. An open window: `target: {windowKey}`.
+- Back to the main window: `window.release` `{windowKey: <releaseWindowKey>, item}` → `{ok: true, windowKey: "main"}`.
+- A refusal is a successful answer, `{ok: false, code}`. Codes: `item_not_found`, `invalid_target`; read in the bundle: `busy`, `workspace_archived`, `target_failed`, `commit_failed`, `host_outdated`.
+- `window.focus` `{windowKey}` → `{focused: boolean}`.
+- Focus afterwards: `window.list` still reported the main window as focused after a claim and after a release. Both were sent without `cause` and `select`: the plugin then counts as `agent`, so the window is shown without focus and an open one does not switch to the workspace.
+- So a claim now has `cause: "user", select: true` and a release `select: true` (it takes no `cause`, so no focus). Read in the bundle, not tried live.
+- A child belongs to its parent's window without a claim of its own: claiming both made one window with a claim for the parent only. `window.release` `{items, sourceWindowKey}` answered `invalid_target` when one item had no claim, so the plugin releases one `item`.
+- Commands as fallback (`--help` only, not run): `orca open --new-window --worktree <selector>`, `orca window focus --window <key>`. None moves to an open window or back.
+
 ## Board status
 
 - `ui.workspaceStatuses` is `[{id, label, color, icon}]` in board order. A board nobody changed answers Orca's four: `todo` (Todo), `in-progress` (In progress), `in-review` (In review), `completed` (Done).
@@ -62,14 +78,3 @@ One workspace has up to three names, and each call takes its own:
   1. the stored status while the board has it;
   2. else `in-progress`, if the board has it;
   3. else the first column.
-
-## Open in
-
-No host method, command or internal call opens a folder in an outside application, so the worker runs the application's command itself (`src/open-in.ts`; how: `open-in.md`). Tried live with VS Code and a folder with spaces in its name on 2026-12-26, Orca 1.4.323; Orca's settings were not changed.
-
-The list, `openInApplications`: `[{id, label, command}]`.
-
-- Internal `settings.get` does not return it in 1.4.323. The worker asks it first all the same, since a later version may.
-- Else it is read from `profile-state.db`, table `profile_state_documents`, row `domain = 'settings'` (user agreement to a read-only read, 2026-12-26). `sqlite3 -readonly` alone can fail there: `theme-font.md`, `Sidebar colours`. `orca-data.json` is an old export: do not read it.
-
-The menu waits for the list only 100 ms, less than the panel's 150 ms, so a slow read drops `Open in` and not the rest of the state; the plugin's log says so. Opening waits as long as the read takes.
