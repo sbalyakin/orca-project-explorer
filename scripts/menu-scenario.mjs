@@ -27,15 +27,18 @@ const REMOTE_TREE = { nodes: [{ kind: 'workspace', key: 'demo:far', workspaceId:
 const workspace = (id, label, rest = {}) => ({ kind: 'workspace', key: id, workspaceId: id, path: `/w/${label}`, local: true, label, linked: true, attention: 'none', children: [], ...rest })
 const MAIN = 'demo:notes:main'
 const FOLDER = 'folder:f1'
-const UNSET = { pinned: false, muted: false }
+/** A board with a column of the person's own. */
+const BOARD = [{ id: 'todo', label: 'Todo' }, { id: 'blocked', label: 'Waiting for Bob' }, { id: 'completed', label: 'Done' }]
+const STATUS = { board: BOARD, current: 'blocked' }
+const UNSET = { pinned: false, muted: false, status: STATUS }
 const FOLDER_TREE = { nodes: [workspace('demo:notes', 'notes', { linked: false, children: [workspace(MAIN, 'notes', { primary: true }), workspace(FOLDER, 'drafts')] })] }
 const NAMED_TREE = { nodes: [workspace('demo:app', 'app', { linked: false, children: [workspace('demo:main', 'app', { name: 'trunk', primary: true }), workspace('demo:linked', 'fix/tax')] })] }
 
 /** What follows the read mark in the menu of a row that opens a workspace, when it is a project's own and when it is linked. */
-const WORKSPACE_ITEMS = ['Mute Notifications', '-', 'Pin', '-', 'Open in Finder', 'Copy Path', 'Copy Name']
-const LINKED_ITEMS = ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', 'Mute Notifications', '-', 'Edit Details…', 'Pin', '-', 'Open in Finder', 'Copy Path', 'Copy Name', '-', 'Delete']
+const WORKSPACE_ITEMS = ['Mute Notifications', '-', 'Pin', 'Move to Status', '-', 'Open in Finder', 'Copy Path', 'Copy Name']
+const LINKED_ITEMS = ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', 'Mute Notifications', '-', 'Edit Details…', 'Pin', 'Move to Status', '-', 'Open in Finder', 'Copy Path', 'Copy Name', '-', 'Delete']
 /** The items that need no state. */
-const STATELESS_ITEMS = LINKED_ITEMS.filter((item) => item !== 'Mute Notifications' && item !== 'Pin')
+const STATELESS_ITEMS = LINKED_ITEMS.filter((item) => !['Mute Notifications', 'Pin', 'Move to Status'].includes(item))
 /** The answer to a sleep that went well, and how the panel names `AUTH` in its request. */
 const SLEPT = { failed: [], left: [] }
 const AUTH_TARGET = { workspaceId: AUTH, name: 'feature/oauth-pkce' }
@@ -285,12 +288,16 @@ const CASES = [
     same(await stateReads(page), [{ workspaceIds: [AUTH] }], 'the reads for a workspace')
   }],
 
-  ['a part missing from the state removes only its own items', { replies: { 'workspace.menuState': { [AUTH]: { pinned: false }, [GATEWAY]: { muted: true } } } }, async (page) => {
+  ['a part missing from the state removes only its own items', { replies: { 'workspace.menuState': { [AUTH]: { pinned: false }, [GATEWAY]: { muted: true }, [MOBILE]: { status: STATUS } } } }, async (page) => {
+    const stateItems = async () => (await items(page)).filter((item) => /pin|mute|status/i.test(item))
+    await openMenu(page, MOBILE)
+    same(await stateItems(), ['Move to Status'], 'the items with the status alone')
+    await page.keyboard.press('Escape')
     await openMenu(page, AUTH)
-    same(await items(page), LINKED_ITEMS.filter((item) => item !== 'Mute Notifications'), 'the items without the mute')
+    same(await items(page), LINKED_ITEMS.filter((item) => item !== 'Mute Notifications' && item !== 'Move to Status'), 'the items without the mute and the status')
     await pick(page, 'Pin')
     await openMenu(page, GATEWAY)
-    same((await items(page)).filter((item) => /pin|mute/i.test(item)), ['Unmute Notifications'], 'the items without the pin')
+    same(await stateItems(), ['Unmute Notifications'], 'the items without the pin and the status')
     await pick(page, 'Unmute Notifications')
     await asked(page, [['workspace.setPinned', { workspaceId: AUTH, pinned: true }], ['workspace.setMuted', { workspaceId: GATEWAY, muted: false }]], 'the requests')
   }],
@@ -778,6 +785,50 @@ const CASES = [
     await footerIs(page, 'Could not put to sleep “feature/oauth-pkce”: Orca is away')
     await readAgain(page, reads)
     await asked(page, [['workspace.sleep', { targets: [AUTH_TARGET] }]], 'the requests')
+  }],
+
+  // Wide enough for the submenu to open beside its menu.
+  ['move a workspace to a status', { width: 800, replies: { 'workspace.menuState': { [AUTH]: UNSET } } }, async (page) => {
+    const labels = BOARD.map(({ label }) => label)
+    const choose = (name) => page.locator('.submenu').getByRole('menuitemradio', { name, exact: true }).click()
+    const marked = () => page.locator('.submenu [aria-checked="true"]').allTextContents()
+    await openMenu(page, AUTH)
+    await page.getByRole('menuitem', { name: 'Move to Status' }).hover()
+    same([await submenu(page), await marked()], [labels, ['Waiting for Bob']], 'the statuses and the marked one')
+    await choose('Waiting for Bob')
+    same(await popovers(page), 0, 'open menus after the marked status')
+    await frames(page, 2)
+    same([await actions(page), await saved(page), await footer(page)], [[], [], ''], 'the requests, the saved settings and the message after the marked status')
+    await openMenu(page, AUTH)
+    await pick(page, 'Move to Status')
+    await choose('Done')
+    const done = ['workspace.setStatus', { workspaceId: AUTH, status: 'completed' }]
+    same(await popovers(page), 0, 'open menus after another status')
+    await asked(page, [done], 'the request')
+    await openMenu(page, AUTH)
+    await keyTo(page, 'Move to Status')
+    await page.keyboard.press('ArrowRight')
+    same(await focused(page), 'Todo', 'the focus in the submenu')
+    await page.keyboard.press('Enter')
+    await asked(page, [done, ['workspace.setStatus', { workspaceId: AUTH, status: 'todo' }]], 'the requests after a choice by keys')
+  }],
+
+  ['move a folder workspace to a status', { width: 800, replies: { 'tree.load': FOLDER_TREE, 'tree.status': FOLDER_TREE, 'workspace.menuState': { [FOLDER]: UNSET } } }, async (page) => {
+    await openMenu(page, FOLDER)
+    await pick(page, 'Move to Status')
+    await page.getByRole('menuitemradio', { name: 'Todo' }).click()
+    await asked(page, [['workspace.setStatus', { workspaceId: FOLDER, status: 'todo' }]], 'the request')
+  }],
+
+  ['a refused status is shown and the tree is read again', {}, async (page) => {
+    await refuse(page, 'workspace.setStatus', 'selector_not_found')
+    await openMenu(page, AUTH)
+    await pick(page, 'Move to Status')
+    await endReloads(page)
+    await reread(page, 'tree.load', () => [...document.querySelectorAll('.submenu [role="menuitemradio"]')].find((item) => item.textContent === 'Done').click())
+    await footerIs(page, 'selector_not_found')
+    same(await footer(page), 'error: selector_not_found', 'the message')
+    await asked(page, [['workspace.setStatus', { workspaceId: AUTH, status: 'completed' }]], 'the request, made once')
   }],
 
   ['mark a workspace read', {}, async (page) => {

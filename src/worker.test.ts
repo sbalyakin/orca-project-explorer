@@ -683,6 +683,69 @@ test('nothing is put to sleep when the descendants cannot be read', async () => 
   await worker.deactivate()
 })
 
+/** A board as `ui.get` answers it, with a column of the person's own. */
+const BOARD = [
+  { id: 'todo', label: 'Todo', color: 'neutral', icon: 'circle' },
+  { id: 'blocked', label: 'Waiting for Bob', color: 'rose', icon: 'ban' },
+  { id: 'in-progress', label: 'In progress', color: 'conductor-progress', icon: 'conductor-progress' }
+]
+
+test('the menu state has the board in its order and the status Orca shows the workspace under', async () => {
+  const statusesOn = async (board: unknown) => {
+    const { worker } = await mountLists({
+      'worktree.list': { worktrees: [{ id: 'r1::/a', workspaceStatus: 'blocked' }, { id: 'r1::/b', workspaceStatus: 'removed-column' }, { id: 'r1::/c' }] },
+      'folderWorkspace.list': { folderWorkspaces: [{ id: 'f1' }, { id: 'f2', workspaceStatus: 'todo' }] },
+      'ui.get': { ui: { workspaceStatuses: board } }
+    })
+    const state = await worker.request('workspace.menuState', { workspaceIds: ['r1::/a', 'r1::/b', 'r1::/c', 'folder:f1', 'folder:f2', 'r1::/gone'] })
+    await worker.deactivate()
+    return Object.values(state).map(({ status }) => status)
+  }
+  const board = [{ id: 'todo', label: 'Todo' }, { id: 'blocked', label: 'Waiting for Bob' }, { id: 'in-progress', label: 'In progress' }]
+  const under = (columns: object[], ...ids: string[]) => ids.map((current) => ({ board: columns, current }))
+  assert.deepEqual(await statusesOn(BOARD), [...under(board, 'blocked', 'in-progress', 'in-progress', 'in-progress', 'todo'), undefined])
+  // A board without `in-progress`: its first column.
+  assert.deepEqual(await statusesOn(BOARD.slice(0, 2)), [...under(board.slice(0, 2), 'blocked', 'todo', 'todo', 'todo', 'todo'), undefined])
+  for (const missing of [undefined, []]) assert.deepEqual(await statusesOn(missing), Array(6).fill(undefined))
+})
+
+test('a workspace moves to a status by the orca command, a folder workspace too', async () => {
+  const { worker, calls } = await mountLists({ 'ui.get': { ui: { workspaceStatuses: BOARD } } }, () => '')
+  assert.deepEqual(await worker.request('workspace.setStatus', { workspaceId: 'identity:wt2:local:fix', status: 'blocked' }), { ok: true })
+  await worker.request('workspace.setStatus', { workspaceId: 'r2::/ws/notes::workspace:u1', status: 'todo' })
+  await worker.request('workspace.setStatus', { workspaceId: 'folder:f1', status: 'in-progress' })
+  const command = (selector: string, status: string) => ['worktree', 'set', '--worktree', selector, '--workspace-status', status, '--json']
+  assert.deepEqual(calls.map(([args]) => args), [
+    command('identity:wt2:local:fix', 'blocked'),
+    command('id:r2::/ws/notes::workspace:u1', 'todo'),
+    command('folder:f1', 'in-progress')
+  ])
+  await worker.deactivate()
+})
+
+test('a status that is not on the board is refused without a command, and so is any when the board cannot be read', async () => {
+  const onBoard = await mountLists({ 'ui.get': { ui: { workspaceStatuses: BOARD } } }, () => '')
+  await assert.rejects(() => onBoard.worker.request('workspace.setStatus', { workspaceId: 'folder:f1', status: 'completed' }), /status is not on the Orca board/)
+  const unread = await mountLists({}, () => '')
+  await assert.rejects(() => unread.worker.request('workspace.setStatus', { workspaceId: 'folder:f1', status: 'todo' }), /ui\.get was refused/)
+  assert.deepEqual([onBoard.calls, unread.calls], [[], []])
+  await onBoard.worker.deactivate()
+  await unread.worker.deactivate()
+})
+
+test('a refused status answers the reason of Orca, a timed out one says so, and neither is repeated', async () => {
+  const command = 'Command failed: orca worktree set'
+  const timeout = new Error(command, { cause: Object.assign(new Error(command), { killed: true }) })
+  for (const [error, message] of [[new Error('Orca is read-only'), 'Orca is read-only'], [timeout, 'Could not move the workspace: timed out after 15 s']] as const) {
+    const { worker, calls, asked } = await mountLists({ 'ui.get': { ui: { workspaceStatuses: BOARD } } }, () => {
+      throw error
+    })
+    await assert.rejects(() => worker.request('workspace.setStatus', { workspaceId: 'folder:f1', status: 'todo' }), (error) => error instanceof Error && error.message === message)
+    assert.deepEqual([calls.length, asked.map(([method]) => method)], [1, ['ui.get']])
+    await worker.deactivate()
+  }
+})
+
 /** Runs `body` in an empty home folder, so the person's own Orca shortcuts are not read. */
 async function withEmptyHome(body: () => Promise<void>) {
   const before = process.env.HOME

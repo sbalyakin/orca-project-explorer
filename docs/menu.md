@@ -1,6 +1,6 @@
 # The right-click menu
 
-It copies Orca's new-tab menu (search, icon row, agent rows with a chevron segment, setup flyout). Checked against a screenshot of Orca 1.4.261 on 2026-11-17 (installed now: 1.4.321). Rows are in `tree.md`, submenus in `submenus.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
+It copies Orca's new-tab menu (search, icon row, agent rows with a chevron segment, setup flyout). Checked against a screenshot of Orca 1.4.261 on 2026-11-17 (installed now: 1.4.321). Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
 
 ## Orca sources to compare with
 
@@ -25,19 +25,17 @@ The agent row (the split variant, `ui/menu-item.ts:81`), the model row (`ui/comm
 
 Browser and new-file icons, the gear, `Agent settings...`, row shortcut hints (`Cmd+Alt+T`), `No chat on this host`, and `/` and `@` in the prompt (the real one is Orca's chat composer). The panel's tooltips copy `ui/tooltip.tsx` (inverted bubble, arrow, 600 ms delay; `src/panel/tooltip.ts`, opt in with `data-tip`). They have no shortcut chips, since the panel has no shortcuts (checked live 2026-11-17: the bubble opens under the fold button, since there is no room above; not compared pixel by pixel). `pointerenter` fires inside the panel iframe (checked 2026-11-17).
 
-## Flyout placement
-
-A plugin cannot draw outside its frame. `placeFlyout` in `src/panel/menu.ts` (arithmetic in `flyout.ts`, tested) puts the flyout right of the menu, else left, else over it at the panel edge (Orca does the same in a narrow window). It tracks its own height as the list loads.
-
-Menu 288 px + flyout 416 px do not fit side by side in the usual sidebar, so "over it" is the common case (checked live 2026-11-17 at about 630 px). Then (`flyoutCovers`) two things differ from Orca on purpose (user request 2026-11-17): hovering the chevron does not open the flyout, since it would hide the menu under the pointer; and the flyout's search field starts with a back arrow instead of the magnifier, the only way back for a mouse (a click outside closes everything).
-
 ## Workspace items from Orca's own menu (user request 2026-12-26)
 
-- Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; `Sleep`, read mark, mute; `Edit Details…`, `Pin`; `Open in Finder` and the copies; the red items last.
+- Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; `Sleep`, read mark, mute; `Edit Details…`, `Pin`, `Move to Status`; `Open in Finder` and the copies; the red items last.
 - `Pin`/`Unpin` is Orca's pin; the plugin's `Favorites` is separate, and neither changes the other. `Mute Notifications`/`Unmute Notifications` has Orca's icons, unlike those of the read mark. The tree shows neither state. The calls: `workspace-calls.md`.
 - `Sleep` closes what is open in the workspace, without a question, as in Orca. Absent on another host (not tried there).
   - With descendants: a submenu, `This Workspace` and `With Descendants (N)`. The worker finds them again at the click. Unread links leave the plain item.
   - Off when nothing is open: no live terminal, chat or page. What the panel cannot know (`Tabs` off or unreadable, no row in the tree) counts as open. A chat already asleep does too: the tab list does not tell it.
+- `Move to Status` lists the columns of the person's Orca board in its order, with a dot at the one Orca shows the workspace under, stored or not (`workspace-calls.md`, `Board status`).
+  - Not `Group by: Status`, which is what the agents are doing. The tree does not show the board status.
+  - Picking the marked one only closes the menu: Orca would store it on a workspace that has none.
+  - Plain labels, without Orca's coloured icons, as in the plugin's other submenus.
 - `Copy Name` copies the workspace's own name. A main checkout is labelled with its project's name, so the tree carries the other one as `name`.
 - `Copy Auto-Name Error` stands only on a workspace whose automatic name failed, and copies Orca's text.
 - What the items name is read when the menu opens (`workspace.menuState`), not with the tree, which is read every 5 s.

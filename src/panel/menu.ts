@@ -193,6 +193,8 @@ export type RowMenuOptions = {
   onEdit?: () => void
   /** Present when Orca answered whether the workspace is pinned there: adds `Pin` or `Unpin` after `Edit Details…`. */
   pin?: { active: boolean; onToggle: () => void }
+  /** Present when Orca answered with its board: adds the `Move to Status` submenu with the board's statuses after `Pin`. */
+  moveToStatus?: readonly SubmenuEntry[]
   /** Present for a workspace on this Mac: adds `Open in Finder` below a separator. */
   onReveal?: () => void
   /** Present for a workspace whose folder is known: adds `Copy Path` after `Open in Finder`. */
@@ -211,7 +213,7 @@ export type RowMenuOptions = {
 
 /** The menu of a project or worktree row: plain items, laid out like Orca's popup menu. */
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
-  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, onReveal, onCopyPath, onCopyName, onCopyRenameError, onDelete, onRemoveProject } = options
+  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, moveToStatus, onReveal, onCopyPath, onCopyName, onCopyRenameError, onDelete, onRemoveProject } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
   const top: PlainEntry[] = [['add', labels.tab, onNewTab]]
   if (onNewWorkspace) top.push(['branch', labels.workspace, onNewWorkspace])
@@ -228,6 +230,7 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   const details: PlainEntry[] = []
   if (onEdit) details.push(['edit', 'Edit Details…', onEdit])
   if (pin) details.push([pin.active ? 'unpin' : 'pin', pin.active ? 'Unpin' : 'Pin', pin.onToggle])
+  if (moveToStatus) details.push(['board', 'Move to Status', moveToStatus])
   const folder: PlainEntry[] = []
   if (onReveal) folder.push(['open', 'Open in Finder', onReveal])
   if (onCopyPath) folder.push(['copy', 'Copy Path', onCopyPath])

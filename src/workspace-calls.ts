@@ -1,8 +1,9 @@
-// What the row menu reads and changes of a workspace, through Orca's internal calls. Undocumented calls: docs/workspace-calls.md has
-// their shapes and the answers they were checked with.
+// What the row menu reads and changes of a workspace, through Orca's internal calls and the `orca` CLI. Undocumented calls:
+// docs/workspace-calls.md has their shapes and the answers they were checked with.
+import { endedError } from './catalog/run'
 import { descendantsOf, type LinkedWorkspace } from './lineage'
 import { mayHaveHappened, readList, type OrcaLink } from './orca-link'
-import { DELETE_REQUEST_TIMEOUT_MS, type SleepAnswer, type SleepTarget, type WorkspaceMenuState } from './types'
+import { DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type SleepAnswer, type SleepTarget, type WorkspaceMenuState } from './types'
 import { DELETE_TIMEOUT_MS, worktreeSelector } from './worktree'
 
 type Raw = Record<string, unknown>
@@ -14,6 +15,9 @@ const isIdentity = (workspaceId: string): boolean => workspaceId.startsWith('ide
 
 /** Orca lists 200 worktrees unless asked for more. */
 const WORKTREE_LIMIT = 10_000
+
+/** Passed to the command, so that the message of a timeout can name it. */
+const STATUS_TIMEOUT_MS = 15_000
 
 const NOT_LISTED = 'Orca does not list this workspace'
 
@@ -82,10 +86,21 @@ function findDescendants({ worktrees, folders, links }: Lists, workspaceId: stri
   return root ? descendantsOf(root, listed) : null
 }
 
+/** The columns of the person's board in their order, from the answer of `ui.get`. */
+const boardOf = (answer: unknown): BoardStatus[] =>
+  rows(isRaw(answer) && isRaw(answer.ui) ? answer.ui.workspaceStatuses : null).flatMap(({ id, label }) =>
+    typeof id === 'string' && typeof label === 'string' ? [{ id, label }] : []
+  )
+
+/** The column Orca shows a workspace under: its stored one while the board has it, else `in-progress`, else the first. */
+const statusOn = (board: readonly BoardStatus[], stored: unknown): string =>
+  (board.find(({ id }) => id === stored) ?? board.find(({ id }) => id === 'in-progress') ?? board[0]).id
+
 /** What the row menu needs of these workspaces. Each list that cannot be read leaves out only its own fields. */
 export async function readMenuState(link: OrcaLink, workspaceIds: readonly string[]): Promise<Record<string, WorkspaceMenuState>> {
   const [lists, ui] = await Promise.all([readLists(link, workspaceIds), link.runtime('ui.get', {}).catch(() => null)])
   const mutes = isRaw(ui) && isRaw(ui.ui) ? ui.ui.notificationsMutedByWorktree : null
+  const board = boardOf(ui)
   const stateOf = (workspaceId: string): WorkspaceMenuState => {
     const entry = isFolder(workspaceId) ? lists.folders?.find(({ id }) => `folder:${id}` === workspaceId) : findWorktree(lists.worktrees ?? [], workspaceId)
     const muteKey = isIdentity(workspaceId) ? entry?.id : workspaceId
@@ -94,6 +109,7 @@ export async function readMenuState(link: OrcaLink, workspaceIds: readonly strin
     return {
       ...(typeof entry?.isPinned === 'boolean' ? { pinned: entry.isPinned } : {}),
       ...(isRaw(mutes) && typeof muteKey === 'string' ? { muted: mutes[muteKey] === true } : {}),
+      ...(entry && board.length > 0 ? { status: { board, current: statusOn(board, entry.workspaceStatus) } } : {}),
       ...(typeof error === 'string' && error ? { renameError: error } : {}),
       ...(descendants ? { descendants: descendants.map((workspace) => workspace.workspaceId) } : {})
     }
@@ -149,4 +165,16 @@ export async function setWorkspaceMuted(link: OrcaLink, workspaceId: string, mut
   const worktreeId = isIdentity(workspaceId) ? findWorktree(await readWorktrees(link), workspaceId)?.id : workspaceId
   if (typeof worktreeId !== 'string') throw new Error(NOT_LISTED)
   await link.runtime('ui.setWorkspaceNotificationMuted', { worktreeId, muted })
+}
+
+/** Orca stores any status it is given and exits with 0, so one that is not on the board is refused here. */
+export async function setWorkspaceStatus(link: OrcaLink, workspaceId: string, status: string): Promise<void> {
+  const board = boardOf(await link.runtime('ui.get', {}))
+  if (!board.some(({ id }) => id === status)) throw new Error('This status is not on the Orca board')
+  const args = ['worktree', 'set', '--worktree', worktreeSelector(workspaceId), '--workspace-status', status, '--json']
+  const failure = 'Could not move the workspace'
+  await link.cli(args, failure, STATUS_TIMEOUT_MS).catch((error: Error) => {
+    const ended = endedError(error, STATUS_TIMEOUT_MS)
+    throw ended === error ? error : new Error(`${failure}: ${ended.message}`)
+  })
 }

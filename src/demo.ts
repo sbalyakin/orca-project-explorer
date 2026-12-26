@@ -1,6 +1,6 @@
 // Made-up projects, tabs and agents for the headless panel (`scripts/panel.mjs`) and the store screenshots (`scripts/screenshots.mjs`).
 // The plugin itself never imports this.
-import type { AgentText, InstalledAgent, ModelCatalog, ProjectTree, TabAgent, TreeNode, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
+import type { AgentText, BoardStatus, InstalledAgent, ModelCatalog, ProjectTree, TabAgent, TreeNode, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -248,9 +248,18 @@ export function demoTree(now: number = Date.now()): ProjectTree {
   }
 }
 
-/** No demo workspace is pinned or muted. */
+/** Orca's own four columns. */
+const DEMO_BOARD: BoardStatus[] = [
+  { id: 'todo', label: 'Todo' },
+  { id: 'in-progress', label: 'In progress' },
+  { id: 'in-review', label: 'In review' },
+  { id: 'completed', label: 'Done' }
+]
+
+/** No demo workspace is pinned or muted; all are in progress. */
 export function demoMenuState(nodes: readonly TreeNode[] = demoTree().nodes): Record<string, WorkspaceMenuState> {
-  return Object.assign({}, ...nodes.map((node) => ({ ...(node.kind === 'workspace' ? { [node.workspaceId]: { pinned: false, muted: false } } : {}), ...demoMenuState(node.children) })))
+  const state: WorkspaceMenuState = { pinned: false, muted: false, status: { board: DEMO_BOARD, current: 'in-progress' } }
+  return Object.assign({}, ...nodes.map((node) => ({ ...(node.kind === 'workspace' ? { [node.workspaceId]: state } : {}), ...demoMenuState(node.children) })))
 }
 
 export function demoTexts(): Record<string, AgentText> {

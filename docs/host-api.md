@@ -39,7 +39,7 @@ By 1.4.304 the method table moved into the bundled `main/chunks/node-cli-startup
 
 ## What has no host method, and what reaches it instead
 
-Checked 2026-11-18 on the CLI help and the bundle; the CLI rows were not run on folder (`folder:`) workspaces or linked worktrees.
+Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run on `folder:` workspaces or linked worktrees.
 
 | Action in Orca's workspace menu | Plugin route |
 |---|---|
@@ -47,7 +47,7 @@ Checked 2026-11-18 on the CLI help and the bundle; the CLI rows were not run on 
 | Edit Details (name) | `workspace.rename`. Comment and links: CLI only, `orca worktree set --comment`, `--issue`, `--pr`. `--display-name` also exists in the CLI (not tried). |
 | Mark read / unread | Internal `worktree.set` `{worktree, isUnread}`, fallback CLI `orca worktree set --read` / `--unread`; a `folder:` workspace by the CLI only |
 | Parent & Children | CLI `--parent-worktree <selector>` / `--no-parent` |
-| Move to Status | CLI `--workspace-status <id>` (defaults `todo`, `in-progress`, `in-review`, `completed`) |
+| Move to Status | CLI `--workspace-status <id>`, every kind; tried live (`workspace-calls.md`) |
 | Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. A worktree with changes is refused with the generic code `runtime_error` and the message `Failed to delete worktree at <path>. <git status --short lines>` (the first line loses its leading space); `deleteFailureText` matches that text, and only then the panel offers `Force Delete` (`--force`). Orca's toast also offers force only for refusals it recognises (`canForceDelete`); unknown errors are a plain error toast (bundle `delete-worktree-failure-toast-*.js`, checked 2026-12-09). Time limits: see `Deletion time limits` below |
 | Remove Project from Orca | Internal `repo.rm` `{repo: "id:<repoId>"}` → `{removed: true}`; tried live 2026-12-26 on Orca 1.4.323 with a throwaway repository, effects and why not the CLI in `menu.md` |
 | Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide` |

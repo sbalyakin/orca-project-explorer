@@ -88,12 +88,17 @@ export type ProjectTree = {
   looksPending?: true
 }
 
+/** A column of Orca's workspace board. */
+export type BoardStatus = { id: string; label: string }
+
 /** What a row menu shows of a workspace beyond the tree. A field Orca did not answer is absent, and so are its items. */
 export type WorkspaceMenuState = {
   /** Orca's own pin, not the plugin's Favorites. */
   pinned?: boolean
   /** Orca's notifications of the workspace are muted. */
   muted?: boolean
+  /** The columns of the person's Orca board in their order, and the one Orca shows the workspace under. Not what its agents are doing. */
+  status?: { board: BoardStatus[]; current: string }
   /** Why Orca could not name the workspace by itself; absent also when there is no such error. */
   renameError?: string
   /** The ids of the workspaces under it in Orca, at any depth, on the same host; empty without any. */

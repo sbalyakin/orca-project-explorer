@@ -24,6 +24,8 @@ declare module 'orca' {
      * A request starts a sleep only while it can wait for its end, so with `left` in the answer it must be made again for those.
      */
     'workspace.sleep': { input: { targets: SleepTarget[]; withDescendants?: true }; output: SleepAnswer }
+    /** Moves a workspace to a column of Orca's board via `orca worktree set --workspace-status`; rejects an id that is on no column. */
+    'workspace.setStatus': { input: { workspaceId: string; status: string }; output: { ok: true } }
     /** Deletes a linked worktree or non-root folder workspace via `orca worktree rm`; `force` adds `--force`. */
     'workspace.delete': { input: { workspaceId: string; force?: boolean }; output: { ok: true } }
     /** Makes Orca forget the project of a workspace; everything on disk stays. */

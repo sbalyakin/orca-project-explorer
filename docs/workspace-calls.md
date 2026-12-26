@@ -21,6 +21,7 @@ One workspace has up to three names, and each call takes its own:
 - Pin: `isPinned` in both lists.
 - Mute: `ui.get` → `ui.notificationsMutedByWorktree`, `{<key>: true}`. An unmuted workspace is absent, so an absent key means "not muted" only when the map itself came.
 - Naming error: `firstAgentMessageRenameError` in both lists, null or absent without one. None was seen on a live workspace: the field and its type are read from the bundle.
+- Status: the board is `ui.get` → `ui.workspaceStatuses`, the workspace's own is `workspaceStatus` in both lists; see `Board status` below.
 - Descendants: from the parent links below. They need the links and every list the links lead to; without one of these the field is absent.
 - The two lists and `ui.get` took 1 to 6 ms each with 29 worktrees (`ui.get` answers 60 KB). The calls run side by side, and a failed one leaves out only its own fields. A list is read only when it holds an asked workspace or, by the links, something under one, so it cannot delay the menu for nothing. Only `worktree.list` has a command to fall back on (`orca worktree list`).
 
@@ -51,3 +52,13 @@ One workspace has up to three names, and each call takes its own:
 
 - `ui.setWorkspaceNotificationMuted` `{worktreeId, muted}` works for every kind, with the key of the table above. No command does it.
 - It stores any key it is given and answers success (read in the bundle). An `identity:` id would be kept and mute nothing, so the worker first looks up the id in `worktree.list`.
+
+## Board status
+
+- `ui.workspaceStatuses` is `[{id, label, color, icon}]` in board order. A board nobody changed answers Orca's four: `todo` (Todo), `in-progress` (In progress), `in-review` (In review), `completed` (Done).
+- `orca worktree set --worktree <selector> --workspace-status <id>` works for every kind, `folder:<uuid>` included. The plugin asks nothing else: this is the supported way.
+- Orca stores an id that is on no column too, and exits with 0. Its answer has only a warning, `UNKNOWN_WORKSPACE_STATUS` (read in the bundle). So the worker reads the board first and refuses such an id without a command.
+- `workspaceStatus` is absent on a folder workspace until it is set. The status Orca then shows is read in the installed 1.4.323, 2026-12-26: `renderer/assets/I18nProvider-*.js`, the function with ``e.workspaceStatus&&…?e.workspaceStatus:t.some(e=>e.id===`in-progress`)``. Orca's own menu uses it (`worktree-context-menu-policy-*.js`). It answers:
+  1. the stored status while the board has it;
+  2. else `in-progress`, if the board has it;
+  3. else the first column.
