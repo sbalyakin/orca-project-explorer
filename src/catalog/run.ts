@@ -58,9 +58,9 @@ export class OrcaRefusal extends Error {
  * `orca` writes `{"ok":false,"error":{"message":...}}` to stdout even when stderr is empty.
  */
 export function parseOrcaJsonError(stdout: string, stderr: string, error: Error | null, fallback: string): Error | null {
-  let reply: { ok?: unknown; error?: { code?: unknown; message?: unknown } } | null = null
+  let reply: { ok?: unknown; result?: unknown; error?: { code?: unknown; message?: unknown } } | null = null
   try {
-    reply = JSON.parse(stdout) as { ok?: unknown; error?: { code?: unknown; message?: unknown } }
+    reply = JSON.parse(stdout) as { ok?: unknown; result?: unknown; error?: { code?: unknown; message?: unknown } }
   } catch {
     // Non-JSON output counts as success when the process exited cleanly.
   }
@@ -69,7 +69,9 @@ export function parseOrcaJsonError(stdout: string, stderr: string, error: Error 
   const message = typeof reply?.error?.message === 'string' ? reply.error.message.trim() : ''
   // The end of what the command printed, but the start of Node's own text: `endedError` knows it by that.
   const text = message || stderr.trim().slice(-300) || (error?.message.trim() || fallback).slice(0, 300)
-  return reply?.ok === false ? new OrcaRefusal(text, reply.error?.code) : new Error(text, { cause: error })
+  if (reply?.ok === false) return new OrcaRefusal(text, reply.error?.code)
+  // `result`: `worktree rm` exits with 1 and still answers `ok: true` when it kept the workspace.
+  return Object.assign(new Error(text, { cause: error }), { result: reply?.result })
 }
 
 /** Says how a command run with this time limit ended where Node's own text is only `Command failed: …`. */

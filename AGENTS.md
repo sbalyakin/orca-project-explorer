@@ -17,7 +17,9 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/group-drag.md` | Changing how project rows are dragged: drops into, out of and inside groups, a new group by a drop, the insertion line, the drag chip |
 | `docs/tab-rows.md` | Changing where tab rows stand, how they fold, or their look: the card, the line, size, hover, the active tab |
 | `docs/tab-marks.md` | Changing a tab's icon or marks: pin, colour flag, file icon, git letter, unsaved dot, fork, running terminal |
-| `docs/workspace-calls.md` | Changing how a workspace is pinned, muted, put to sleep or moved to a board status, how its parent is set or its descendants are found, or what its menu reads from Orca; before you pass a workspace id to an internal call |
+| `docs/workspace-calls.md` | Changing how a workspace is pinned, muted or deleted, how its parent is set or its descendants are found, or what its menu reads from Orca; before you pass a workspace id to an internal call |
+| `docs/sleep.md` | Changing how a workspace is put to sleep |
+| `docs/board-status.md` | Changing how a workspace is moved to a status of Orca's board, or which one its menu marks |
 | `docs/edit-details.md` | Changing the `Edit Details…` form, or how a workspace's name, comment and links are saved |
 | `docs/windows.md` | Changing how a workspace is moved between Orca's windows or its window is shown |
 | `docs/open-in.md` | Changing where the applications of `Open in` are read, how one is found and started, or what its process gets |
@@ -29,7 +31,8 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/details.md` | Changing the text after a workspace's name (`Details`): agent titles and replies, how they are matched and cached |
 | `docs/sorting.md` | Changing the `Sort by` list, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |
-| `docs/menu.md` | Changing the items of a row's menu, their order, or when one is present; selecting several workspaces and their menu |
+| `docs/menu.md` | Changing the items of a row's menu, their order, or when one is present |
+| `docs/selection.md` | Changing how several workspaces are selected, or their menu |
 | `docs/parent-menu.md` | Changing the `Parent & Children` submenu or its list of possible parents |
 | `docs/add-menu.md` | Changing the menu of the header's `+` or its project field |
 | `docs/menu-look.md` | Changing the look of the new-tab menu or its flyout, or comparing it with Orca's own menu |

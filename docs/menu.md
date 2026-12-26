@@ -1,15 +1,15 @@
 # The right-click menu
 
-What the menu of a row holds and why. The look of the new-tab menu and its flyout, and the Orca sources to compare with, are in `menu-look.md`. Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the form of `Edit Details…` in `edit-details.md`, `Parent & Children` in `parent-menu.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
+What the menu of a row holds and why. The look of the new-tab menu and its flyout, and the Orca sources to compare with, are in `menu-look.md`. Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the form of `Edit Details…` in `edit-details.md`, `Parent & Children` in `parent-menu.md`, the menu of several workspaces in `selection.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
 
 ## Workspace items from Orca's own menu (user request 2026-12-26)
 
 - Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; `Sleep`, read mark, mute; `Edit Details…`, `Pin`, `Move to Status`; `Show Window`, `Open in New Window`, `Move to Window`, `Open in`; `Open in Finder` and the copies; `Parent & Children`; the red items last.
 - `Pin`/`Unpin` is Orca's pin; the plugin's `Favorites` is separate, and neither changes the other. `Mute Notifications`/`Unmute Notifications` has Orca's icons, unlike those of the read mark. The tree shows neither state. The calls: `workspace-calls.md`.
-- `Sleep` closes what is open in the workspace, without a question, as in Orca. Absent on another host (not tried there).
+- `Sleep` closes what is open in the workspace, without a question, as in Orca. Absent on another host (not tried there). The call: `sleep.md`.
   - With descendants: a submenu, `This Workspace` and `With Descendants (N)`. The worker finds them again at the click. Unread links leave the plain item.
   - Off when nothing is open: no live terminal, chat or page. What the panel cannot know (`Tabs` off or unreadable, no row in the tree) counts as open. A chat already asleep does too: the tab list does not tell it.
-- `Move to Status` lists the columns of the person's Orca board in its order, with a dot at the one Orca shows the workspace under, stored or not (`workspace-calls.md`, `Board status`).
+- `Move to Status` lists the columns of the person's Orca board in its order, with a dot at the one Orca shows the workspace under, stored or not (`board-status.md`).
   - Not `Group by: Status`, which is what the agents are doing. The tree does not show the board status.
   - Picking the marked one only closes the menu: Orca would store it on a workspace that has none.
   - Moves, of one workspace or several, wait for each other, so the last choice wins. A menu opened before a move ended may mark the old status, so there the marked one is sent too.
@@ -28,19 +28,6 @@ What the menu of a row holds and why. The look of the new-tab menu and its flyou
   - A press, a key or leaving the panel meanwhile drops the menu that waits. The key does nothing else: `Enter` meant for the menu must not open the workspace. `Shift+F10` and the Menu key start the menu again.
   - One request for all parts. A part Orca did not give removes only its own items.
 
-## Several workspaces (user request 2026-12-26)
-
-- Cmd-click takes a workspace into the selection or out of it. Shift-click selects from the row last clicked without Shift, in place of the old selection, as Orca's own list does (read in 1.4.323). Neither opens or folds anything, also on a row that cannot be selected.
-- The selection (`src/panel/selection.ts`) holds workspace ids, so a workspace shown twice is selected in both rows and counts once. It is not saved. Only a workspace with a row on screen can be in it: an action must not touch what the person does not see.
-- A plain click in the list, `Enter`, `Escape`, the start of a drag, and the menu of any other row end it. So does the menu of the only selected workspace. `Escape` in an open menu closes only the menu, and the menu's actions leave the selection.
-- `.selected` in the code is another thing: the row of the keys, which has no look. `aria-selected` is the selection; the row of the keys is told by `aria-activedescendant`.
-- Look: a grey wash and a ring in `--orca-ring`, Orca's idea for its selected cards but stronger, laid over the hover and the open workspace's card so that both still show.
-- The menu of two or more opens by the right click, `…` and `Shift+F10`, with Orca's words and only what makes sense for all:
-  - `Sleep N Workspaces` counts those on this Mac with something open, by the rule of `Sleep` above; off at 0, absent when none is on this Mac. Never the descendants: they are not selected.
-  - `Move Statuses To` marks a status only when all share it. Workspaces already there are passed over.
-  - One after another; a failure does not stop the rest, and one message names all that failed.
-  - With nothing to offer (only other hosts, and no answer from Orca) no menu opens, and a message says that the statuses could not be read.
-
 ## `Copy Path` and `Open in Finder` of a workspace (user request 2026-12-25)
 
 - On every project and worktree row, between separators (user request 2026-12-25). A folding project row gives its main checkout's folder.
@@ -54,6 +41,17 @@ Red, last on a project row, also one that only folds. Absent on another host: `r
 - A failed call has no fallback. `orca project setup-delete` also removes a project, but takes a setup id and without `--force` refuses while the project has open terminals or saved workspace details (`--help`, Orca 1.4.323, 2026-12-26; not tried live).
 - After a timeout or a connection lost midway (`mayHaveHappened` in `src/orca-link.ts`) Orca may still be removing it: the call is not repeated, the tree is read again and the message says so.
 - The project's saved settings (favorites, group, order, `Hidden`) stay, as for any project that leaves the tree (`decisions.md`, `Rejected`).
+
+## `Delete with Descendants…` (user request 2026-12-26)
+
+In place of `Delete` for a workspace with others under it in Orca. Without descendants, on another host, or when the links could not be read the item is `Delete`, which takes only that workspace; after unread links its question says that others may be under it and stay. The calls: `workspace-calls.md`, `Deletion`.
+
+- The question names every workspace that goes, and those under it that stay: main checkouts and workspaces on another host, with all under the latter. A linked worktree under a main checkout goes. With only such descendants the item is the same, and the question says that they stay.
+- The worker reads the family again before the first deletion. When it differs, nothing is deleted and the question comes back with the new list: the person agreed to other names.
+- From the deepest child up, one request each, so that a stop never leaves a child without its parent. It stops at the first refusal, unlike `Sleep`: a parent must not go before a child that stayed.
+- The message names what was deleted, what remains and the reason; after a timeout also what may remain. Nothing is repeated, and the tree is read again.
+- Known limit: the panel sends the requests, and Orca may close a hidden panel (`platform.md`). A long deletion can then end after the workspace being deleted, without a message. The rest stays and the item can be chosen again. Not saved and resumed: a deletion must not go on without the person seeing it.
+- Changed files: the same message with `Force Delete`, for that one workspace only. The rest stays after it, since the person agreed to force for one; the item can be chosen again. Orca too offers force only for refusals it recognises (`canForceDelete`, bundle `delete-worktree-failure-toast-*.js`, checked 2026-12-09).
 
 ## `Open in` (user request 2026-12-26)
 

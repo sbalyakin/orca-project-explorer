@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { OrcaRefusal, parseOrcaJsonError } from './catalog/run'
+import { OrcaRefusal, parseOrcaJsonError, runOrca } from './catalog/run'
 import { orcaLink, type OrcaLink } from './orca-link'
 import { CHANGED_FILES_NOTE, type AgentLaunch, type ProjectTree } from './types'
 import * as main from './worker'
@@ -334,6 +334,13 @@ test('a deletion refused over changed files answers the note that offers Force D
     await deletionError(refusal('Failed to delete worktree at /Users/me/ws/a. M README.md\n?? new.txt')),
     `${CHANGED_FILES_NOTE}\nM README.md\n?? new.txt`
   )
+})
+
+test('the refusal over changed files as Orca 1.4.323 words it offers Force Delete too, but not one that also names submodules', async () => {
+  const dirty = 'Worktree has uncommitted or untracked changes.\n/Users/me/ws/a\nM README.md\n?? new.txt'
+  assert.equal(await deletionError(refusal(dirty)), `${CHANGED_FILES_NOTE}\nM README.md\n?? new.txt`)
+  const submodules = 'Worktree has uncommitted or untracked changes, and it contains submodules.\n/Users/me/ws/a\nM README.md'
+  assert.equal(await deletionError(refusal(submodules)), submodules)
 })
 
 test('a deletion that fails for another reason answers that reason alone', async () => {
@@ -788,6 +795,215 @@ test('nothing is put to sleep when the descendants cannot be read', async () => 
   await assert.rejects(() => worker.request('workspace.sleep', { targets: [FIX], withDescendants: true }), /Could not read the descendants from Orca/)
   assert.deepEqual(slept, [])
   await worker.deactivate()
+})
+
+/**
+ * `root` has the child `mid` with the folder workspace `f1` under it, `leaf` under that, the main checkout `lib` with the linked
+ * `lib-fix` under it, and `far` on another host with the local `near` under it.
+ */
+const TREE_TO_DELETE: Record<string, unknown> = {
+  'worktree.list': {
+    worktrees: [
+      { id: 'r::/leaf', hostId: 'local', displayName: 'leaf', isMainWorktree: false },
+      { id: 'r::/root', hostId: 'local', displayName: 'root', isMainWorktree: false },
+      { id: 'r::/mid', identity: { key: 'wt2:local:mid' }, hostId: 'local', displayName: 'mid', isMainWorktree: false, parentWorktreeId: 'r::/root' },
+      { id: 'l::/lib', hostId: 'local', displayName: 'lib', isMainWorktree: true, parentWorktreeId: 'r::/root' },
+      { id: 'l::/lib-fix', hostId: 'local', displayName: 'lib-fix', isMainWorktree: false, parentWorktreeId: 'l::/lib' },
+      { id: 'r::/far', hostId: 'ssh:box', displayName: 'far', isMainWorktree: false, parentWorktreeId: 'r::/root' },
+      { id: 'r::/near', hostId: 'local', displayName: 'near', isMainWorktree: false, parentWorktreeId: 'r::/far' }
+    ]
+  },
+  'folderWorkspace.list': { folderWorkspaces: [{ id: 'f1', name: 'drafts', connectionId: null }] },
+  'worktree.lineageList': {
+    workspaceLineage: {
+      'folder:f1': { parentWorkspaceKey: 'worktree:r::/mid' },
+      'worktree:r::/leaf': { parentWorkspaceKey: 'folder:f1' }
+    }
+  }
+}
+const DELETION = {
+  goes: [
+    { workspaceId: 'r::/leaf', name: 'leaf' },
+    { workspaceId: 'folder:f1', name: 'drafts' },
+    { workspaceId: 'l::/lib-fix', name: 'lib-fix' },
+    { workspaceId: 'identity:wt2:local:mid', name: 'mid' },
+    { workspaceId: 'r::/root', name: 'root' }
+  ],
+  stays: [
+    { workspaceId: 'l::/lib', name: 'lib' },
+    { workspaceId: 'r::/far', name: 'far' },
+    { workspaceId: 'r::/near', name: 'near' }
+  ]
+}
+
+test('the menu state tells what a deletion with descendants takes, the deepest first, and what stays', async () => {
+  const { worker } = await mountLists(TREE_TO_DELETE)
+  const workspaceIds = ['r::/root', 'r::/leaf', 'l::/lib', 'r::/far']
+  const state = await worker.request('workspace.menuState', { workspaceIds })
+  assert.deepEqual(state['r::/root']!.deletion, DELETION)
+  assert.equal(state['r::/leaf']!.deletion, undefined, 'a workspace without descendants')
+  assert.equal(state['l::/lib']!.deletion, undefined, 'a main checkout is never deleted')
+  assert.deepEqual(state['r::/far']!.deletion, { goes: [{ workspaceId: 'r::/far', name: 'far' }], stays: [{ workspaceId: 'r::/near', name: 'near' }] }, 'only a descendant on another host')
+  await worker.deactivate()
+})
+
+test('a deletion marks the entries whose own Git checkouts Orca deletes from disk, and asks again when one was not marked', async () => {
+  const { worktrees } = TREE_TO_DELETE['worktree.list'] as { worktrees: { id: string }[] }
+  const members: Record<string, unknown[]> = { 'r::/leaf': [{ kind: 'folder', checkoutPath: '/leaf/notes' }, { kind: 'git', checkoutPath: '/leaf/app' }], 'l::/lib-fix': [{ kind: 'folder', checkoutPath: '/lib-fix' }] }
+  const lists = { ...TREE_TO_DELETE, 'worktree.list': { worktrees: worktrees.map((entry) => ({ ...entry, ...(members[entry.id] ? { taskFolderMembers: members[entry.id] } : {}) })) } }
+  const { worker, calls } = await mountLists(lists, deletes())
+  const deletion = { ...DELETION, goes: [{ workspaceId: 'r::/leaf', name: 'leaf', hasCheckouts: true as const }, ...DELETION.goes.slice(1)] }
+  assert.deepEqual((await worker.request('workspace.menuState', { workspaceIds: ['r::/root'] }))['r::/root']!.deletion, deletion)
+  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: DELETION }), { state: 'changed', deletion })
+  assert.deepEqual(calls, [])
+  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: deletion }), { state: 'deleted' })
+  await worker.deactivate()
+})
+
+/** An `orca` that deletes; it ends in this way for the workspace with this selector. */
+const deletes = (selector?: string, end: () => string = refuse) => (args: string[]) => (args[3] === selector ? end() : '')
+
+test('a deletion with descendants takes one workspace per request in the order of the plan, each with its own time limit and unforced', async () => {
+  const { worker, calls } = await mountLists(TREE_TO_DELETE, deletes())
+  for (const [index, { workspaceId }] of DELETION.goes.entries()) {
+    assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId, ...(index === 0 ? { confirmed: DELETION } : {}) }), { state: 'deleted' })
+    assert.equal(calls.length, index + 1, 'one deletion in each request')
+  }
+  assert.deepEqual(
+    calls,
+    ['id:r::/leaf', 'folder:f1', 'id:l::/lib-fix', 'identity:wt2:local:mid', 'id:r::/root'].map((selector) => [['worktree', 'rm', '--worktree', selector, '--json'], 110_000])
+  )
+  await worker.deactivate()
+})
+
+test('a refusal halfway through a deletion with descendants answers the reason of Orca, and force goes only to the workspace it is asked for', async () => {
+  const dirty = refusal('Failed to delete worktree at /ws/lib-fix. M README.md\n?? new.txt')
+  const { worker, calls } = await mountLists(TREE_TO_DELETE, deletes('id:l::/lib-fix', () => (calls.at(-1)![0].includes('--force') ? '' : dirty())))
+  const step = (workspaceId: string, rest = {}) => worker.request('workspace.deleteStep', { workspaceId, ...rest })
+  assert.deepEqual(await step('r::/leaf', { confirmed: DELETION }), { state: 'deleted' })
+  assert.deepEqual(await step('folder:f1'), { state: 'deleted' })
+  assert.deepEqual(await step('l::/lib-fix'), { state: 'refused', reason: `${CHANGED_FILES_NOTE}\nM README.md\n?? new.txt` })
+  assert.deepEqual(await step('l::/lib-fix', { force: true }), { state: 'deleted' })
+  assert.deepEqual(await step('identity:wt2:local:mid'), { state: 'deleted' })
+  assert.deepEqual(calls.map(([[, , , selector, ...options]]) => [selector, options.includes('--force')]), [
+    ['id:r::/leaf', false],
+    ['folder:f1', false],
+    ['id:l::/lib-fix', false],
+    ['id:l::/lib-fix', true],
+    ['identity:wt2:local:mid', false]
+  ])
+  await worker.deactivate()
+})
+
+test('a step of a deletion that did not end in time or broke off is unknown, not refused, and is not repeated', async () => {
+  const failed = new Error('Command failed: orca worktree rm\n')
+  const cases: [() => string, string][] = [
+    [ended('', '', Object.assign(failed, { killed: true, signal: 'SIGTERM', code: null })), 'Could not delete workspace: timed out after 110 s'],
+    [ended(JSON.stringify({ ok: false, error: { code: 'runtime_timeout', message: 'Timed out waiting for the Orca runtime to respond.' } }), '', failed), 'Timed out waiting for the Orca runtime to respond.']
+  ]
+  for (const [end, reason] of cases) {
+    const { worker, calls } = await mountLists(TREE_TO_DELETE, deletes('folder:f1', end))
+    assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'folder:f1' }), { state: 'unknown', reason })
+    assert.equal(calls.length, 1)
+    await worker.deactivate()
+  }
+})
+
+/** The answer of a deletion step when this shell script, or another program, stands in for `orca`. */
+async function stepOf(script: string, cli = '/bin/sh') {
+  const link: OrcaLink = { runtime: async () => ({}), cli: (_args, fallback, timeoutMs) => runOrca(['-c', script], fallback, timeoutMs, cli) }
+  const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link) }, { host: host() })
+  const outcome = await worker.request('workspace.deleteStep', { workspaceId: 'folder:f1' })
+  await worker.deactivate()
+  return outcome
+}
+
+test('a workspace that Orca kept because of a checkout at its path is refused with that reason', async () => {
+  const kept = (fields: object) => stepOf(`echo '${JSON.stringify({ ok: true, result: { removed: false, replacementCheckoutAtPath: true, ...fields } })}'; exit 1`)
+  assert.deepEqual(await kept({}), { state: 'refused', reason: 'Orca kept the workspace: Git lists a checkout at this path' })
+  assert.deepEqual(await kept({ replacementCheckoutUnconfirmed: true }), { state: 'refused', reason: 'Orca kept the workspace: it could not check the path with Git' })
+})
+
+test('a step that Orca still finishes in the background is unknown, while Delete of one workspace ends without an error', async () => {
+  const removing = () => JSON.stringify({ ok: true, result: { removed: false, removing: true } })
+  const { worker, calls } = await mountLinked(removing)
+  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'folder:f1' }), { state: 'unknown', reason: 'Orca is still deleting it in the background' })
+  assert.deepEqual(await worker.request('workspace.delete', { workspaceId: 'folder:f1', force: false }), { ok: true })
+  assert.equal(calls.length, 2)
+  await worker.deactivate()
+})
+
+test('a deletion whose command ended without an answer of Orca is unknown, whatever it printed; one that did not start is refused', async () => {
+  const warning = '(node:1) Warning: something is old'
+  assert.deepEqual(await stepOf(`echo '${warning}' >&2; kill -9 $$`), { state: 'unknown', reason: warning })
+  assert.deepEqual(await stepOf(`echo '${warning}' >&2; exit 1`), { state: 'unknown', reason: warning })
+  assert.deepEqual(await stepOf('', '/nonexistent/orca'), { state: 'refused', reason: 'spawn /nonexistent/orca ENOENT' })
+})
+
+test('nothing is deleted when the descendants differ from the confirmed ones: the answer is the new plan', async () => {
+  const { goes, stays } = DELETION
+  const confirmed = {
+    'one more': { goes: goes.slice(1), stays },
+    'one fewer': { goes: [{ workspaceId: 'r::/gone', name: 'gone' }, ...goes], stays },
+    'another that stays': { goes, stays: stays.slice(1) }
+  }
+  for (const [what, plan] of Object.entries(confirmed)) {
+    const { worker, calls } = await mountLists(TREE_TO_DELETE, deletes())
+    assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: plan.goes[0]!.workspaceId, confirmed: plan }), { state: 'changed', deletion: DELETION }, what)
+    assert.deepEqual(calls, [], what)
+    await worker.deactivate()
+  }
+})
+
+test('another order of the lists of Orca is not a change of the descendants', async () => {
+  const { worktrees } = TREE_TO_DELETE['worktree.list'] as { worktrees: unknown[] }
+  const { worker, calls } = await mountLists({ ...TREE_TO_DELETE, 'worktree.list': { worktrees: [...worktrees].reverse() } }, deletes())
+  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: DELETION }), { state: 'deleted' })
+  assert.equal(calls.length, 1)
+  await worker.deactivate()
+})
+
+test('nothing is deleted when the descendants cannot be read again', async () => {
+  const { worker, calls } = await mountLists({}, (args) => (args[1] === 'rm' ? '' : refuse()))
+  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: DELETION }), { state: 'refused', reason: 'Could not read the descendants from Orca' })
+  assert.equal(calls.some(([args]) => args[1] === 'rm'), false)
+  await worker.deactivate()
+})
+
+test('nothing is deleted when the chosen workspace itself is gone, and the reason names it', async () => {
+  const { worktrees } = TREE_TO_DELETE['worktree.list'] as { worktrees: { id: string }[] }
+  const { worker, calls } = await mountLists({ ...TREE_TO_DELETE, 'worktree.list': { worktrees: worktrees.filter(({ id }) => id !== 'r::/root') } }, deletes())
+  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: DELETION }), { state: 'refused', reason: 'Orca does not list “root”, so nothing was deleted' })
+  assert.deepEqual(calls, [])
+  await worker.deactivate()
+})
+
+test('nothing is deleted when reading the descendants again leaves too little of the request for a deletion', async () => {
+  const { now } = Date
+  let time = 1_000_000
+  Date.now = () => time
+  try {
+    const calls: string[][] = []
+    const link: OrcaLink = {
+      runtime: async (method) => {
+        if (method === 'worktree.list') time += 5000
+        return TREE_TO_DELETE[method]
+      },
+      cli: async (args) => {
+        calls.push(args)
+        return ''
+      }
+    }
+    const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link) }, { host: host() })
+    assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: DELETION }), {
+      state: 'refused',
+      reason: 'Orca took too long to list the descendants'
+    })
+    assert.deepEqual(calls, [])
+    await worker.deactivate()
+  } finally {
+    Date.now = now
+  }
 })
 
 /** A board as `ui.get` answers it, with a column of the person's own. */

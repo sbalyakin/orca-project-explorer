@@ -1,5 +1,5 @@
 // The panel <-> worker contract, declared once: both sides read it.
-import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, SleepAnswer, SleepTarget, TabAgent, TerminalActivity, WindowDestination, WorkspaceDetails, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
+import type { AgentLaunch, AgentText, DeleteOutcome, Deletion, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, SleepAnswer, SleepTarget, TabAgent, TerminalActivity, WindowDestination, WorkspaceDetails, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
 
 declare module 'orca' {
   interface PluginRequests {
@@ -36,6 +36,11 @@ declare module 'orca' {
     'workspace.setParent': { input: { workspaceId: string; parentId: string | null }; output: { ok: true } }
     /** Deletes a linked worktree or non-root folder workspace via `orca worktree rm`; `force` adds `--force`. */
     'workspace.delete': { input: { workspaceId: string; force?: boolean }; output: { ok: true } }
+    /**
+     * Deletes one workspace of a deletion with descendants. The first request has the `confirmed` plan: when a new one differs, nothing
+     * is deleted and the new one is the answer. `force` only after the person has agreed to it for this workspace.
+     */
+    'workspace.deleteStep': { input: { workspaceId: string; force?: true; confirmed?: Deletion }; output: DeleteOutcome | { state: 'changed'; deletion: Deletion } }
     /** Makes Orca forget the project of a workspace; everything on disk stays. */
     'project.remove': { input: { workspaceId: string }; output: { ok: true } }
     /** Shows a workspace's folder in Finder; rejects when the folder is gone. */

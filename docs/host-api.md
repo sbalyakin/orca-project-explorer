@@ -47,12 +47,12 @@ Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run
 | Edit Details | Name: `workspace.rename`. Comment and links: CLI `orca worktree set --comment`, `--issue`, `--pr`; tried live 2026-12-26 on Orca 1.4.323 (`edit-details.md`) |
 | Mark read / unread | Internal `worktree.set` `{worktree, isUnread}`, fallback CLI `orca worktree set --read` / `--unread`; a `folder:` workspace by the CLI only |
 | Parent & Children | CLI `--parent-worktree <selector>` / `--no-parent`; tried live (`workspace-calls.md`) |
-| Move to Status | CLI `--workspace-status <id>`, every kind; tried live (`workspace-calls.md`) |
-| Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. A worktree with changes is refused with the generic code `runtime_error` and the message `Failed to delete worktree at <path>. <git status --short lines>` (the first line loses its leading space); `deleteFailureText` matches that text, and only then the panel offers `Force Delete` (`--force`). Orca's toast also offers force only for refusals it recognises (`canForceDelete`); unknown errors are a plain error toast (bundle `delete-worktree-failure-toast-*.js`, checked 2026-12-09). Time limits: see `Deletion time limits` below |
+| Move to Status | CLI `--workspace-status <id>`, every kind; tried live (`board-status.md`) |
+| Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. Tried live 2026-12-26 on Orca 1.4.323 with a dirty child worktree: refused, then removed with `--force`. The texts of the refusal and the time limits: `workspace-calls.md`, `Deletion` |
 | Remove Project from Orca | Internal `repo.rm` `{repo: "id:<repoId>"}` → `{removed: true}`; tried live 2026-12-26 on Orca 1.4.323 with a throwaway repository, effects and why not the CLI in `menu.md` |
 | Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide` |
 | Project groups (create, rename, delete, move a project) | No host method, no CLI. Internal `projectGroup.list/create/update/delete/moveProject` † |
-| Sleep | Internal `worktree.sleep` `{worktree}`, one workspace per call (`workspace-calls.md`) |
+| Sleep | Internal `worktree.sleep` `{worktree}`, one workspace per call (`sleep.md`) |
 | Pin | Internal `worktree.set` `{worktree, isPinned}` (`workspace-calls.md`). Tabs: `session.tabs.setTabProps` (`tab-calls.md`) |
 | Mute Notifications | Internal `ui.setWorkspaceNotificationMuted` `{worktreeId, muted}` (`workspace-calls.md`) |
 | Open in New Window, Move to Window | Internal `window.*` (`windows.md`) |
@@ -62,12 +62,6 @@ Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run
 | Open project settings | `app.settings` keybinding only: the worker can press it like the create-worktree shortcut, and it opens the general page, not the project's. Orca's `openSettingsTarget` is not exposed. Default binding on macOS is empty; this Mac has `Cmd+,` in `~/.orca/keybindings.json` |
 
 † Found in the installed 1.4.323 bundle, 2026-12-26; the change itself was not tried live.
-
-## Deletion time limits
-
-- The worker gives `orca worktree rm` 110 s and the panel gives its `workspace.delete` request 120 s, the most Orca allows a panel request (`timeoutMs` in `plugins/types/orca-services.d.ts`, default 30 s, checked 2026-12-23). A large worktree takes longer than the 15 s other commands get.
-- Keep the panel's limit above the worker's: otherwise the person gets Orca's request timeout, not the worker's reason.
-- Not checked: whether Orca goes on deleting after the command is stopped. So the tree is reread after every failed deletion except a refusal over changed files, and a timeout never offers `Force Delete`.
 
 ## Project groups and properties
 

@@ -507,6 +507,11 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
 .edit-problem:empty { display: none; }
 .confirm-text { padding: 0 8px; color: var(--orca-muted-foreground); font-size: 12px; line-height: 16px; }
 .confirm-failure { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+/* In a low panel the lists shrink, down to one line, so the buttons stay in view; below that the whole question scrolls. */
+.popover:has(.confirm-list) { display: flex; flex-direction: column; max-height: calc(100vh - 16px); overflow-y: auto; }
+.popover:has(.confirm-list) > .edit-form { min-height: 0; }
+.confirm-list { min-height: 16px; max-height: 112px; margin: 0; padding: 0 8px 0 26px; overflow: auto; font-size: 12px; line-height: 16px; overflow-wrap: anywhere; outline: none; }
+.confirm-list:focus-visible { border-radius: 6px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--orca-ring) 50%, transparent); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 6px; padding: 4px 6px 2px; }
 .btn.destructive, html.dark .btn.destructive { color: #fff; background: var(--orca-destructive); border-color: transparent; box-shadow: none; }
 .btn.destructive:hover, html.dark .btn.destructive:hover { background: color-mix(in srgb, var(--orca-destructive) 90%, transparent); }
