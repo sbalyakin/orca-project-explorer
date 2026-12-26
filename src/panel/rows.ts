@@ -3,6 +3,7 @@
 import { TAB_COLORS } from '../tab-colors'
 import { ATTENTION_LEVELS, isOpenable, type Attention, type ParentChoice, type TreeNode, type WorkspaceNode } from '../types'
 import { detailFor } from './display'
+import { isChosen, type Chosen } from './selection'
 import { NO_TABS, runningText, shownTabs, type RowNode, type TabsView } from './tab-rows'
 import type { ViewState } from './view'
 
@@ -17,14 +18,17 @@ export type Row = {
 }
 
 export type RowMarks = {
+  /** The row the keys act on; it has no look of its own. */
   selectedKey: string | null
+  /** The workspaces selected for one menu. */
+  chosen: Chosen
   currentWorkspaceId: string | null
   menuKey: string | null
 }
 
 /** Only selection and menu changes can skip computing the visible rows. */
 export function rowMarksOnly(patch: object): boolean {
-  return Object.keys(patch).every((key) => key === 'selectedKey' || key === 'currentWorkspaceId' || key === 'menuKey')
+  return Object.keys(patch).every((key) => key === 'selectedKey' || key === 'chosen' || key === 'currentWorkspaceId' || key === 'menuKey')
 }
 
 /** What is on screen in Orca: the open workspace's own row, and the row of its active tab. */
@@ -41,6 +45,7 @@ export function isInCurrentCard(node: RowNode, currentWorkspaceId: string | null
 export function rowMarksChanged(node: RowNode, before: RowMarks, after: RowMarks): boolean {
   return (node.key === before.selectedKey) !== (node.key === after.selectedKey) ||
     (node.key === before.menuKey) !== (node.key === after.menuKey) ||
+    isChosen(node, before.chosen) !== isChosen(node, after.chosen) ||
     isCurrentRow(node, before.currentWorkspaceId) !== isCurrentRow(node, after.currentWorkspaceId) ||
     isInCurrentCard(node, before.currentWorkspaceId) !== isInCurrentCard(node, after.currentWorkspaceId)
 }
@@ -52,7 +57,7 @@ export function rowRenderKey(row: Row, state: ViewState, isFavorite: boolean): s
     node.kind === 'tab' ? node : { ...node, children: node.children.length }, row.depth, row.parentKey, row.expandable, row.expanded, row.attention,
     node.kind === 'group' && node.userGroup ? latestActiveAt(node) : null,
     node.kind === 'tab' ? null : detailFor(node, state.detailMode, state.titles), isFavorite,
-    node.key === state.selectedKey, node.key === state.menuKey, isCurrentRow(node, state.currentWorkspaceId),
+    node.key === state.selectedKey, node.key === state.menuKey, isChosen(node, state.chosen), isCurrentRow(node, state.currentWorkspaceId),
     isInCurrentCard(node, state.currentWorkspaceId),
     state.folderMark, state.guides, state.showTime, state.showWave, state.showTabIcons, state.draggable,
     state.favoritesDraggable, state.hiddenDraggable, state.groupsDraggable

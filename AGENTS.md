@@ -29,7 +29,8 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/details.md` | Changing the text after a workspace's name (`Details`): agent titles and replies, how they are matched and cached |
 | `docs/sorting.md` | Changing the `Sort by` list, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |
-| `docs/menu.md` | Changing the items of a row's menu, their order, or when one is present |
+| `docs/menu.md` | Changing the items of a row's menu, their order, or when one is present; selecting several workspaces and their menu |
+| `docs/parent-menu.md` | Changing the `Parent & Children` submenu or its list of possible parents |
 | `docs/add-menu.md` | Changing the menu of the header's `+` or its project field |
 | `docs/menu-look.md` | Changing the look of the new-tab menu or its flyout, or comparing it with Orca's own menu |
 | `docs/submenus.md` | Adding a submenu to a row's menu, or changing how one opens, closes or looks; changing where a flyout opens |
@@ -69,7 +70,7 @@ Orca reloads the plugin when its files change, so no manual reload is needed. `p
 
 ## Rules
 
-- New non-trivial logic gets a node test beside it. The panel is covered only where it is pure (`rows.ts`, `grouping.ts`, `display.ts`, `layout.ts`, `tab-rows.ts`, `tree-reader.ts`); put new arithmetic or decisions there, not in `view.ts`, and check the rest with `scripts/panel.mjs` (do not write another harness) and on the live panel.
+- New non-trivial logic gets a node test beside it. The panel is covered only where it is pure (`rows.ts`, `grouping.ts`, `display.ts`, `layout.ts`, `tab-rows.ts`, `tree-reader.ts`, `selection.ts`); put new arithmetic or decisions there, not in `view.ts`, and check the rest with `scripts/panel.mjs` (do not write another harness) and on the live panel.
 - After a change to how the panel looks or to dragging, take a screenshot with `scripts/panel.mjs`, with the changed state reproduced in it (`openPanel` for clicks, hover and drags), and open the image and look at it before you report.
 - A change to a menu or a setting updates `README.md` in the same edit.
 - Never put secrets in code or docs. Never close or delete a user's tabs, sessions or data except test tabs you opened.

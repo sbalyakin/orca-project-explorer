@@ -46,6 +46,7 @@ const DOCS_WINDOW = { label: 'docs · drafts', windowKey: 'win-2', action: 'clai
 const CLOSED_WINDOW = { label: 'mobile-app', windowKey: 'win-3', action: 'claim', disabled: true }
 const ALONE = { owner: 'main', canOpenNew: true, destinations: [] }
 const REMOTE_AND_LOCAL = { nodes: [...REMOTE_TREE.nodes, workspace('demo:near', 'near', { linked: false }), workspace('demo:shut', 'shut', { linked: false })] }
+const FAR_TREE = { nodes: [...REMOTE_TREE.nodes, workspace('demo:away', 'away', { linked: false, local: undefined })] }
 /** The answer to a sleep that went well, and how the panel names `AUTH` in its request. */
 const SLEPT = { failed: [], left: [] }
 const AUTH_TARGET = { workspaceId: AUTH, name: 'feature/oauth-pkce' }
@@ -61,6 +62,9 @@ const DETAILS = { replies: { 'workspace.menuState': { [AUTH]: { comment: 'half\n
 const tabKey = (tab) => `${ROUTER}/tab:${tab.id}`
 
 const row = (page, key) => page.locator(`.row[data-key="${key}"]`)
+const clickWith = (page, key, rowKey) => row(page, rowKey).click({ modifiers: [key] })
+/** The rows told as selected to assistive technology. */
+const chosen = (page) => page.locator('.row[aria-selected="true"]').evaluateAll((rows) => rows.map((el) => el.dataset.key))
 const openMenu = (page, key) => row(page, key).click({ button: 'right' })
 const pick = (page, name) => page.locator('.popover').getByRole('menuitem', { name, exact: true }).click()
 const press = (page, name) => page.locator('.popover').getByRole('button', { name, exact: true }).click()
@@ -211,17 +215,17 @@ const answerState = (page) =>
     for (let left = 20; left > 0; left--) await null
   })
 
-/** From now on a request for a sleep ends only on `endSleep`. */
-const holdSleeps = (page) =>
-  page.evaluate(() => {
+/** From now on a request for a sleep, or for another `held` action, ends only on `endSleep`. */
+const holdSleeps = (page, held = 'workspace.sleep') =>
+  page.evaluate((held) => {
     const { panelTest, orca } = window
     const { request } = orca.plugin
     panelTest.sleeps = []
     orca.plugin.request = async (name, input, options) => {
       const answer = await request(name, input, options)
-      return name === 'workspace.sleep' ? new Promise((done) => panelTest.sleeps.push(done)) : answer
+      return name === held ? new Promise((done) => panelTest.sleeps.push(done)) : answer
     }
-  })
+  }, held)
 
 /** Answers a held request for a sleep: the oldest, or the one `index` places after it. */
 async function endSleep(page, answer, index = 0) {
@@ -1189,6 +1193,28 @@ const CASES = [
     await asked(page, [done, ['workspace.setStatus', { workspaceId: AUTH, status: 'todo' }]], 'the requests after a choice by keys')
   }],
 
+  ['a status picked while the workspace still moves is sent after that move', { width: 800, replies: { 'workspace.menuState': { [AUTH]: UNSET } } }, async (page) => {
+    const open = async () => {
+      await openMenu(page, AUTH)
+      await pick(page, 'Move to Status')
+    }
+    const choose = (name) => page.locator('.submenu').getByRole('menuitemradio', { name, exact: true }).click()
+    const requests = ['completed', 'blocked', 'blocked'].map((status) => ['workspace.setStatus', { workspaceId: AUTH, status }])
+    await holdSleeps(page, 'workspace.setStatus')
+    await open()
+    await choose('Done')
+    await asked(page, requests.slice(0, 1), 'the first request')
+    await open()
+    await choose('Waiting for Bob')
+    await asked(page, requests.slice(0, 1), 'the requests while the first one is on its way')
+    await endSleep(page)
+    await asked(page, requests.slice(0, 2), 'the requests after its end')
+    await open()
+    await endSleep(page)
+    await choose('Waiting for Bob')
+    await asked(page, requests, 'the requests after a menu opened before the last end')
+  }],
+
   ['move a folder workspace to a status', { width: 800, replies: { 'tree.load': FOLDER_TREE, 'tree.status': FOLDER_TREE, 'workspace.menuState': { [FOLDER]: UNSET } } }, async (page) => {
     await openMenu(page, FOLDER)
     await pick(page, 'Move to Status')
@@ -1737,6 +1763,313 @@ const CASES = [
     same(reads, 1, 'reads of the tabs at once after Tabs is on')
     await row(page, tabKey(CHAT)).waitFor()
     same(await popovers(page), 1, 'the window stays open')
+  }],
+
+  // ------------------------------------------------------------ several workspaces
+  ['Cmd-click selects workspaces, opens nothing and keeps the rows', TABS, async (page) => {
+    await page.evaluate(() => (window.before = [...document.querySelectorAll('.row')]))
+    await clickWith(page, 'Meta', AUTH)
+    await clickWith(page, 'Meta', GATEWAY)
+    // The middle of this row is the space that folds its tabs.
+    await clickWith(page, 'Meta', ROUTER)
+    same(await chosen(page), [GATEWAY, ROUTER, AUTH], 'the selected rows')
+    for (const key of ['demo:web-platform', tabKey(FILE)]) await clickWith(page, 'Meta', key)
+    same(await chosen(page), [GATEWAY, ROUTER, AUTH], 'the selected rows after a project that only folds and a tab')
+    await clickWith(page, 'Meta', GATEWAY)
+    same(await chosen(page), [ROUTER, AUTH], 'the selected rows after a second click on one')
+    await clickWith(page, 'Shift', DOCS)
+    same(await page.evaluate(() => [...document.querySelectorAll('.row')].map((el, i) => el === window.before[i]).filter((same) => !same)), [], 'the rows that are new elements')
+    await asked(page, [], 'the requests')
+    same(await saved(page), [], 'what is saved')
+  }],
+
+  ['Shift-click selects the workspaces from the last clicked row', TABS, async (page) => {
+    await clickWith(page, 'Shift', MOBILE)
+    same(await chosen(page), [MOBILE], 'without a row clicked before')
+    await row(page, 'demo:cli-tools').click()
+    const opened = [['workspace.open', { workspaceId: 'demo:cli-tools' }]]
+    await clickWith(page, 'Shift', MOBILE)
+    same(await chosen(page), ['cli-tools', 'design-system', 'docs-site', 'mobile-app'].map(demo), 'down from the clicked row')
+    await clickWith(page, 'Shift', GATEWAY)
+    same(await chosen(page), ['api-gateway', 'cli-tools'].map(demo), 'up from the same row')
+    await clickWith(page, 'Meta', ROUTER)
+    await clickWith(page, 'Shift', AUTH)
+    same(await chosen(page), [ROUTER, 'demo:web-platform:main', AUTH], 'from the row clicked with Cmd, over tabs and a project that only folds')
+    await asked(page, opened, 'the requests')
+    same(await saved(page), [], 'what is saved')
+  }],
+
+  ['a plain click and Escape clear the selection', {}, async (page) => {
+    const select = async () => {
+      await clickWith(page, 'Meta', AUTH)
+      await clickWith(page, 'Meta', GATEWAY)
+      same(await chosen(page), [GATEWAY, AUTH], 'the selected rows')
+    }
+    await select()
+    await row(page, DOCS).click()
+    same(await chosen(page), [], 'the selected rows after a click')
+    await asked(page, [['workspace.open', { workspaceId: DOCS }]], 'the requests')
+    await select()
+    await row(page, 'demo:web-platform').click()
+    same([await chosen(page), await rowKeys(page, 'projects').then((keys) => keys.includes(AUTH))], [[], false], 'the selected rows after a project was folded, and whether its worktree is shown')
+    await row(page, 'demo:web-platform').click()
+    await select()
+    await page.keyboard.press('Escape')
+    same(await chosen(page), [], 'the selected rows after Escape')
+    await select()
+    await page.keyboard.press('Enter')
+    same(await chosen(page), [], 'the selected rows after Enter')
+    await asked(page, [DOCS, GATEWAY].map((workspaceId) => ['workspace.open', { workspaceId }]), 'the requests in the end')
+  }],
+
+  ['Escape in an input method of the filter leaves the selection', {}, async (page) => {
+    await clickWith(page, 'Meta', AUTH)
+    await clickWith(page, 'Meta', GATEWAY)
+    const filter = page.getByRole('searchbox')
+    await filter.focus()
+    const input = await page.context().newCDPSession(page)
+    await input.send('Input.imeSetComposition', { text: 'feat', selectionStart: 4, selectionEnd: 4 })
+    same([await filter.inputValue(), await chosen(page)], ['feat', [GATEWAY, AUTH]], 'the filter and the selected rows during the composition')
+    await page.evaluate(() => window.addEventListener('keydown', (event) => (window.composing = event.isComposing), { capture: true, once: true }))
+    await page.keyboard.press('Escape')
+    same(await page.evaluate(() => window.composing), true, 'Escape came during the composition')
+    same(await chosen(page), [GATEWAY, AUTH], 'the selected rows after Escape in the composition')
+  }],
+
+  ['a workspace without a row leaves the selection', {}, async (page) => {
+    await clickWith(page, 'Meta', AUTH)
+    await clickWith(page, 'Meta', GATEWAY)
+    await clickWith(page, 'Meta', DOCS)
+    const filter = page.getByRole('searchbox')
+    await filter.fill('feat')
+    same(await chosen(page), [GATEWAY, AUTH], 'the selected rows under a filter')
+    await filter.fill('')
+    same(await chosen(page), [GATEWAY, AUTH], 'the selected rows after the filter')
+    // Folds and opens everything, without a click on a row.
+    await page.locator('.projects-section .header').hover()
+    await page.getByRole('button', { name: 'Collapse all' }).evaluate((el) => (el.click(), el.click()))
+    same(await chosen(page), [], 'the selected rows after a fold')
+    await clickWith(page, 'Meta', AUTH)
+    await clickWith(page, 'Meta', GATEWAY)
+    await reread(page, 'tree.load', () => {
+      const { replies, emit } = window.panelTest
+      const without = (nodes) => nodes.filter(({ key }) => key !== 'demo:api-gateway').map((node) => ({ ...node, children: without(node.children) }))
+      window.fullTree = replies['tree.load']
+      replies['tree.load'] = replies['tree.status'] = { nodes: without(window.fullTree.nodes) }
+      emit('tree.changed', {})
+    })
+    same(await chosen(page), [AUTH], 'the selected rows after a reload without one')
+    await reread(page, 'tree.load', () => {
+      window.panelTest.replies['tree.load'] = window.panelTest.replies['tree.status'] = window.fullTree
+      window.panelTest.emit('tree.changed', {})
+    })
+    same([await chosen(page), await row(page, GATEWAY).count()], [[AUTH], 1], 'the selected rows after it came back')
+  }],
+
+  ...['light', 'dark'].map((theme) => [`a selected row looks like no other row, ${theme}`, { ...TABS, theme }, async (page) => {
+    const look = (key) => row(page, key).evaluate((el) => {
+      const { backgroundColor, backgroundImage, boxShadow, outlineStyle, outlineColor } = getComputedStyle(el)
+      return [backgroundColor, backgroundImage, boxShadow, outlineStyle, outlineColor].join(' ')
+    })
+    const looks = {}
+    // `tiny-router` has its tabs open, which draws the light of the pointer and the open card in another way.
+    for (const key of [DOCS, ROUTER]) {
+      const at = (state) => `${state}, ${key}`
+      const away = () => page.mouse.move(1, 1)
+      await away()
+      looks[at('plain')] = await look(key)
+      await row(page, key).hover()
+      looks[at('hovered')] = await look(key)
+      await row(page, key).locator('.label').click()
+      await away()
+      same(await page.locator('.row.current').evaluateAll((all) => all.map((el) => el.dataset.key)), [key], 'the row of the open workspace')
+      looks[at('open')] = await look(key)
+      await clickWith(page, 'Meta', key)
+      await away()
+      looks[at('open and selected')] = await look(key)
+      await row(page, GATEWAY).click()
+      await clickWith(page, 'Meta', key)
+      looks[at('selected and hovered')] = await look(key)
+      await away()
+      looks[at('selected')] = await look(key)
+      await page.keyboard.press('Escape')
+      const own = Object.entries(looks).filter(([name]) => name.endsWith(key))
+      same(own.filter(([, look], i) => own.findIndex(([, other]) => other === look) !== i).map(([name]) => name), [], 'the states that look like another one')
+    }
+  }]),
+
+  // With all its worktrees in Favorites the project opens its main checkout, which is in Favorites too.
+  ['the menu of several workspaces, one of them shown twice', { storage: { 'favorites:v1': ['demo:web-platform:main', AUTH, 'demo:web-platform:billing'] } }, async (page) => {
+    const twice = ['fav:demo:web-platform:main', 'demo:web-platform']
+    await clickWith(page, 'Meta', twice[0])
+    same(await chosen(page), twice, 'the rows of the workspace shown twice')
+    await openMenu(page, twice[1])
+    same([(await items(page))[0], await chosen(page)], ['New tab', []], 'the first item and the selected rows after a right click on the only selected workspace')
+    await page.keyboard.press('Escape')
+    await clickWith(page, 'Meta', twice[1])
+    await clickWith(page, 'Meta', GATEWAY)
+    const several = ['Sleep 2 Workspaces', '-', 'Move Statuses To']
+    await openMenu(page, twice[1])
+    same(await items(page), several, 'the items by a right click')
+    same(await focused(page), 'Sleep 2 Workspaces', 'the focus')
+    await page.keyboard.press('Escape')
+    same([await popovers(page), await chosen(page)], [0, [twice[0], GATEWAY, twice[1]]], 'open menus and the selected rows after Escape in the menu')
+    await row(page, GATEWAY).hover()
+    await row(page, GATEWAY).locator('.more').click()
+    same(await items(page), several, 'the items by the button')
+    await page.keyboard.press('Escape')
+    await page.locator('.projects-section .tree').focus()
+    await page.keyboard.press('Shift+F10')
+    same(await items(page), several, 'the items by a key')
+    await page.keyboard.press('Escape')
+    await openMenu(page, DOCS)
+    same([(await items(page))[0], await chosen(page)], ['New tab', []], 'the first item and the selected rows after a right click on another row')
+    same(await stateReads(page).then((reads) => reads[1]), { workspaceIds: ['demo:web-platform', GATEWAY] }, 'what the menu of several read')
+  }],
+
+  ['sleep several workspaces', { replies: { 'tabs.load': { [ROUTER]: [FILE], [DOCS]: [CHAT] } } }, async (page) => {
+    const select = async (...keys) => {
+      await page.keyboard.press('Escape')
+      for (const key of keys) await clickWith(page, 'Meta', key)
+      await openMenu(page, keys[0])
+    }
+    const sleep = page.getByRole('menuitem', { name: /^Sleep/ })
+    const told = async () => [await sleep.textContent(), await sleep.isDisabled()]
+    await holdSleeps(page)
+    await select(ROUTER, 'demo:cli-tools')
+    same(await told(), ['Sleep 0 Workspaces', true], 'the item when nothing is open')
+    same(await focused(page), 'Move Statuses To', 'the focus past the item')
+    await page.keyboard.press('Escape')
+    await select(ROUTER, DOCS)
+    same(await told(), ['Sleep 1 Workspace', false], 'the item when one has something open')
+    await page.keyboard.press('Escape')
+    await select(AUTH, ROUTER, GATEWAY, DOCS)
+    same(await told(), ['Sleep 3 Workspaces', false], 'the item when three have')
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await sleep.click()
+    const targets = [{ workspaceId: GATEWAY, name: 'api-gateway' }, { workspaceId: DOCS, name: 'docs-site' }, AUTH_TARGET]
+    const requests = [['workspace.sleep', { targets }], ['workspace.sleep', { targets: targets.slice(2) }]]
+    await asked(page, requests.slice(0, 1), 'the first request')
+    same([await popovers(page), await footer(page)], [0, 'Putting to sleep…'], 'open menus and the message')
+    await endSleep(page, { failed: [{ name: 'docs-site', reason: 'timed out' }], left: targets.slice(2) })
+    await asked(page, requests, 'the requests')
+    await endSleep(page, { failed: [{ name: 'feature/oauth-pkce', reason: 'terminal_still_live' }], left: [] })
+    await footerIs(page, 'Could not put to sleep “docs-site”: timed out; “feature/oauth-pkce”: terminal_still_live')
+    await readAgain(page, reads)
+    await asked(page, requests, 'the requests after the end, none repeated')
+  }],
+
+  ['Sleep of several counts only workspaces on this Mac', { replies: { 'tree.load': REMOTE_AND_LOCAL, 'tree.status': REMOTE_AND_LOCAL, 'workspace.menuState': { 'demo:near': UNSET } } }, async (page) => {
+    await clickWith(page, 'Meta', 'demo:near')
+    await clickWith(page, 'Meta', 'demo:far')
+    // Without the tab list both count as open.
+    await page.getByRole('button', { name: 'Display options' }).click()
+    await page.getByRole('switch', { name: 'Tabs', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await openMenu(page, 'demo:near')
+    same(await items(page), ['Sleep 1 Workspace', '-', 'Move Statuses To'], 'the items')
+  }],
+
+  ['move several workspaces to a status', { width: 800, replies: { 'workspace.menuState': { [AUTH]: UNSET, [DOCS]: UNSET, [GATEWAY]: { ...UNSET, status: { board: BOARD, current: 'completed' } } } } }, async (page) => {
+    const marked = () => page.locator('.submenu [aria-checked="true"]').allTextContents()
+    const choose = (name) => page.locator('.submenu').getByRole('menuitemradio', { name, exact: true }).click()
+    for (const key of [AUTH, DOCS]) await clickWith(page, 'Meta', key)
+    await openMenu(page, AUTH)
+    await page.getByRole('menuitem', { name: 'Move Statuses To' }).hover()
+    same([await submenu(page), await marked()], [BOARD.map(({ label }) => label), ['Waiting for Bob']], 'the statuses and the shared one')
+    await choose('Waiting for Bob')
+    await frames(page, 2)
+    same([await popovers(page), await footer(page)], [0, ''], 'open menus and the message after the shared status')
+    await clickWith(page, 'Meta', GATEWAY)
+    await openMenu(page, AUTH)
+    await keyTo(page, 'Move Statuses To')
+    await page.keyboard.press('ArrowRight')
+    same([await focused(page), await marked()], ['Todo', []], 'the focus in the submenu and the marked status of workspaces that differ')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await clickWith(page, 'Meta', 'demo:cli-tools')
+    await clickWith(page, 'Meta', GATEWAY)
+    await openMenu(page, AUTH)
+    await pick(page, 'Move Statuses To')
+    same(await marked(), [], 'the marked status when Orca did not tell that of one')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await clickWith(page, 'Meta', GATEWAY)
+    await openMenu(page, AUTH)
+    await pick(page, 'Move Statuses To')
+    await holdSleeps(page, 'workspace.setStatus')
+    await refuse(page, 'workspace.setStatus', 'selector_not_found')
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await choose('Done')
+    const moved = ['demo:cli-tools', DOCS, AUTH].map((workspaceId) => ['workspace.setStatus', { workspaceId, status: 'completed' }])
+    await asked(page, moved.slice(0, 1), 'the first request, past the workspace that is there already')
+    same([await popovers(page), await footer(page)], [0, 'Moving…'], 'open menus and the message')
+    await endSleep(page)
+    await asked(page, moved.slice(0, 2), 'the requests after the first one failed')
+    await refuse(page, 'workspace.setStatus', null)
+    await endSleep(page)
+    await asked(page, moved, 'the requests after the second one')
+    same(await treeReads(page), reads, 'the reads of the tree before the end')
+    await refuse(page, 'workspace.setStatus', 'timed out')
+    await endSleep(page)
+    await footerIs(page, 'Could not move “cli-tools”: selector_not_found; “feature/oauth-pkce”: timed out')
+    same((await footer(page)).startsWith('error: '), true, 'the message is an error')
+    await readAgain(page, reads)
+    await asked(page, moved, 'the requests after the end, none repeated')
+    same(await chosen(page), ['demo:cli-tools', GATEWAY, DOCS, AUTH].sort(), 'the selected rows after the end')
+  }],
+
+  ['the last status picked for several workspaces wins over a move still running', { width: 800, replies: { 'workspace.menuState': Object.fromEntries([GATEWAY, DOCS, AUTH].map((id) => [id, { ...UNSET, status: { board: BOARD, current: 'todo' } }])) } }, async (page) => {
+    const all = [GATEWAY, DOCS, AUTH]
+    const choose = async (name) => {
+      await openMenu(page, AUTH)
+      await pick(page, 'Move Statuses To')
+      await page.locator('.submenu').getByRole('menuitemradio', { name, exact: true }).click()
+    }
+    const moves = (status) => all.map((workspaceId) => ['workspace.setStatus', { workspaceId, status }])
+    for (const key of all) await clickWith(page, 'Meta', key)
+    await holdSleeps(page, 'workspace.setStatus')
+    await choose('Done')
+    await endSleep(page)
+    await asked(page, moves('completed').slice(0, 2), 'the requests after the first answer')
+    await page.evaluate(({ id, state }) => (window.panelTest.replies['workspace.menuState'][id] = state), { id: GATEWAY, state: { ...UNSET, status: { board: BOARD, current: 'completed' } } })
+    await choose('Todo')
+    await asked(page, moves('completed').slice(0, 2), 'the requests while the first choice is on its way')
+    same(await footer(page), 'Moving…', 'the message of the choice that waits')
+    await endSleep(page)
+    await endSleep(page)
+    for (const _ of all) await endSleep(page)
+    await asked(page, [...moves('completed'), ...moves('todo')], 'the requests of both choices')
+    await footerIs(page, '')
+  }],
+
+  ['the menu of several workspaces when their state is late or refused', { replies: { 'tabs.load': { [DOCS]: [FILE] } } }, async (page) => {
+    await clickWith(page, 'Meta', ROUTER)
+    await clickWith(page, 'Meta', DOCS)
+    await holdState(page)
+    await openMenu(page, DOCS)
+    await page.keyboard.press('Escape')
+    await answerState(page)
+    same([await popovers(page), await chosen(page)], [0, [DOCS, ROUTER]], 'open menus and the selected rows after Escape before the menu')
+    await openMenu(page, DOCS)
+    await page.clock.runFor(150)
+    same(await items(page), ['Sleep 0 Workspaces'], 'the items without the state')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('ArrowDown')
+    same([await popovers(page), await chosen(page)], [1, [DOCS, ROUTER]], 'open menus and the selected rows after keys in a menu with nothing to pick')
+    await page.clock.resume()
+    await asked(page, [], 'the requests')
+  }],
+
+  ['no empty menu opens for several workspaces', { replies: { 'tree.load': FAR_TREE, 'tree.status': FAR_TREE, 'workspace.menuState': {} } }, async (page) => {
+    for (const { key } of FAR_TREE.nodes) await clickWith(page, 'Meta', key)
+    await openMenu(page, 'demo:far')
+    await footerIs(page, 'Could not read the statuses from Orca')
+    same((await footer(page)).startsWith('error: '), true, 'the message is an error')
+    same([await popovers(page), await page.locator('.menu-target').count()], [0, 0], 'open menus and rows of a menu')
+    same(await chosen(page), ['demo:away', 'demo:far'], 'the selected rows')
   }],
 
   // ------------------------------------------------------------ agents

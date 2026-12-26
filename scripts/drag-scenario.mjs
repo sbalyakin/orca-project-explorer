@@ -211,6 +211,20 @@ const CASES = [
     }
   }],
 
+  ['the start of a drag clears the selection, and only the pressed row moves', { storage: MANUAL }, async (page) => {
+    const chosen = () => page.locator('.row[aria-selected="true"]').evaluateAll((rows) => rows.map((row) => row.dataset.key))
+    for (const key of ['demo:api-gateway', 'demo:mobile-app']) await page.locator(`.row[data-key="${key}"]`).click({ modifiers: ['Meta'] })
+    same(await chosen(), ['demo:api-gateway', 'demo:mobile-app'], 'the selected rows')
+    await grab(page, 'demo:api-gateway')
+    same([await chosen(), (await marks(page)).faded], [[], ['demo:api-gateway']], 'the selected and the dragged rows once the drag is on')
+    await over(page, 'demo:docs-site', 0.9)
+    await dropHere(page)
+    const order = [ORDER[0], ...ORDER.slice(2, 9), ORDER[1], ORDER[9]]
+    same(await saved(page), [['manualOrder:v1', { folder: [], flat: order }]], 'the saved order')
+    same(await chosen(), [], 'the selected rows after the drop')
+    same(await opened(page), [], 'the opened workspaces')
+  }],
+
   ['a press below the threshold is a click', { storage: MANUAL }, async (page) => {
     const { x, y } = await press(page, 'demo:tiny-router')
     await page.mouse.move(x, y + 3)

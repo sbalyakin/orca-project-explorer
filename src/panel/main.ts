@@ -21,6 +21,7 @@ import { glintTicks } from './layout'
 import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, type ManualOrder } from './manual-order'
 import { allCollapsed, filterNodes, foldKey, keepLooks, navigate, rowMarksOnly, setFolded, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
 import { applyMonitoring, dropGoneFailedPanes, failedPaneKeys, prunePanes, recordChats, recordPane, workspaceIds, type PaneStates } from './monitoring'
+import { chosenNodes, chosenRange, isChosen, stillChosen, toggleChosen } from './selection'
 import { lookFor, parseLooks } from './sidebar'
 import { CSS } from './style'
 import { hiddenTabKinds, NO_TABS, tabReader, type TabNode, type TabsView } from './tab-rows'
@@ -75,6 +76,7 @@ let state: State = {
   collapsed: new Set([HIDDEN_SECTION_KEY]),
   filter: '',
   selectedKey: null,
+  chosen: new Set(),
   currentWorkspaceId: null,
   menuKey: null,
   agents: defaultAgents(),
@@ -86,6 +88,8 @@ let state: State = {
 }
 let rows: Row[] = []
 let pendingReveal: string | null = null
+/** The row last clicked without Shift, where the range of a Shift-click starts. */
+let rangeStartKey: string | null = null
 /** What each workspace's latest agent says; shown after the name when the options ask for it. */
 const titles: WorkspaceTexts = new Map()
 
@@ -105,6 +109,7 @@ treeEl.className = 'tree'
 treeEl.tabIndex = 0
 treeEl.setAttribute('role', 'tree')
 treeEl.setAttribute('aria-label', 'Projects')
+treeEl.setAttribute('aria-multiselectable', 'true')
 const footer = document.createElement('div')
 footer.className = 'footer'
 footer.setAttribute('role', 'status')
@@ -239,6 +244,7 @@ function createSection(key: string, prefix: SectionView['prefix'], label: string
   list.className = `tree ${prefix}-tree`
   list.setAttribute('role', 'tree')
   list.setAttribute('aria-label', label)
+  list.setAttribute('aria-multiselectable', 'true')
   element.append(sectionHeader, list)
   return { key, prefix, element, count, chevron, status, list }
 }
@@ -376,6 +382,8 @@ function render(scrollToSelected = false): void {
   syncFoldButton(mainNodes)
   const treeRows = visibleRows(mainNodes, state.collapsed, state.filter, tabs)
   rows = [...favRows, ...treeRows, ...hiddenRows]
+  // Needs no redraw: what leaves the selection has no row.
+  state = { ...state, chosen: stillChosen(rows, state.chosen) }
   if (treeRows.length === 0) {
     renderMessage(
       treeEl,
@@ -719,6 +727,17 @@ function activate({ node, expanded }: Row): void {
   else void openWorkspace(node.workspaceId)
 }
 
+function clearChosen(): void {
+  if (state.chosen.size > 0) setState({ chosen: new Set() })
+}
+
+/** Cmd-click takes the row's workspace into the selection or out of it; Shift-click selects from the row last clicked without Shift, or this row alone when that one is gone. */
+function choose(row: Row, byRange: boolean): void {
+  const start = (byRange && rowFor(rangeStartKey)) || row
+  rangeStartKey = start.node.key
+  setState({ selectedKey: row.node.key, chosen: byRange ? chosenRange(rows, start, row) : toggleChosen(state.chosen, row.node) })
+}
+
 function toggleFavoriteKey(key: string): void {
   if (isHiddenCopy(key)) return
   const canonical = canonicalKey(key)
@@ -764,12 +783,23 @@ const menus = rowMenus({
   }
 })
 
+/** The menu for all selected workspaces on the row of one of several, else the row's own, which ends the selection. */
+function openMenu(row: Row, x: number, y: number): void {
+  const several = chosenNodes(rows, state.chosen)
+  if (several.length > 1 && isChosen(row.node, state.chosen)) return menus.showSeveralMenu(row.node, several, x, y)
+  clearChosen()
+  menus.showMenu(row, x, y)
+}
+
 // ---------------------------------------------------------------- input
 
 scrollEl.addEventListener('click', (event) => {
   const target = event.target instanceof Element ? event.target : null
   const rowEl = target?.closest<HTMLElement>('.row')
   const row = rowFor(rowEl?.dataset.key)
+  const forSelection = event.metaKey || event.shiftKey
+  // The menu button decides by itself, as a right click does.
+  if (!forSelection && !target?.closest('.more')) clearChosen()
   if (!rowEl || !row) return
   if (target?.closest('.fav')) {
     toggleFavoriteKey(row.node.key)
@@ -777,7 +807,7 @@ scrollEl.addEventListener('click', (event) => {
   }
   if (target?.closest('.more')) {
     const box = rowEl.querySelector('.more')?.getBoundingClientRect()
-    if (box) menus.showMenu(row, box.left, box.bottom + 2)
+    if (box) openMenu(row, box.left, box.bottom + 2)
     return
   }
   const cross = target?.closest('.tab-close')
@@ -786,6 +816,11 @@ scrollEl.addEventListener('click', (event) => {
     menus.closeTabRow(row.node, box.left, box.bottom + 2)
     return
   }
+  if (forSelection) {
+    choose(row, event.shiftKey)
+    return
+  }
+  rangeStartKey = row.node.key
   if (target?.closest('.twistie, .tabs-fold') && row.expandable) {
     setState({ selectedKey: row.node.key })
     toggle(foldKey(row.node), !row.expanded)
@@ -801,7 +836,7 @@ scrollEl.addEventListener('contextmenu', (event) => {
   if (drag.active()) return
   const rowEl = event.target instanceof Element ? event.target.closest<HTMLElement>('.row') : null
   const row = rowFor(rowEl?.dataset.key)
-  if (row) menus.showMenu(row, event.clientX, event.clientY)
+  if (row) openMenu(row, event.clientX, event.clientY)
 })
 
 // Here, between the listeners above and below: listeners of one event run in the order they were added.
@@ -813,6 +848,7 @@ const drag = rowDrag({
   rows: () => rows,
   state: () => state,
   render,
+  clearChosen,
   save: saveSettings,
   newGroup: menus.showNewGroupForm
 })
@@ -840,12 +876,19 @@ treeEl.addEventListener('keydown', (event) => {
   if (!row) return
   if (event.key === 'Enter' || event.key === ' ') {
     event.preventDefault()
+    clearChosen()
     activate(row)
   } else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
     event.preventDefault()
     const box = scrollEl.querySelector('.row.selected')?.getBoundingClientRect()
-    menus.showMenu(row, box ? box.left + 24 : 8, box ? box.bottom : 8)
+    openMenu(row, box ? box.left + 24 : 8, box ? box.bottom : 8)
   }
+})
+
+// On the window: a click on a row of Favorites or Hidden leaves the focus on nothing. An open menu keeps its Escape to itself.
+window.addEventListener('keydown', (event) => {
+  // During a composition Escape belongs to the input method.
+  if (event.key === 'Escape' && !event.isComposing) clearChosen()
 })
 
 search.addEventListener('input', () => setFilter(search.value))

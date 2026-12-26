@@ -204,6 +204,12 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
 /* Another workspace's row or tab under the pointer lights the whole group, in the shape of the open workspace's card. */
 .row:not(.tab):has(+ .row.tab) { border-radius: 8px 8px 0 0; }
 .row.lit:not(.tab, .current), .row.tab.lit:not(.in-current) .tab-panel { background: var(--hover-tint); } /* lightGroups in view.ts */
+/* Selected for the menu of several: a wash over any other background and a ring in Orca's colour for its selected cards, stronger than
+   there, so it is told from the hover and the open workspace's card. An image and an outline, as those two states set the colour and the shadow. */
+.row.chosen:not(.tab) {
+  background-image: linear-gradient(color-mix(in srgb, var(--orca-ring) 22%, transparent) 0 0);
+  outline: 1px solid color-mix(in srgb, var(--orca-ring) 75%, transparent); outline-offset: -1px;
+}
 .guide.visible { border-color: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
 .guide.subtle { border-color: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 .twistie, .glyph { display: grid; place-items: center; flex: none; width: 16px; height: 16px; }
@@ -383,6 +389,7 @@ html.dark .tip-sep { background: rgb(255 255 255 / .1); }
 }
 html.dark .popover { border-color: rgb(255 255 255 / .09); box-shadow: 0 12px 32px rgb(0 0 0 / .45); }
 .popover.picker { padding: 0; overflow: hidden; display: flex; flex-direction: column; max-height: calc(100vh - 16px); }
+.menu { outline: none; }
 .menu svg:not(.agent-icon) { stroke-width: 1.5; }
 .omnibox { display: flex; align-items: center; height: 36px; margin: -4px -4px 0; padding: 0 12px; font-size: 12px; }
 .omnibox-input {

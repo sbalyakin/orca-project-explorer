@@ -11,6 +11,7 @@ import { agentIcon, browserIcon, icon, imageIcon, projectIcon, runningIcon, term
 import { fileTypeIcon } from './file-type-icons'
 import { rowLayout } from './layout'
 import { isCurrentRow, isInCurrentCard, latestActiveAt, matchRowKeys, isUnreadRow, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
+import { isChosen } from './selection'
 import { runningText, type RowNode, type TabNode } from './tab-rows'
 import { setRichTip, setTip } from './tooltip'
 
@@ -177,9 +178,11 @@ const renderedKeys = new WeakMap<Element, string>()
 function setRowMarks(el: Element, { node }: Row, state: RowMarks): void {
   // A selection or menu change can update the element without going through renderRows.
   renderedKeys.delete(el)
-  const selected = node.key === state.selectedKey
-  el.setAttribute('aria-selected', String(selected))
-  el.classList.toggle('selected', selected)
+  const chosen = isChosen(node, state.chosen)
+  // The row of the keys is told by `aria-activedescendant`.
+  el.setAttribute('aria-selected', String(chosen))
+  el.classList.toggle('chosen', chosen)
+  el.classList.toggle('selected', node.key === state.selectedKey)
   el.classList.toggle('menu-target', node.key === state.menuKey)
   el.classList.toggle(node.kind === 'tab' ? 'current-tab' : 'current', isCurrentRow(node, state.currentWorkspaceId))
   el.classList.toggle('in-current', isInCurrentCard(node, state.currentWorkspaceId))

@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { isOpenable, type Attention, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTab } from '../types'
 import { closeQuestion, hiddenTabKinds, type TabsView } from './tab-rows'
-import { allCollapsed, canRename, containerKeys, foldKey, isCurrentRow, isInCurrentCard, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, isUnreadRow, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows, workspaceChoices } from './rows'
+import { allCollapsed, canRename, containerKeys, foldKey, isCurrentRow, isInCurrentCard, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, isUnreadRow, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows, workspaceChoices, type RowMarks } from './rows'
 
 function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): WorkspaceNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label, linked: false, attention, children }
@@ -11,6 +11,7 @@ function group(key: string, children: TreeNode[]): TreeNode {
 }
 
 const tree = [group('g1', [group('g2', [ws('a', 'alpha', 'unread'), ws('b', 'beta')]), ws('c', 'gamma')])]
+const NO_MARKS: RowMarks = { selectedKey: null, chosen: new Set(), currentWorkspaceId: null, menuKey: null }
 const keys = (rows: ReturnType<typeof visibleRows>): string[] => rows.map((row) => row.node.key)
 
 test('rows follow what is expanded, with their depth', () => {
@@ -73,21 +74,28 @@ test('a tree without looks takes them from the earlier tree by row key', () => {
 test('only changes to the selection, open workspace and menu can skip computing rows', () => {
   assert.equal(rowMarksOnly({ selectedKey: 'ws:a', currentWorkspaceId: 'a', menuKey: null }), true)
   assert.equal(rowMarksOnly({ menuKey: 'fav:ws:b' }), true)
+  assert.equal(rowMarksOnly({ selectedKey: 'ws:a', chosen: new Set(['a']) }), true)
   assert.equal(rowMarksOnly({ selectedKey: 'ws:a', collapsed: new Set() }), false)
   assert.equal(rowMarksOnly({ filter: 'beta' }), false)
   assert.equal(rowMarksOnly({ tree: { nodes: tree } }), false)
 })
 
 test('moving the selection alone updates both the old and new rows', () => {
-  const before = { selectedKey: 'ws:a', currentWorkspaceId: null, menuKey: null }
+  const before = { ...NO_MARKS, selectedKey: 'ws:a' }
   const after = { ...before, selectedKey: 'g' }
   assert.equal(rowMarksChanged(ws('a', 'alpha'), before, after), true)
   assert.equal(rowMarksChanged(group('g', []), before, after), true)
 })
 
+test('selecting a workspace updates both of its rows and no other', () => {
+  const after = { ...NO_MARKS, chosen: new Set(['a']) }
+  const changed = (node: TreeNode) => rowMarksChanged(node, NO_MARKS, after)
+  assert.deepEqual([ws('a', 'alpha'), { ...ws('a', 'alpha'), key: 'fav:ws:a' }, ws('b', 'beta'), group('a', [])].map(changed), [true, true, false, false])
+})
+
 test('opening and closing a menu updates an already selected row', () => {
   const row = ws('b', 'beta')
-  const closed = { selectedKey: row.key, currentWorkspaceId: null, menuKey: null }
+  const closed = { ...NO_MARKS, selectedKey: row.key }
   const open = { ...closed, menuKey: row.key }
   assert.equal(rowMarksChanged(row, closed, open), true)
   assert.equal(rowMarksChanged(row, open, closed), true)
@@ -96,7 +104,7 @@ test('opening and closing a menu updates an already selected row', () => {
 test('switching workspaces alone updates both workspaces but not the folding parent', () => {
   const primary: WorkspaceNode = { ...(ws('p', 'project') as WorkspaceNode), linked: true, primary: true, key: 'ws:p:primary' }
   const parent = ws('p', 'project', 'none', [primary])
-  const before = { selectedKey: null, currentWorkspaceId: 'a', menuKey: null }
+  const before = { ...NO_MARKS, currentWorkspaceId: 'a' }
   const after = { ...before, currentWorkspaceId: 'p' }
   assert.equal(rowMarksChanged(ws('a', 'alpha'), before, after), true)
   assert.equal(rowMarksChanged(primary, before, after), true)
@@ -105,7 +113,7 @@ test('switching workspaces alone updates both workspaces but not the folding par
 })
 
 const view = {
-  selectedKey: null, currentWorkspaceId: null, menuKey: null, detailMode: 'branch', folderMark: 'arrows',
+  ...NO_MARKS, detailMode: 'branch', folderMark: 'arrows',
   guides: 'none', showTime: true, showWave: true, showTabIcons: true, draggable: false, favoritesDraggable: true,
   hiddenDraggable: true, titles: new Map(), favorites: new Set<string>()
 } as const
@@ -148,7 +156,7 @@ test('row reuse accounts for marks, tooltip data, layout and dragging', () => {
   const [row] = visibleRows([node], new Set(), '')
   const key = rowRenderKey(row, view, false)
   for (const change of [
-    { selectedKey: node.key }, { currentWorkspaceId: 'b' }, { menuKey: node.key }, { groupsDraggable: true }, { guides: 'visible' }, { showWave: false }
+    { selectedKey: node.key }, { chosen: new Set(['b']) }, { currentWorkspaceId: 'b' }, { menuKey: node.key }, { groupsDraggable: true }, { guides: 'visible' }, { showWave: false }
   ] as const) {
     assert.notEqual(rowRenderKey(row, { ...view, ...change }, false), key)
   }
@@ -397,7 +405,7 @@ test('a close asks one question: about running work, else about a pinned file\'s
 
 test('only the active tab of the open workspace is marked', () => {
   const [active, inactive] = tabRows([chatTab('a', { active: true }), chatTab('b')])
-  const closed = { selectedKey: null, currentWorkspaceId: 'other', menuKey: null }
+  const closed = { ...NO_MARKS, currentWorkspaceId: 'other' }
   const open = { ...closed, currentWorkspaceId: 'q' }
   assert.equal(rowMarksChanged(active, closed, open), true)
   assert.equal(rowMarksChanged(inactive, closed, open), true) // gets the card border

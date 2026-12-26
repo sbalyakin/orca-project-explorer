@@ -22,6 +22,8 @@ export type RowDragPanel = {
   rows: () => readonly Row[]
   state: () => Arrangement & { display: Pick<DisplayOptions, 'group'>; tree: ProjectTree | null }
   render: (scrollToSelected: boolean) => void
+  /** Ends the selection of several workspaces: a drag moves only the pressed row. */
+  clearChosen: () => void
   save: (patch: Partial<Arrangement>) => void
   /** Asks for the name of a new group of `target` and the dragged project. */
   newGroup: (target: WorkspaceNode, x: number, y: number, draggedKey: string) => void
@@ -197,6 +199,8 @@ export function rowDrag(panel: RowDragPanel): RowDrag {
     const key = rowEl?.dataset.key
     const section = rowEl?.dataset.dragSection as DragSection | undefined
     if (!key || (section !== 'favorites' && section !== 'projects' && section !== 'hidden')) return false
+    // Before the drag is on, since that puts off drawing.
+    panel.clearChosen()
     const isProject = rowEl.dataset.dragProject === 'true'
     const isGroup = rowEl.dataset.dragGroup === 'true'
     const canFavorite = rowEl.dataset.canFavorite === 'true'

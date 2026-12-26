@@ -27,7 +27,7 @@ import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, icon, projectIcon } from './icons'
 import { buildLauncher, type LauncherChoice } from './launcher'
 import { manualOrderBucket } from './manual-order'
-import { buildCloseConfirm, buildDeleteConfirm, buildDetailsForm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
+import { buildCloseConfirm, buildDeleteConfirm, buildDetailsForm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildSeveralMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { retry } from './retry'
@@ -75,6 +75,8 @@ export type RowMenusPanel = {
 export type RowMenus = {
   /** The menu for a row, opened at a screen point: a project gets New tab / New workspace, a worktree New tab only, a user group its group menu, a tab the items of `buildTabMenu`. */
   showMenu: (row: Row, x: number, y: number) => void
+  /** The menu for all of `nodes`, the selected workspaces, opened on the row of one of them. */
+  showSeveralMenu: (node: WorkspaceNode, nodes: readonly WorkspaceNode[], x: number, y: number) => void
   /** Closes a tab, first asking when that stops a process or a turn, or drops unsaved edits. */
   closeTabRow: (node: TabNode, x: number, y: number) => void
   showNewGroupForm: (node: WorkspaceNode, x: number, y: number, secondProjectKey?: string) => void
@@ -93,7 +95,9 @@ const STATE_WAIT_MS = 150
 const DETAIL_NAMES = { comment: 'comment', issue: 'GitHub issue', pullRequest: 'GitHub pull request' }
 
 /** The keys the tree acts on, without the ones that open a menu. */
-const TREE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '])
+const TREE_KEYS = new Set(['Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '])
+
+type Failures = SleepAnswer['failed']
 
 type LastChoice = { model?: string; effort?: string }
 const lastKey = (agent: string): string => `last:${agent}`
@@ -129,15 +133,67 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       return
     }
     if (node.kind !== 'workspace') return
-    if (isOpenable(node)) void showWorkspaceRowMenu(node, row.parentKey, x, y)
-    else showRowMenu(node, row.parentKey, x, y, {})
+    if (isOpenable(node)) void withStates([node], (states, settled) => showRowMenu(node, row.parentKey, x, y, states[node.workspaceId] ?? {}, settled))
+    else showRowMenu(node, row.parentKey, x, y, {}, true)
   }
 
-  /** The menu that waits for the state of its workspace; aborted when it opens or is given up. */
+  function showSeveralMenu(node: WorkspaceNode, nodes: readonly WorkspaceNode[], x: number, y: number): void {
+    void withStates(nodes, (states, settled) => {
+      const here = nodes.filter(({ local }) => local)
+      const awake = here.filter(({ workspaceId }) => isAwake(workspaceId))
+      const statuses = nodes.map(({ workspaceId }) => states[workspaceId]?.status)
+      const board = statuses.find((status) => status !== undefined)?.board
+      const shared = statuses.every((status) => status?.current === statuses[0]?.current) ? statuses[0]?.current : undefined
+      if (here.length === 0 && !board) {
+        flash(new Error('Could not read the statuses from Orca'))
+        return
+      }
+      const menu = buildSeveralMenu({
+        ...(here.length > 0
+          ? {
+              sleep: {
+                count: awake.length,
+                ...(awake.length > 0
+                  ? {
+                      onPick: () => {
+                        popover.close()
+                        void sleepWorkspaces(awake.map(({ workspaceId, label }) => ({ workspaceId, name: label })), false)
+                      }
+                    }
+                  : {})
+              }
+            }
+          : {}),
+        ...(board
+          ? {
+              moveStatuses: board.map(({ id, label }) => ({
+                label,
+                checked: id === shared,
+                onPick: () => {
+                  popover.close()
+                  // As with one workspace: Orca would store the status on one that only shows it.
+                  void moveToStatus(nodes.filter((_, i) => !settled || statuses[i]?.current !== id), id)
+                }
+              }))
+            }
+          : {})
+      })
+      const popover = openRowMenu(node, x, y, menu)
+    })
+  }
+
+  /** Whether `Sleep` may have something to close in the workspace. */
+  const isAwake = (workspaceId: string): boolean => hasOpen(workspaceId, state().tree?.nodes ?? [], knownTabs())
+
+  /** The menu that waits for the state of its workspaces; aborted when it opens or is given up. */
   let waiting: AbortController | null = null
 
-  /** Opens the menu once Orca has told the workspace's state, or without it after `STATE_WAIT_MS`; whatever the person does meanwhile drops it. */
-  async function showWorkspaceRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number): Promise<void> {
+  /**
+   * Opens a menu by `open` once Orca has told the workspaces' states, or without them after `STATE_WAIT_MS`; whatever the person does meanwhile drops it.
+   * `settled` is false when a move to a status was still to end as the states were read, so they may tell the status before it.
+   */
+  async function withStates(nodes: readonly WorkspaceNode[], open: (states: Record<string, WorkspaceMenuState>, settled: boolean) => void): Promise<void> {
+    const settled = movesLeft === 0
     waiting?.abort()
     const wait = new AbortController()
     waiting = wait
@@ -159,16 +215,28 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     window.addEventListener('blur', drop, { signal })
     // The press that opens the menu must not turn into a drag while it waits.
     cancelPress()
-    const { workspaceId } = node
     const states = await Promise.race([
-      orca.plugin.request('workspace.menuState', { workspaceIds: [workspaceId] }).catch(() => null),
+      orca.plugin.request('workspace.menuState', { workspaceIds: nodes.map(({ workspaceId }) => workspaceId) }).catch(() => null),
       new Promise<null>((done) => window.setTimeout(done, STATE_WAIT_MS, null))
     ])
-    if (!signal.aborted) showRowMenu(node, parentKey, x, y, states?.[workspaceId] ?? {})
+    if (signal.aborted) return
+    wait.abort()
+    open(states ?? {}, settled)
+  }
+
+  /** Moves to a status run one after another, so the last choice wins; `movesLeft` counts those that have not ended. */
+  let moves: Promise<unknown> = Promise.resolve()
+  let movesLeft = 0
+
+  function queueMove(move: () => Promise<unknown>): Promise<unknown> {
+    movesLeft++
+    const done = moves.then(move).finally(() => movesLeft--)
+    moves = done.catch(() => null)
+    return done
   }
 
   /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
-  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, menuState: WorkspaceMenuState): void {
+  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, menuState: WorkspaceMenuState, settled: boolean): void {
     const { pinned, muted, status, renameError, comment, issue, pullRequest, descendants = [], windows, parents, openIn } = menuState
     const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
     const groupMenu = canGroup
@@ -180,10 +248,9 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
         )
       : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
     const { path, local } = node
-    const isAwake = (workspaceId: string): boolean => hasOpen(workspaceId, state().tree?.nodes ?? [], knownTabs())
     const sleep = (withDescendants: boolean) => (): void => {
       popover.close()
-      void sleepWorkspaces({ workspaceId: node.workspaceId, name: node.label }, withDescendants)
+      void sleepWorkspaces([{ workspaceId: node.workspaceId, name: node.label }], withDescendants)
     }
     const moveToWindow = (to: 'new-window' | WindowDestination) => (): void => {
       popover.close()
@@ -356,8 +423,8 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
               checked: id === status.current,
               onPick: () => {
                 popover.close()
-                if (id === status.current) return
-                void run(() => orca.plugin.request('workspace.setStatus', { workspaceId: node.workspaceId, status: id }), 'Moving…').then(reloadSoon)
+                if (settled && id === status.current) return
+                void run(() => queueMove(() => orca.plugin.request('workspace.setStatus', { workspaceId: node.workspaceId, status: id })), 'Moving…').then(reloadSoon)
               }
             }))
           }
@@ -450,24 +517,46 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     const popover = openRowMenu(node, x, y, menu)
   }
 
-  /** Puts a workspace, or it and all under it, to sleep without a question, as Orca does. One request may leave some for the next. */
-  async function sleepWorkspaces(target: SleepTarget, withDescendants: boolean): Promise<void> {
+  /** Puts workspaces, or them and all under them, to sleep without a question, as Orca does. One request may leave some for the next. */
+  async function sleepWorkspaces(all: SleepTarget[], withDescendants: boolean): Promise<void> {
     showSleep(true)
-    const failed: SleepAnswer['failed'] = []
-    let input: { targets: SleepTarget[]; withDescendants?: true } = { targets: [target], ...(withDescendants ? { withDescendants } : {}) }
+    const failed: Failures = []
+    let input: { targets: SleepTarget[]; withDescendants?: true } = { targets: all, ...(withDescendants ? { withDescendants } : {}) }
     while (input.targets.length > 0) {
       const { targets } = input
       const answer: SleepAnswer = await orca.plugin.request('workspace.sleep', input, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS }).catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error)
+        const reason = reasonOf(error)
         return { failed: targets.map(({ name }) => ({ name, reason })), left: [] }
       })
       failed.push(...answer.failed)
       input = { targets: answer.left }
     }
     showSleep(false)
-    if (failed.length > 0) showDeleteError(new Error(`Could not put to sleep ${failed.map(({ name, reason }) => `“${name}”: ${reason}`).join('; ')}`))
+    if (failed.length > 0) showFailures('Could not put to sleep', failed)
     // After a failure too: a sleep that ran out of time may still have happened.
     reloadSoon()
+  }
+
+  /** Moves workspaces to a column of the board one after another; a failed one does not stop the rest. */
+  async function moveToStatus(nodes: readonly WorkspaceNode[], status: string): Promise<void> {
+    if (nodes.length === 0) return
+    const owner = showFooter('Moving…', false)
+    const failed: Failures = []
+    await queueMove(async () => {
+      for (const { workspaceId, label } of nodes) {
+        await orca.plugin.request('workspace.setStatus', { workspaceId, status }).catch((error: unknown) => failed.push({ name: label, reason: reasonOf(error) }))
+      }
+    })
+    if (failed.length > 0) showFailures('Could not move', failed)
+    else clearFooter(owner)
+    reloadSoon()
+  }
+
+  const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
+
+  /** One message for all workspaces an action failed on. */
+  function showFailures(what: string, failed: Failures): void {
+    showDeleteError(new Error(`${what} ${failed.map(({ name, reason }) => `“${name}”: ${reason}`).join('; ')}`))
   }
 
   function copy(text: string, what: 'path' | 'name' | 'error'): void {
@@ -975,7 +1064,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       },
       content
     )
-    content.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+    ;(content.querySelector<HTMLElement>('[data-autofocus]') ?? content).focus()
     return popover
   }
 
@@ -1090,5 +1179,5 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     return orca.plugin.request('agent.launch', { workspaceId, agent, ...choice }, { timeoutMs: AGENT_REQUEST_TIMEOUT_MS })
   }
 
-  return { showMenu, closeTabRow, showNewGroupForm, showAddMenu, showProjectSettings, showOptions }
+  return { showMenu, showSeveralMenu, closeTabRow, showNewGroupForm, showAddMenu, showProjectSettings, showOptions }
 }

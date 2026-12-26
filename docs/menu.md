@@ -1,6 +1,6 @@
 # The right-click menu
 
-What the menu of a row holds and why. The look of the new-tab menu and its flyout, and the Orca sources to compare with, are in `menu-look.md`. Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the form of `Edit Details…` in `edit-details.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
+What the menu of a row holds and why. The look of the new-tab menu and its flyout, and the Orca sources to compare with, are in `menu-look.md`. Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the form of `Edit Details…` in `edit-details.md`, `Parent & Children` in `parent-menu.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
 
 ## Workspace items from Orca's own menu (user request 2026-12-26)
 
@@ -12,6 +12,7 @@ What the menu of a row holds and why. The look of the new-tab menu and its flyou
 - `Move to Status` lists the columns of the person's Orca board in its order, with a dot at the one Orca shows the workspace under, stored or not (`workspace-calls.md`, `Board status`).
   - Not `Group by: Status`, which is what the agents are doing. The tree does not show the board status.
   - Picking the marked one only closes the menu: Orca would store it on a workspace that has none.
+  - Moves, of one workspace or several, wait for each other, so the last choice wins. A menu opened before a move ended may mark the old status, so there the marked one is sent too.
   - Plain labels, without Orca's coloured icons, as in the plugin's other submenus.
 - The window items follow Orca's `window.destinations` (`windows.md`); the plugin does not work out by itself what is allowed. Absent on another host: the calls are sent with `hostId: "local"`.
   - `Show Window` only when a window other than the main one holds the workspace.
@@ -26,6 +27,19 @@ What the menu of a row holds and why. The look of the new-tab menu and its flyou
   - Nothing is inserted into an open menu: an item would move under the pointer.
   - A press, a key or leaving the panel meanwhile drops the menu that waits. The key does nothing else: `Enter` meant for the menu must not open the workspace. `Shift+F10` and the Menu key start the menu again.
   - One request for all parts. A part Orca did not give removes only its own items.
+
+## Several workspaces (user request 2026-12-26)
+
+- Cmd-click takes a workspace into the selection or out of it. Shift-click selects from the row last clicked without Shift, in place of the old selection, as Orca's own list does (read in 1.4.323). Neither opens or folds anything, also on a row that cannot be selected.
+- The selection (`src/panel/selection.ts`) holds workspace ids, so a workspace shown twice is selected in both rows and counts once. It is not saved. Only a workspace with a row on screen can be in it: an action must not touch what the person does not see.
+- A plain click in the list, `Enter`, `Escape`, the start of a drag, and the menu of any other row end it. So does the menu of the only selected workspace. `Escape` in an open menu closes only the menu, and the menu's actions leave the selection.
+- `.selected` in the code is another thing: the row of the keys, which has no look. `aria-selected` is the selection; the row of the keys is told by `aria-activedescendant`.
+- Look: a grey wash and a ring in `--orca-ring`, Orca's idea for its selected cards but stronger, laid over the hover and the open workspace's card so that both still show.
+- The menu of two or more opens by the right click, `…` and `Shift+F10`, with Orca's words and only what makes sense for all:
+  - `Sleep N Workspaces` counts those on this Mac with something open, by the rule of `Sleep` above; off at 0, absent when none is on this Mac. Never the descendants: they are not selected.
+  - `Move Statuses To` marks a status only when all share it. Workspaces already there are passed over.
+  - One after another; a failure does not stop the rest, and one message names all that failed.
+  - With nothing to offer (only other hosts, and no answer from Orca) no menu opens, and a message says that the statuses could not be read.
 
 ## `Copy Path` and `Open in Finder` of a workspace (user request 2026-12-25)
 
@@ -49,15 +63,3 @@ A submenu with the applications of Orca's own settings, by label and in Orca's o
 - Absent without applications, when the list cannot be read, and on another host.
 - The panel gets ids and labels and sends back an id with the workspace. The worker reads the command and the folder itself, so the panel cannot make it run anything else.
 - An application that does not start or fails at once gives a message with its name.
-
-## `Parent & Children` (user request 2026-12-26)
-
-A submenu: `Set Parent Worktree…` or, with a parent, `Change Parent Worktree…`, `Open Parent Worktree` and `Remove from Parent`. The labels are Orca's. The calls and how a link is found: `workspace-calls.md`, `Parent links`.
-
-- Only on git worktrees and main checkouts, on this Mac. Orca gives no parent to a folder workspace or a workspace of a folder project; both can be a parent.
-- A link to a parent that is gone counts as no parent, as in Orca, but `Remove from Parent` stays, so that the link can be removed.
-- The list is the project picker (`project-picker.ts`) with its search and keys. It takes the place of the submenu, and `Left`, `Escape` or its back arrow return to the menu's item. `Enter` held down since the submenu picks nothing.
-  - It leaves out the workspace itself, all under it, also in a loop, archived workspaces (Orca's own list does) and those on other hosts (`parentsFor` in `src/lineage.ts`). `Set…` is off when nothing is left, `Change…` when only the present parent is.
-  - The present parent stays in it with a check, unlike in Orca; picking it only closes the menu.
-  - Names are the tree's: a main checkout by its project, a worktree as `project / name`, since worktrees of different projects often share a name. A workspace that is not in the tree has Orca's name and a folder icon.
-- The tree does not show parents. Only `Remove from Parent` removes a link: every other change of a workspace keeps it.

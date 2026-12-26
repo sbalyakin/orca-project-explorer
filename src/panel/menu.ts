@@ -275,6 +275,21 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   return buildPlainMenu(top, place, attention, details, elsewhere, folder, family, danger)
 }
 
+export type SeveralMenuOptions = {
+  /** Present when a selected workspace is on this Mac: how many `Sleep` would close; without `onPick` it is off. */
+  sleep?: { count: number; onPick?: () => void }
+  /** Present when Orca answered with its board: the `Move Statuses To` submenu with the board's statuses. */
+  moveStatuses?: readonly SubmenuEntry[]
+}
+
+/** The menu of several selected workspaces, in the order of a row's own menu and with Orca's words. */
+export function buildSeveralMenu({ sleep, moveStatuses }: SeveralMenuOptions): HTMLElement {
+  return buildPlainMenu(
+    sleep ? [['sleep', `Sleep ${sleep.count} ${sleep.count === 1 ? 'Workspace' : 'Workspaces'}`, sleep.onPick ?? null]] : [],
+    moveStatuses ? [['board', 'Move Statuses To', moveStatuses]] : []
+  )
+}
+
 /** The keys of a plain menu: Up and Down move between `items` and stop at the ends, Left calls `onLeft` if given, Tab closes. */
 function handleMenuKeys(menu: HTMLElement, items: readonly HTMLElement[], onLeft?: () => void): void {
   menu.addEventListener('keydown', (event) => {
@@ -442,7 +457,9 @@ export function buildPlainMenu(...groups: (readonly PlainEntry[])[]): HTMLElemen
   menu.addEventListener('mousedown', (event) => {
     if (event.target === menu) event.preventDefault()
   })
-  items[0].dataset.autofocus = ''
+  // With every item off the menu itself takes the focus, or the keys would go on to act on the tree under it.
+  if (items.length === 0) menu.tabIndex = -1
+  else items[0].dataset.autofocus = ''
   handleMenuKeys(menu, items)
   if (submenus.length > 0) addSubmenus(items, submenus)
   return menu
