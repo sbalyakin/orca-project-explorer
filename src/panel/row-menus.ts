@@ -165,7 +165,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
   }
 
   /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
-  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, { pinned, muted, status, renameError, descendants = [] }: WorkspaceMenuState): void {
+  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, { pinned, muted, status, renameError, descendants = [], openIn }: WorkspaceMenuState): void {
     const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
     const groupMenu = canGroup
       ? projectGroupMenu(
@@ -299,6 +299,17 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
                 popover.close()
                 if (id === status.current) return
                 void run(() => orca.plugin.request('workspace.setStatus', { workspaceId: node.workspaceId, status: id }), 'Moving…').then(reloadSoon)
+              }
+            }))
+          }
+        : {}),
+      ...(openIn && local
+        ? {
+            openIn: openIn.map(({ id, label }) => ({
+              label,
+              onPick: () => {
+                popover.close()
+                void run(() => orca.plugin.request('workspace.openIn', { workspaceId: node.workspaceId, applicationId: id }), `Opening in ${label}…`)
               }
             }))
           }

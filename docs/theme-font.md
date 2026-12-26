@@ -10,7 +10,7 @@ How the panel gets Orca's look when the plugin API gives it almost nothing. Fact
 
 ## Sidebar colours: `theme.get` (checked 2026-11-17)
 
-Source: `sqlite3 -readonly` on Orca's `profile-state.db`. Fragile like the font used to be: a private DB and a folder layout.
+Source: `sqlite3 -readonly` on Orca's `profile-state.db`. Fragile like the font used to be: a private DB and a folder layout. The database is in WAL mode, and with Orca 1.4.323 running it had no `-wal` file beside it (2026-12-26). Then `-readonly` fails with `unable to open database file (14)`, so the worker reads it once more with `?immutable=1`, which creates no file. If a `-wal` file is there by then, Orca has started writing, and the second read is a plain one.
 
 - Keys read: `leftSidebarAppearanceMode`, `leftSidebarTintColor`, `leftSidebarTintOpacity`, `pluginAppThemeLight`, `pluginAppThemeDark`.
 - A slot `plugin:<publisher.id>/<theme id>` is found through `plugins/plugins.lock.json` (`contentHash` is the version folder; the folder can hold older versions with other colours) and that plugin's `orca-plugin.json` (`contributes.themes[].path`).

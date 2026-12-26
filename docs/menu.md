@@ -1,6 +1,6 @@
 # The right-click menu
 
-It copies Orca's new-tab menu (search, icon row, agent rows with a chevron segment, setup flyout). Checked against a screenshot of Orca 1.4.261 on 2026-11-17 (installed now: 1.4.321). Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
+It copies Orca's new-tab menu (search, icon row, agent rows with a chevron segment, setup flyout). Checked against a screenshot of Orca 1.4.261 on 2026-11-17 (installed now: 1.4.321). Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
 
 ## Orca sources to compare with
 
@@ -27,7 +27,7 @@ Browser and new-file icons, the gear, `Agent settings...`, row shortcut hints (`
 
 ## Workspace items from Orca's own menu (user request 2026-12-26)
 
-- Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; `Sleep`, read mark, mute; `Edit Details…`, `Pin`, `Move to Status`; `Open in Finder` and the copies; the red items last.
+- Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; `Sleep`, read mark, mute; `Edit Details…`, `Pin`, `Move to Status`; `Open in`; `Open in Finder` and the copies; the red items last.
 - `Pin`/`Unpin` is Orca's pin; the plugin's `Favorites` is separate, and neither changes the other. `Mute Notifications`/`Unmute Notifications` has Orca's icons, unlike those of the read mark. The tree shows neither state. The calls: `workspace-calls.md`.
 - `Sleep` closes what is open in the workspace, without a question, as in Orca. Absent on another host (not tried there).
   - With descendants: a submenu, `This Workspace` and `With Descendants (N)`. The worker finds them again at the click. Unread links leave the plain item.
@@ -58,14 +58,11 @@ Red, last on a project row, also one that only folds. Absent on another host: `r
 - After a timeout or a connection lost midway (`mayHaveHappened` in `src/orca-link.ts`) Orca may still be removing it: the call is not repeated, the tree is read again and the message says so.
 - The project's saved settings (favorites, group, order, `Hidden`) stay, as for any project that leaves the tree (`decisions.md`, `Rejected`).
 
-## The `+` menu (2026-11-18)
+## `Open in` (user request 2026-12-26)
 
-The header `+` opens a two-item menu (`showAddMenu`, `row-menus.ts`): `Create new workspace` (Orca's own window, which picks the project itself) and `Create new tab`. The second replaces it with the workspace menu plus a project field above the agent search (`buildMainMenu({ project })`, list in `project-picker.ts`).
+A submenu with the applications of Orca's own settings, by label and in Orca's order. Where the list comes from: `workspace-calls.md`; how their commands are run: `open-in.md`.
 
-- The field's project is the open workspace's, else the selected row's, else none. With none, the terminal, open and agent items are off until one is picked.
-- The target is the project's main checkout (`projectsOf` in `rows.ts`); linked worktrees are not listed (user decision). The list is a flyout like the model list, so it follows `placeFlyout` and has the same back arrow when it covers the menu.
-- Checked live 2026-11-18: both menus open, the filter narrows the list, picking a project enables the items. No tab was launched during the check.
-
-## The gear
-
-The Display options window is in `display-options.md`.
+- A group by itself above `Open in Finder`, which stays a top-level item: the plugin had it there first. Orca keeps Finder inside its submenu, and has `Customize apps...` there, which is out of scope here.
+- Absent without applications, when the list cannot be read, and on another host.
+- The panel gets ids and labels and sends back an id with the workspace. The worker reads the command and the folder itself, so the panel cannot make it run anything else.
+- An application that does not start or fails at once gives a message with its name.

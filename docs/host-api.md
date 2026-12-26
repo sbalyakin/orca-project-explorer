@@ -58,7 +58,7 @@ Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run
 | Open in New Window, Move to Window | Internal `window.claim`, `window.release`, `window.focus` † |
 | Copy path or branch | Not needed; `tree.load` carries both |
 | Reveal a file or a workspace's folder in Finder | `open -R <path>` from the worker (`src/reveal.ts`) |
-| Open in → editor or Finder | Detour: `open -a <app> <path>` from the worker; it ignores the app list in Orca's settings (`openInApplications`; internal `settings.get` does not return it, 1.4.323, 2026-12-26) |
+| Open in → an application | The worker runs its command (`open-in.md`). Internal `settings.get` does not return the list, `openInApplications` (1.4.323, 2026-12-26) |
 | Open project settings | `app.settings` keybinding only: the worker can press it like the create-worktree shortcut, and it opens the general page, not the project's. Orca's `openSettingsTarget` is not exposed. Default binding on macOS is empty; this Mac has `Cmd+,` in `~/.orca/keybindings.json` |
 
 † Found in the installed 1.4.323 bundle, 2026-12-26; the change itself was not tried live.

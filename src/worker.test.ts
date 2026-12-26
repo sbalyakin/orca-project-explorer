@@ -1,13 +1,17 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { parseOrcaJsonError } from './catalog/run'
 import { orcaLink, type OrcaLink } from './orca-link'
 import { CHANGED_FILES_NOTE, type AgentLaunch, type ProjectTree } from './types'
 import * as main from './worker'
+
+// Nothing here may depend on what the person's own Orca has stored.
+process.env.HOME = '/nonexistent-home'
 
 const project = { id: 'p1', name: 'app', kind: 'git', hostId: 'local', path: '/Users/me/Space/app' }
 const workspace = { id: 'w1', kind: 'worktree', name: 'main', project: 'app', projectId: 'p1', path: project.path, branch: 'main', hostId: 'local' }
@@ -471,7 +475,7 @@ test('a list that cannot be read leaves out only its own part of the menu state'
 test('the menu state of folder workspaces does not wait for the list of worktrees', async () => {
   const { worker, calls, asked } = await mountLists({ ...LISTS, 'worktree.lineageList': { workspaceLineage: {} } })
   assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false, descendants: [] } })
-  assert.deepEqual(asked.map(([method]) => method).sort(), ['folderWorkspace.list', 'ui.get', 'worktree.lineageList'])
+  assert.deepEqual(asked.map(([method]) => method).sort(), ['folderWorkspace.list', 'settings.get', 'ui.get', 'worktree.lineageList'])
   assert.deepEqual(calls, [])
   await worker.deactivate()
 })
@@ -760,16 +764,271 @@ async function withEmptyHome(body: () => Promise<void>) {
   }
 }
 
+/** Stores Orca's settings in the home folder of `withEmptyHome` as Orca leaves them between its writes: in WAL mode, without a `-wal` file. */
+async function storeSettings(settings: Record<string, unknown>) {
+  const profile = join(homedir(), 'Library', 'Application Support', 'orca', 'profiles', 'local-default')
+  await mkdir(profile, { recursive: true })
+  const database = join(profile, 'profile-state.db')
+  const sql = `pragma journal_mode = wal; create table profile_state_documents (domain text, payload text); insert into profile_state_documents values ('settings', '${JSON.stringify(settings)}')`
+  await new Promise<void>((done, fail) => execFile('/usr/bin/sqlite3', [database, sql], { timeout: 10_000 }, (error) => (error ? fail(error) : done())))
+  // Closed by its last user, the database holds everything itself; Apple's `sqlite3` leaves the two files there all the same.
+  for (const rest of ['-wal', '-shm']) await rm(database + rest, { force: true })
+  return database
+}
+
+const APPS = [
+  { id: 'zed', label: 'Zed', command: 'zed' },
+  { id: 'a1', label: 'Nimble Commander', command: 'open -a "Nimble Commander"' }
+]
+const LISTED_APPS = [{ id: 'zed', label: 'Zed' }, { id: 'a1', label: 'Nimble Commander' }]
+
+/** The applications in the menu state of a workspace, however long a busy machine takes to read them: the worker's time limit never fires. */
+async function openInOf(answers: Record<string, unknown>) {
+  const { worker } = await mountLists({ ...LISTS, ...answers })
+  const { setTimeout } = globalThis
+  globalThis.setTimeout = (() => undefined) as unknown as typeof setTimeout
+  const state = await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }).finally(() => (globalThis.setTimeout = setTimeout))
+  await worker.deactivate()
+  assert.equal(state['folder:f1']!.pinned, false, 'the rest of the state')
+  return state['folder:f1']!.openIn
+}
+
+test('the menu state lists the applications of Orca in their order, from settings.get when it has them, without their commands', () => withEmptyHome(async () => {
+  await storeSettings({ openInApplications: [{ id: 'old', label: 'Old', command: 'old' }] })
+  assert.deepEqual(await openInOf({ 'settings.get': { settings: { openInApplications: APPS } } }), LISTED_APPS)
+  assert.equal(await openInOf({ 'settings.get': { settings: { openInApplications: [] } } }), undefined)
+}))
+
+test('without a list in settings.get the applications come from the stored settings', () => withEmptyHome(async () => {
+  await storeSettings({ openInApplications: [...APPS, { id: 'bad', label: 'No command' }, null] })
+  assert.deepEqual(await openInOf({ 'settings.get': { settings: {} } }), LISTED_APPS)
+  assert.deepEqual(await openInOf({}), LISTED_APPS)
+}))
+
+test('the stored applications are read again when Orca starts writing during a read that fails', () => withEmptyHome(async () => {
+  const database = await storeSettings({ openInApplications: APPS })
+  const { XDG_CONFIG_HOME } = process.env
+  const config = join(homedir(), 'config')
+  const startFile = join(config, 'sqlite3', 'sqliterc')
+  const writer = join(homedir(), 'writer')
+  await mkdir(dirname(startFile), { recursive: true })
+  // `sqlite3` runs its start file before the query: the first read ends with an error after a writer has left a `-wal` file; the next has no start file.
+  await writeFile(startFile, `.shell /bin/sh ${writer}\n.exit 1\n`)
+  await writeFile(writer, `rm '${startFile}'\n/usr/bin/sqlite3 '${database}' 'update profile_state_documents set domain = domain'\n`)
+  process.env.XDG_CONFIG_HOME = config
+  try {
+    const listed = await openInOf({})
+    assert.deepEqual([existsSync(startFile), existsSync(`${database}-wal`)], [false, true], 'the writer did not run during the first read')
+    assert.deepEqual(listed, LISTED_APPS)
+  } finally {
+    if (XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME
+    else process.env.XDG_CONFIG_HOME = XDG_CONFIG_HOME
+  }
+}))
+
+test('without a readable list of applications the menu state has none, and the log says why it could not be read', () => withEmptyHome(async () => {
+  const { warn } = console
+  const warnings: string[] = []
+  console.warn = (message: unknown) => void warnings.push(String(message))
+  try {
+    assert.equal(await openInOf({}), undefined)
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0]!, /applications of Open in.*unable to open database/s)
+    await storeSettings({})
+    assert.equal(await openInOf({}), undefined)
+    assert.equal(warnings.length, 1, 'settings without a list are not a failure')
+  } finally {
+    console.warn = warn
+  }
+}))
+
+test('a list of applications that does not come leaves out only itself, does not hold the menu state and is told in the log', async () => {
+  const { warn } = console
+  const warnings: string[] = []
+  let wasAsked = false
+  const { worker } = await mountLinked(refuse, host(), (method) => {
+    if (method !== 'settings.get') return Promise.resolve(LISTS[method])
+    wasAsked = true
+    return new Promise(() => {})
+  })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error('the menu state waited for the applications')), 1000)))
+  console.warn = (message: unknown) => void warnings.push(String(message))
+  const state = await Promise.race([worker.request('workspace.menuState', { workspaceIds: ['folder:f2'] }), late]).finally(() => {
+    clearTimeout(timer)
+    console.warn = warn
+  })
+  assert.ok(wasAsked, 'the applications were not asked for')
+  assert.deepEqual(state, { 'folder:f2': { pinned: true, muted: true, renameError: 'Timed out' } })
+  assert.deepEqual(warnings, ['The applications of Open in came too late for the menu'])
+  await worker.deactivate()
+})
+
+/** A folder whose name a shell would take apart. */
+const AWKWARD = `it's "my" $HOME $(id) \`id\` folder`
+
+/**
+ * Stub programs in a folder of their own that is first on PATH, and a workspace on an existing folder with an awkward name.
+ * `open` asks for the application whose command it is given; `received` has the arguments of the last stub that `write` made to record them.
+ */
+async function withStubs(
+  body: (stubs: {
+    bin: string
+    folder: string
+    write: (path: string, script?: string) => Promise<void>
+    received: () => Promise<string[]>
+    open: (command: string, request?: { applicationId?: string; workspaceId?: string }, listed?: Partial<typeof workspace>) => Promise<unknown>
+  }) => Promise<void>
+) {
+  const { PATH } = process.env
+  const root = await mkdtemp(join(tmpdir(), 'open-in-'))
+  const bin = join(root, 'bin')
+  const folder = join(root, AWKWARD)
+  const output = join(root, 'received')
+  process.env.PATH = `${bin}:${PATH}`
+  try {
+    await mkdir(bin)
+    await mkdir(folder)
+    await body({
+      bin,
+      folder,
+      write: async (path, script = `printf '%s\\n' "$@" > '${output}'`) => {
+        await mkdir(dirname(path), { recursive: true })
+        await writeFile(path, `#!/bin/sh\n${script}\n`)
+        await new Promise<void>((done, fail) => execFile('/bin/chmod', ['+x', path], {}, (error) => (error ? fail(error) : done())))
+      },
+      received: async () => {
+        assert.ok(existsSync(output), 'no stub was started')
+        const lines = (await readFile(output, 'utf8')).split('\n').slice(0, -1)
+        await rm(output)
+        return lines
+      },
+      open: async (command, request = {}, listed = {}) => {
+        const h = mockHost({ capabilities: ['workspace:read'], results: { 'workspace.list': { workspaces: [{ ...workspace, path: folder, ...listed }], truncated: false } } })
+        const { worker } = await mountLinked(refuse, h, async () => ({ settings: { openInApplications: [{ id: 'app', label: 'My Editor', command }] } }))
+        return worker.request('workspace.openIn', { workspaceId: 'w1', applicationId: 'app', ...request }).finally(() => worker.deactivate())
+      }
+    })
+  } finally {
+    process.env.PATH = PATH
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
+test('an application gets the folder as one unchanged argument, from a program, a name on PATH and a command with arguments', () => withStubs(async ({ bin, folder, write, received, open }) => {
+  await write(join(bin, 'stub-editor'))
+  assert.deepEqual(await open(join(bin, 'stub-editor')), { ok: true })
+  assert.deepEqual(await received(), [folder])
+  await open('stub-editor')
+  assert.deepEqual(await received(), [folder])
+  await open('stub-editor -a "Nimble Commander"')
+  assert.deepEqual(await received(), ['-a', 'Nimble Commander', folder])
+}))
+
+test('a path of a program with spaces is run as a program when it is quoted or exists', () => withStubs(async ({ bin, folder, write, received, open }) => {
+  // A shell would replace `$HOME`, also inside the double quotes.
+  const program = join(bin, 'My $HOME Editor.app', 'editor')
+  await write(program)
+  for (const command of [program, `"${program}"`]) {
+    await open(command)
+    assert.deepEqual(await received(), [folder], command)
+  }
+}))
+
+test('a name is looked up past a folder and a file that is not a program, as a shell does', () => withStubs(async ({ bin, folder, write, received, open }) => {
+  await mkdir(join(bin, 'editor-a'))
+  await writeFile(join(bin, 'editor-b'), '')
+  process.env.PATH = `${bin}:${join(bin, 'later')}:${process.env.PATH}`
+  for (const name of ['editor-a', 'editor-b']) {
+    await write(join(bin, 'later', name))
+    await open(name)
+    assert.deepEqual(await received(), [folder], name)
+  }
+}))
+
+test('an application does not get the variables Orca set for the plugin host', () => withStubs(async ({ bin, write, open }) => {
+  const names = [
+    'GIT_TERMINAL_PROMPT', 'BUN_OPTIONS', 'BUN_BE_BUN', 'ELECTRON_RUN_AS_NODE', 'NODE_CHANNEL_FD', 'NODE_CHANNEL_SERIALIZATION_MODE',
+    'ORCA_APP_RESOURCES_PATH', 'ORCA_PLUGIN_HOST_STRUCTURED_IPC', 'ORCA_USER_DATA_PATH'
+  ]
+  const before = names.map((name) => [name, process.env[name]] as const)
+  const output = join(bin, 'environment')
+  await write(join(bin, 'stub-editor'), `/usr/bin/env > '${output}'`)
+  try {
+    for (const name of [...names, 'OPEN_IN_KEPT']) process.env[name] = '0'
+    await open('stub-editor')
+    const given = (await readFile(output, 'utf8')).split('\n').map((line) => line.split('=')[0]!)
+    assert.ok(given.includes('OPEN_IN_KEPT'), 'the rest of the environment')
+    assert.deepEqual(names.filter((name) => given.includes(name)), [])
+  } finally {
+    delete process.env.OPEN_IN_KEPT
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+}))
+
+test('Cursor opens a new window, as from Orca; VS Code gets the folder alone', () => withStubs(async ({ bin, folder, write, received, open }) => {
+  const inside = join(bin, 'Cursor.app/Contents/Resources/app/bin/code')
+  for (const path of [join(bin, 'cursor'), join(bin, 'code'), inside]) await write(path)
+  await open('cursor')
+  assert.deepEqual(await received(), ['--new-window', folder])
+  await open(inside)
+  assert.deepEqual(await received(), ['--new-window', folder])
+  await open('code')
+  assert.deepEqual(await received(), [folder])
+}))
+
+test('an editor that is not on PATH is started from its bundle', () => withEmptyHome(() => withStubs(async ({ folder, write, received, open }) => {
+  await write(join(homedir(), 'Applications/Grok Build.app/Contents/Resources/app/bin/cursor'))
+  await open('grok-build')
+  assert.deepEqual(await received(), ['--new-window', folder])
+})))
+
+test('an unknown application or workspace, another host and a folder that is gone are refused, and nothing is started', () => withStubs(async ({ bin, folder, write, received, open }) => {
+  const command = join(bin, 'stub-editor')
+  await write(command)
+  await assert.rejects(() => open(command, { applicationId: command }), /no longer has this application/)
+  await assert.rejects(() => open(command, { workspaceId: 'gone' }), /no longer lists this workspace/)
+  await assert.rejects(() => open(command, {}, { hostId: 'ssh:box' }), /on this Mac/)
+  await assert.rejects(() => open(command, {}, { path: `${folder}-gone` }), /folder was not found/)
+  await assert.rejects(received, /no stub was started/)
+}))
+
+test('a command that is missing or fails at once is told by the name of its application', () => withStubs(async ({ bin, write, open }) => {
+  await write(join(bin, 'failing'), 'exit 3')
+  await writeFile(join(bin, 'plain-file'), '')
+  for (const command of ['no-such-editor', join(bin, 'no-such-editor'), 'no-such-editor --wait']) {
+    await assert.rejects(() => open(command), /Could not open My Editor: its command “.*no-such-editor.*” was not found/)
+  }
+  for (const command of [join(bin, 'plain-file'), `${join(bin, 'plain-file')} --wait`]) {
+    await assert.rejects(() => open(command), /Could not open My Editor: its command “.*plain-file.*” cannot be run/)
+  }
+  for (const command of ['failing', 'failing --wait']) {
+    await assert.rejects(() => open(command), /Could not open My Editor: its command “failing.*” ended with exit code 3/)
+  }
+}))
+
+test('an editor that keeps running does not hold the request', () => withStubs(async ({ bin, write, open }) => {
+  const [started, ended] = [join(bin, 'started'), join(bin, 'ended')]
+  // It ends by itself after about 6 s, or with its folder.
+  await write(join(bin, 'editor'), `: > '${started}'; n=0; while [ -d '${bin}' ] && [ $n -lt 60 ]; do sleep 0.1; n=$((n + 1)); done; : > '${ended}'`)
+  for (const command of ['editor', 'editor --wait']) {
+    const startedAt = Date.now()
+    assert.deepEqual(await open(command), { ok: true })
+    assert.ok(existsSync(started), 'the editor was not started')
+    assert.ok(!existsSync(ended), 'the request waited for the editor to end')
+    assert.ok(Date.now() - startedAt < 2500, 'the request took too long')
+    await rm(started)
+  }
+}))
+
 test('tab reads keep the icon theme for a minute, then load it again', () => withEmptyHome(async () => {
   const orcaDir = join(homedir(), 'Library', 'Application Support', 'orca')
-  const profile = join(orcaDir, 'profiles', 'local-default')
   const pack = join(orcaDir, 'plugins', 'a.pack', 'abc')
-  await mkdir(profile, { recursive: true })
   await mkdir(pack, { recursive: true })
-  const sql = `create table profile_state_documents (domain text, payload text); insert into profile_state_documents values ('settings', '{"pluginIconTheme":"plugin:a.pack/t"}')`
-  await new Promise<void>((done, fail) =>
-    execFile('/usr/bin/sqlite3', [join(profile, 'profile-state.db'), sql], { timeout: 10_000 }, (error) => (error ? fail(error) : done()))
-  )
+  await storeSettings({ pluginIconTheme: 'plugin:a.pack/t' })
   await writeFile(join(orcaDir, 'plugins', 'plugins.lock.json'), JSON.stringify({ plugins: { 'a.pack': { contentHash: 'abc' } } }))
   await writeFile(join(pack, 'orca-plugin.json'), JSON.stringify({ contributes: { iconThemes: [{ id: 't', path: 'theme.json' }] } }))
   await writeFile(join(pack, 'old.svg'), 'old')

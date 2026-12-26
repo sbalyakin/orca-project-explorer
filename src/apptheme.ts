@@ -1,10 +1,12 @@
 // The colours of Orca's left sidebar, which the host does not pass to panels. The worker reads the
 // chosen app theme from Orca's profile database (read-only) and the theme plugin's own file.
-// Anything it cannot read gives `null`, and the panel keeps its estimate.
+// Anything it cannot read gives `null`, and the panel keeps its estimate. Other reads of Orca's stored settings are here too.
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { SidebarLook, SidebarLooks } from './types'
 
 const SQLITE = '/usr/bin/sqlite3'
@@ -98,23 +100,24 @@ export async function resolveSidebarLooks(settings: ThemeSettings | null, read: 
  * The settings row, or null when the database has none. A failure to read it (timeout, a moved
  * database, unreadable output) rejects, so the panel keeps the colours it has instead of dropping them.
  */
-function query(database: string): Promise<ThemeSettings | null> {
-  return new Promise((done, fail) => {
-    execFile(SQLITE, ['-readonly', database, QUERY], { timeout: TIMEOUT_MS }, (error, stdout) => {
-      if (error) return fail(error)
-      if (stdout.trim() === '') return done(null)
-      try {
-        const parsed: unknown = JSON.parse(stdout)
-        done(typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as ThemeSettings) : null)
-      } catch (parseError: unknown) {
-        fail(parseError)
-      }
+async function query(database: string, sql = QUERY): Promise<Record<string, unknown> | null> {
+  const run = (file: string): Promise<string> =>
+    new Promise((done, fail) => {
+      execFile(SQLITE, ['-readonly', file, sql], { timeout: TIMEOUT_MS }, (error, stdout) => (error ? fail(error) : done(stdout)))
     })
-  })
+  // Between its writes Orca can leave the database without a `-wal` file, and `-readonly` cannot open it then ("unable to open
+  // database file"). It holds everything itself at that time, so it can be read as a file nobody changes. With a `-wal` file, which
+  // Orca may have made since the first read, it is read as before.
+  const stdout = await run(database).catch(() => run(existsSync(`${database}-wal`) ? database : `${pathToFileURL(database).href}?immutable=1`))
+  return stdout.trim() === '' ? null : record(JSON.parse(stdout))
 }
 
 /** The settings Orca has now; rejects when the database cannot be read. */
 export const readSettings = (database: string = join(homedir(), PROFILE_DB)): Promise<ThemeSettings | null> => query(database)
+
+/** The applications of `Open in` as Orca stores them; undefined when the settings have none. */
+export const readStoredApplications = async (): Promise<unknown> =>
+  (await query(join(homedir(), PROFILE_DB), `select json_object('list', json_extract(payload, '$.openInApplications')) from profile_state_documents where domain = 'settings'`))?.list
 
 export type ReadJson = (path: string) => Promise<unknown>
 

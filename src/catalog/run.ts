@@ -1,7 +1,7 @@
 // Runs the `orca` CLI from the worker: the one place that starts it. A GUI-launched Orca has a thin PATH, so the
 // command is looked up in the usual install folders too.
 import { execFile, type ExecError } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { accessSync, constants, existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -18,9 +18,23 @@ function searchDirs(): string[] {
   return [...new Set([...fromPath, ...EXTRA_DIRS.map((dir) => join(home, dir)), ...SYSTEM_DIRS])]
 }
 
+function isProgram(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK)
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+/** The first program with this name in PATH or a usual install folder. */
+export function findProgram(name: string): string | undefined {
+  return searchDirs().map((dir) => join(dir, name)).find(isProgram)
+}
+
 /** The app's own `orca`, else the first one in PATH or a usual install folder. */
 function findOrca(): string | undefined {
-  return [APP_CLI, ...searchDirs().map((dir) => join(dir, 'orca'))].find((path) => existsSync(path))
+  return existsSync(APP_CLI) ? APP_CLI : findProgram('orca')
 }
 
 /** The environment children run in: ours, with the search folders on PATH so shebangs resolve. */

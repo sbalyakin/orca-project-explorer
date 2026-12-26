@@ -32,6 +32,8 @@ declare module 'orca' {
     'project.remove': { input: { workspaceId: string }; output: { ok: true } }
     /** Shows a workspace's folder in Finder; rejects when the folder is gone. */
     'workspace.reveal': { input: { path: string }; output: { ok: true } }
+    /** Opens a workspace's folder in an application of `WorkspaceMenuState.openIn`; rejects when the application does not start. */
+    'workspace.openIn': { input: { workspaceId: string; applicationId: string }; output: { ok: true } }
     /** Opens a terminal in a workspace and brings it to the front. */
     'terminal.launch': { input: { workspaceId: string }; output: { terminalId: string } }
     /** Starts an agent in a workspace, with a model, effort and prompt, as a chat or a terminal. */

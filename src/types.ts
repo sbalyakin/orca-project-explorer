@@ -103,7 +103,12 @@ export type WorkspaceMenuState = {
   renameError?: string
   /** The ids of the workspaces under it in Orca, at any depth, on the same host; empty without any. */
   descendants?: string[]
+  /** The applications of Orca's `Open in`, in its order; absent without any. The same for every workspace. */
+  openIn?: OpenInApplication[]
 }
+
+/** An application of Orca's settings as the panel knows it: what it runs stays in the worker. */
+export type OpenInApplication = { id: string; label: string }
 
 /** A workspace to put to sleep, with the name a failure is told by. */
 export type SleepTarget = { workspaceId: string; name: string }

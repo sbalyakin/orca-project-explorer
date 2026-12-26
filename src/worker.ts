@@ -17,6 +17,7 @@ import { TAB_COLORS } from './tab-colors'
 import { agentSessionId, closeTab, loadTabs, parseTabAgents, renameTab, setTabColor, setTabPinned, setTabUnread, showTab, tabActivity } from './tabs'
 import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
+import { openIn } from './open-in'
 import { revealFile } from './reveal'
 import { readMenuState, setWorkspaceMuted, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
 import { deleteWorkspace, removeProject, setWorkspaceUnread } from './worktree'
@@ -202,6 +203,16 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
   orca.panels.handle('workspace.reveal', async ({ path }) => {
     // The panel offers this only for a workspace on this Mac.
     await revealFile({ filePath: path, local: true })
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('workspace.openIn', async ({ workspaceId, applicationId }) => {
+    const id = requireId(workspaceId, 'workspaceId')
+    const { workspaces } = await orca.host.call('workspace.list', {})
+    const workspace = workspaces.find((listed) => listed.id === id)
+    if (!workspace) throw new Error('Orca no longer lists this workspace')
+    if (workspace.hostId !== 'local') throw new Error('Only a folder on this Mac can be opened in an application')
+    await openIn(link, requireId(applicationId, 'applicationId'), workspace.path)
     return { ok: true as const }
   })
 

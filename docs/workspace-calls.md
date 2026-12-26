@@ -62,3 +62,14 @@ One workspace has up to three names, and each call takes its own:
   1. the stored status while the board has it;
   2. else `in-progress`, if the board has it;
   3. else the first column.
+
+## Open in
+
+No host method, command or internal call opens a folder in an outside application, so the worker runs the application's command itself (`src/open-in.ts`; how: `open-in.md`). Tried live with VS Code and a folder with spaces in its name on 2026-12-26, Orca 1.4.323; Orca's settings were not changed.
+
+The list, `openInApplications`: `[{id, label, command}]`.
+
+- Internal `settings.get` does not return it in 1.4.323. The worker asks it first all the same, since a later version may.
+- Else it is read from `profile-state.db`, table `profile_state_documents`, row `domain = 'settings'` (user agreement to a read-only read, 2026-12-26). `sqlite3 -readonly` alone can fail there: `theme-font.md`, `Sidebar colours`. `orca-data.json` is an old export: do not read it.
+
+The menu waits for the list only 100 ms, less than the panel's 150 ms, so a slow read drops `Open in` and not the rest of the state; the plugin's log says so. Opening waits as long as the read takes.

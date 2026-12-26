@@ -2,8 +2,9 @@
 // docs/workspace-calls.md has their shapes and the answers they were checked with.
 import { endedError } from './catalog/run'
 import { descendantsOf, type LinkedWorkspace } from './lineage'
+import { readApplications } from './open-in'
 import { mayHaveHappened, readList, type OrcaLink } from './orca-link'
-import { DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type SleepAnswer, type SleepTarget, type WorkspaceMenuState } from './types'
+import { DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type OpenInApplication, type SleepAnswer, type SleepTarget, type WorkspaceMenuState } from './types'
 import { DELETE_TIMEOUT_MS, worktreeSelector } from './worktree'
 
 type Raw = Record<string, unknown>
@@ -96,9 +97,35 @@ const boardOf = (answer: unknown): BoardStatus[] =>
 const statusOn = (board: readonly BoardStatus[], stored: unknown): string =>
   (board.find(({ id }) => id === stored) ?? board.find(({ id }) => id === 'in-progress') ?? board[0]).id
 
+/** Below the panel's 150 ms (`STATE_WAIT_MS`), after which the menu would open without the rest of the state too. */
+const APPLICATIONS_WAIT_MS = 100
+
+/** The applications of `Open in`, without their commands; none when they cannot be read or come too late for the menu. */
+async function readOpenIn(link: OrcaLink): Promise<OpenInApplication[]> {
+  const applications = readApplications(link).then(
+    (list) => list.map(({ id, label }) => ({ id, label })),
+    (error: unknown) => {
+      console.warn(`Could not read the applications of Open in: ${error}`)
+      return []
+    }
+  )
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<OpenInApplication[]>((done) => {
+    timer = setTimeout(() => {
+      console.warn('The applications of Open in came too late for the menu')
+      done([])
+    }, APPLICATIONS_WAIT_MS)
+  })
+  return Promise.race([applications, late]).finally(() => clearTimeout(timer))
+}
+
 /** What the row menu needs of these workspaces. Each list that cannot be read leaves out only its own fields. */
 export async function readMenuState(link: OrcaLink, workspaceIds: readonly string[]): Promise<Record<string, WorkspaceMenuState>> {
-  const [lists, ui] = await Promise.all([readLists(link, workspaceIds), link.runtime('ui.get', {}).catch(() => null)])
+  const [lists, ui, openIn] = await Promise.all([
+    readLists(link, workspaceIds),
+    link.runtime('ui.get', {}).catch(() => null),
+    readOpenIn(link)
+  ])
   const mutes = isRaw(ui) && isRaw(ui.ui) ? ui.ui.notificationsMutedByWorktree : null
   const board = boardOf(ui)
   const stateOf = (workspaceId: string): WorkspaceMenuState => {
@@ -111,7 +138,8 @@ export async function readMenuState(link: OrcaLink, workspaceIds: readonly strin
       ...(isRaw(mutes) && typeof muteKey === 'string' ? { muted: mutes[muteKey] === true } : {}),
       ...(entry && board.length > 0 ? { status: { board, current: statusOn(board, entry.workspaceStatus) } } : {}),
       ...(typeof error === 'string' && error ? { renameError: error } : {}),
-      ...(descendants ? { descendants: descendants.map((workspace) => workspace.workspaceId) } : {})
+      ...(descendants ? { descendants: descendants.map((workspace) => workspace.workspaceId) } : {}),
+      ...(openIn.length > 0 ? { openIn } : {})
     }
   }
   return Object.fromEntries(workspaceIds.map((id) => [id, stateOf(id)]))

@@ -42,6 +42,8 @@ const STATELESS_ITEMS = LINKED_ITEMS.filter((item) => !['Mute Notifications', 'P
 /** The answer to a sleep that went well, and how the panel names `AUTH` in its request. */
 const SLEPT = { failed: [], left: [] }
 const AUTH_TARGET = { workspaceId: AUTH, name: 'feature/oauth-pkce' }
+/** The applications of Orca's settings. */
+const APPS = [{ id: 'zed', label: 'Zed' }, { id: 'a1', label: 'Nimble Commander' }, { id: 'cursor', label: 'Cursor' }]
 /** `tiny-router` open, with one tab of each sort under it. */
 const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, FILE, REMOTE_FILE, COMBINED, PINNED] }, 'tab.close': { ok: true } }, storage: { collapsed: [`tabs-open:${ROUTER}`] } }
 const tabKey = (tab) => `${ROUTER}/tab:${tab.id}`
@@ -415,7 +417,7 @@ const CASES = [
     await asked(page, [['workspace.reveal', { path: '/demo/web-platform/auth' }]], 'the request')
   }],
 
-  ['the menu of a workspace on another host', { replies: { 'tree.load': REMOTE_TREE, 'tree.status': REMOTE_TREE } }, async (page) => {
+  ['the menu of a workspace on another host', { replies: { 'tree.load': REMOTE_TREE, 'tree.status': REMOTE_TREE, 'workspace.menuState': { 'demo:far': { openIn: APPS } } } }, async (page) => {
     await openMenu(page, 'demo:far')
     same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Add to Favorites', 'Hide', '-', 'Mark Unread', '-', 'Copy Path', 'Copy Name'], 'the items')
   }],
@@ -696,6 +698,35 @@ const CASES = [
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
     await asked(page, [['workspace.sleep', { targets: [AUTH_TARGET], withDescendants: true }]], 'the request')
+  }],
+
+  ['Open in lists the applications of Orca and sends only the id of the one picked', { width: 800, replies: { 'workspace.openIn': { ok: true }, 'workspace.menuState': { [AUTH]: { ...UNSET, openIn: APPS } } } }, async (page) => {
+    const opened = (applicationId) => ['workspace.openIn', { workspaceId: AUTH, applicationId }]
+    await openMenu(page, AUTH)
+    same(await items(page), LINKED_ITEMS.flatMap((item) => (item === 'Open in Finder' ? ['Open in', '-', item] : [item])), 'the items')
+    await page.getByRole('menuitem', { name: 'Open in', exact: true }).hover()
+    same(await submenu(page), ['Zed', 'Nimble Commander', 'Cursor'], 'the submenu')
+    await pick(page, 'Nimble Commander')
+    same(await popovers(page), 0, 'open menus')
+    await asked(page, [opened('a1')], 'the request by the mouse')
+    await openMenu(page, AUTH)
+    await keyTo(page, 'Open in')
+    await page.keyboard.press('ArrowRight')
+    same(await focused(page), 'Zed', 'the focus in the submenu')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await asked(page, [opened('a1'), opened('cursor')], 'the request by keys')
+    same(await footer(page), '', 'the message')
+  }],
+
+  ['an application that does not start is told in the message', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { openIn: APPS } } } }, async (page) => {
+    await refuse(page, 'workspace.openIn', 'Could not open Zed: its command “zed” was not found')
+    await openMenu(page, AUTH)
+    await pick(page, 'Open in')
+    await pick(page, 'Zed')
+    await footerIs(page, 'Could not open Zed: its command “zed” was not found')
+    same((await footer(page)).startsWith('error: '), true, 'the message is a failure')
   }],
 
   ['a choice of Sleep is off when it has nothing to put to sleep', { width: 800, replies: { 'workspace.menuState': { [DOCS]: { descendants: [ROUTER, AUTH] }, [ROUTER]: { descendants: [DOCS] } } } }, async (page) => {
