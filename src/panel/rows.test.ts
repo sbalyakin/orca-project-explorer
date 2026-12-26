@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import { isOpenable, type Attention, type TabAgent, type TreeNode, type WorkspaceNode, type WorkspaceTab } from '../types'
 import { closeQuestion, hiddenTabKinds, type TabsView } from './tab-rows'
-import { allCollapsed, canRename, containerKeys, foldKey, isCurrentRow, isInCurrentCard, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, isUnreadRow, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows } from './rows'
+import { allCollapsed, canRename, containerKeys, foldKey, isCurrentRow, isInCurrentCard, keepLooks, latestActiveAt, matchRowKeys, navigate, pathTo, projectOf, projectsOf, isUnreadRow, rowDescription, rowMarksChanged, rowMarksOnly, rowRenderKey, toggleAllCollapsed, visibleRows, workspaceChoices } from './rows'
 
 function ws(id: string, label: string, attention: Attention = 'none', children: TreeNode[] = []): WorkspaceNode {
   return { kind: 'workspace', key: `ws:${id}`, workspaceId: id, label, linked: false, attention, children }
@@ -195,6 +195,17 @@ test('projects are main checkouts; a worktree belongs to the project above it', 
   assert.equal(projectOf(nested, 'q')?.workspaceId, 'q')
   assert.equal(projectOf(nested, 'missing'), null)
   assert.equal(projectOf(nested, null), null)
+})
+
+test('a list of workspaces names a main checkout as its project and a worktree after its project, in order of the labels', () => {
+  const nested = [group('g', [ws('z', 'zebra'), ws('p', 'proj', 'none', [{ ...ws('w', 'fix'), linked: true }])])]
+  const workspaces = [{ workspaceId: 'z', name: 'main' }, { workspaceId: 'w', name: 'fix' }, { workspaceId: 'folder:f1', name: 'Drafts' }, { workspaceId: 'p', name: 'main' }]
+  assert.deepEqual(workspaceChoices(nested, workspaces).map(({ id, label, project }) => [id, label, project?.workspaceId]), [
+    ['folder:f1', 'Drafts', undefined],
+    ['p', 'proj', 'p'],
+    ['w', 'proj / fix', 'p'],
+    ['z', 'zebra', 'z']
+  ])
 })
 
 test('only a linked worktree row can be renamed', () => {

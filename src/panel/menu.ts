@@ -227,6 +227,8 @@ export type RowMenuOptions = {
   onCopyName?: () => void
   /** Present when Orca could not name the workspace by itself: adds `Copy Auto-Name Error` after `Copy Name`. */
   onCopyRenameError?: () => void
+  /** Present for a git worktree or a main checkout on this Mac when Orca answered with its links: adds the `Parent & Children` submenu below a separator. */
+  parentAndChildren?: readonly SubmenuEntry[]
   /** Present for a linked worktree or non-root folder workspace: adds a red `Delete` item below a separator. */
   onDelete?: () => void
   /** Present for a project row on this Mac: adds a red `Remove Project from Orca` item below a separator. */
@@ -237,7 +239,7 @@ export type RowMenuOptions = {
 
 /** The menu of a project or worktree row: plain items, laid out like Orca's popup menu. */
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
-  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, moveToStatus, onShowWindow, onOpenInNewWindow, moveToWindow, openIn, onReveal, onCopyPath, onCopyName, onCopyRenameError, onDelete, onRemoveProject } = options
+  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, moveToStatus, onShowWindow, onOpenInNewWindow, moveToWindow, openIn, onReveal, onCopyPath, onCopyName, onCopyRenameError, parentAndChildren, onDelete, onRemoveProject } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
   const top: PlainEntry[] = [['add', labels.tab, onNewTab]]
   if (onNewWorkspace) top.push(['branch', labels.workspace, onNewWorkspace])
@@ -265,10 +267,12 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   if (onCopyPath) folder.push(['copy', 'Copy Path', onCopyPath])
   if (onCopyName) folder.push(['copy', 'Copy Name', onCopyName])
   if (onCopyRenameError) folder.push(['copy', 'Copy Auto-Name Error', onCopyRenameError])
+  const family: PlainEntry[] = []
+  if (parentAndChildren) family.push(['fork', 'Parent & Children', parentAndChildren])
   const danger: PlainEntry[] = []
   if (onDelete) danger.push(['trash', 'Delete', onDelete, true])
   if (onRemoveProject) danger.push(['trash', 'Remove Project from Orca', onRemoveProject, true])
-  return buildPlainMenu(top, place, attention, details, elsewhere, folder, danger)
+  return buildPlainMenu(top, place, attention, details, elsewhere, folder, family, danger)
 }
 
 /** The keys of a plain menu: Up and Down move between `items` and stop at the ends, Left calls `onLeft` if given, Tab closes. */
@@ -444,8 +448,8 @@ export function buildPlainMenu(...groups: (readonly PlainEntry[])[]): HTMLElemen
   return menu
 }
 
-/** `checked` is present for a choice of a list: true for the one in force. */
-export type SubmenuEntry = 'separator' | { label: string; onPick: () => void; checked?: boolean; disabled?: boolean }
+/** `checked` is present for a choice of a list: true for the one in force. `onPick` gets the menu's item, the anchor for a flyout that takes the submenu's place. */
+export type SubmenuEntry = 'separator' | { label: string; onPick: (item: HTMLElement) => void; checked?: boolean; disabled?: boolean }
 
 type Submenu = { item: HTMLElement; entries: readonly SubmenuEntry[] }
 
@@ -467,8 +471,10 @@ function addSubmenus(items: readonly HTMLElement[], submenus: readonly Submenu[]
       if (focus) popover.flyoutElement()?.querySelector<HTMLElement>('[data-autofocus]')?.focus()
       return
     }
-    const { item, entries } = submenu
-    const build = (showBack: boolean): HTMLElement => buildSubmenu(entries, showBack, () => popover.closeFlyout(true))
+    // A list picked from a submenu stands in its place: the pointer passing over the menu must not take it away.
+    if (byHover && !open && popover.flyoutElement()) return
+    const { item } = submenu
+    const build = (showBack: boolean): HTMLElement => buildSubmenu(submenu, showBack, () => popover.closeFlyout(true))
     const plain = build(false)
     const covers = popover.flyoutCovers(popover.measureFlyout(plain))
     // Over the menu it would hide the item under the pointer, so only a click or a key opens it then.
@@ -536,7 +542,7 @@ function addSubmenus(items: readonly HTMLElement[], submenus: readonly Submenu[]
 }
 
 /** The content of a submenu. `showBack`: it covers its menu, so a mouse needs a visible way back to it: a `Back` row on top. */
-function buildSubmenu(entries: readonly SubmenuEntry[], showBack: boolean, onBack: () => void): HTMLElement {
+function buildSubmenu({ item: anchor, entries }: Submenu, showBack: boolean, onBack: () => void): HTMLElement {
   const menu = el('div', 'menu')
   menu.setAttribute('role', 'menu')
   const addSeparator = (): void => {
@@ -570,7 +576,7 @@ function buildSubmenu(entries: readonly SubmenuEntry[], showBack: boolean, onBac
     }
     item.append(el('span', 'launch-label', label))
     item.disabled = disabled
-    item.addEventListener('click', onPick)
+    item.addEventListener('click', () => onPick(anchor))
     menu.append(item)
     // A disabled button takes no focus, so the keys pass over it.
     if (!disabled) items.push(item)

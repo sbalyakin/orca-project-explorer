@@ -32,6 +32,8 @@ declare module 'orca' {
     'workspace.moveToWindow': { input: { workspaceId: string; to: 'new-window' | WindowDestination }; output: { ok: true } }
     /** Brings a window of Orca to the front; rejects when it is no longer open. */
     'window.focus': { input: { windowKey: string }; output: { ok: true } }
+    /** Hangs a git worktree or a main checkout under another workspace via `orca worktree set --parent-worktree`; null removes it from its parent. */
+    'workspace.setParent': { input: { workspaceId: string; parentId: string | null }; output: { ok: true } }
     /** Deletes a linked worktree or non-root folder workspace via `orca worktree rm`; `force` adds `--force`. */
     'workspace.delete': { input: { workspaceId: string; force?: boolean }; output: { ok: true } }
     /** Makes Orca forget the project of a workspace; everything on disk stays. */

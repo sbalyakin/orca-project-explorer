@@ -24,14 +24,14 @@ import {
   unhideWithGroups
 } from './groups'
 import { hasRowActions, isHiddenCopy } from './hidden'
-import { agentIcon, projectIcon } from './icons'
+import { agentIcon, icon, projectIcon } from './icons'
 import { buildLauncher, type LauncherChoice } from './launcher'
 import { manualOrderBucket } from './manual-order'
-import { buildCloseConfirm, buildDeleteConfirm, buildDetailsForm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover } from './menu'
+import { buildCloseConfirm, buildDeleteConfirm, buildDetailsForm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { retry } from './retry'
-import { canRename, projectOf, projectsOf, type Row, type RowMarks } from './rows'
+import { canRename, projectOf, projectsOf, workspaceChoices, type Row, type RowMarks } from './rows'
 import { closeQuestion, hasOpen, terminalCloseNote, type RowNode, type TabNode } from './tab-rows'
 
 /** The settings the menus change. */
@@ -169,7 +169,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
 
   /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
   function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, menuState: WorkspaceMenuState): void {
-    const { pinned, muted, status, renameError, comment, issue, pullRequest, descendants = [], windows, openIn } = menuState
+    const { pinned, muted, status, renameError, comment, issue, pullRequest, descendants = [], windows, parents, openIn } = menuState
     const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
     const groupMenu = canGroup
       ? projectGroupMenu(
@@ -190,6 +190,56 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       void run(() => orca.plugin.request('workspace.moveToWindow', { workspaceId: node.workspaceId, to }), 'Moving…').then(reloadSoon)
     }
     const details: DetailsValues = { name: canRename(node) ? node.label : undefined, comment, issue, pullRequest }
+    const setParent = (parentId: string | null, pending: string): void =>
+      void run(() => orca.plugin.request('workspace.setParent', { workspaceId: node.workspaceId, parentId }), pending).then(reloadSoon)
+    /** The list of possible parents, in place of the submenu of `item`. */
+    const openParents = (item: HTMLElement, { current = null, allowed }: NonNullable<WorkspaceMenuState['parents']>): void => {
+      const picker = buildProjectPicker({
+        noun: 'workspaces',
+        projects: workspaceChoices(state().tree?.nodes ?? [], allowed).map(({ id, label, project }) => ({
+          id,
+          label,
+          glyph: () => (project ? projectIcon(project.icon, project.color) : icon('folder'))
+        })),
+        current,
+        showBack: popover.flyoutCovers(),
+        onBack: () => popover.closeFlyout(true),
+        onPick: (id) => {
+          popover.close()
+          if (id !== current) setParent(id, 'Setting the parent…')
+        }
+      })
+      popover.flyout(item, picker, () => {})
+    }
+    const parentItems = (known: NonNullable<WorkspaceMenuState['parents']>): SubmenuEntry[] => {
+      const { current, allowed } = known
+      const items: SubmenuEntry[] = [
+        {
+          label: current ? 'Change Parent Worktree…' : 'Set Parent Worktree…',
+          onPick: (item) => openParents(item, known),
+          disabled: allowed.every(({ workspaceId }) => workspaceId === current)
+        }
+      ]
+      if (current) {
+        items.push({
+          label: 'Open Parent Worktree',
+          onPick: () => {
+            popover.close()
+            void openWorkspace(current)
+          }
+        })
+      }
+      if (current !== undefined) {
+        items.push({
+          label: 'Remove from Parent',
+          onPick: () => {
+            popover.close()
+            setParent(null, 'Removing from the parent…')
+          }
+        })
+      }
+      return items
+    }
     const menu = buildRowMenu({
       onNewTab: () => {
         popover.close()
@@ -339,6 +389,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }))
           }
         : {}),
+      ...(parents && local ? { parentAndChildren: parentItems(parents) } : {}),
       ...(renameError
         ? {
             onCopyRenameError: () => {
@@ -973,6 +1024,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       menu.markOpen(null)
       const projects = projectsOf(state().tree?.nodes ?? [])
       const picker = buildProjectPicker({
+        noun: 'projects',
         projects: projects.map((project) => ({ id: project.workspaceId, label: project.label, glyph: () => projectIcon(project.icon, project.color) })),
         current: target?.workspaceId ?? null,
         showBack: popover.flyoutCovers(),

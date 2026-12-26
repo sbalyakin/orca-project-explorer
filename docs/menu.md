@@ -1,10 +1,10 @@
 # The right-click menu
 
-What the menu of a row holds and why. The look of the new-tab menu and its flyout, and the Orca sources to compare with, are in `menu-look.md`. Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
+What the menu of a row holds and why. The look of the new-tab menu and its flyout, and the Orca sources to compare with, are in `menu-look.md`. Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the form of `Edit Details…` in `edit-details.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
 
 ## Workspace items from Orca's own menu (user request 2026-12-26)
 
-- Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; `Sleep`, read mark, mute; `Edit Details…`, `Pin`, `Move to Status`; `Show Window`, `Open in New Window`, `Move to Window`, `Open in`; `Open in Finder` and the copies; the red items last.
+- Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; `Sleep`, read mark, mute; `Edit Details…`, `Pin`, `Move to Status`; `Show Window`, `Open in New Window`, `Move to Window`, `Open in`; `Open in Finder` and the copies; `Parent & Children`; the red items last.
 - `Pin`/`Unpin` is Orca's pin; the plugin's `Favorites` is separate, and neither changes the other. `Mute Notifications`/`Unmute Notifications` has Orca's icons, unlike those of the read mark. The tree shows neither state. The calls: `workspace-calls.md`.
 - `Sleep` closes what is open in the workspace, without a question, as in Orca. Absent on another host (not tried there).
   - With descendants: a submenu, `This Workspace` and `With Descendants (N)`. The worker finds them again at the click. Unread links leave the plain item.
@@ -26,17 +26,6 @@ What the menu of a row holds and why. The look of the new-tab menu and its flyou
   - Nothing is inserted into an open menu: an item would move under the pointer.
   - A press, a key or leaving the panel meanwhile drops the menu that waits. The key does nothing else: `Enter` meant for the menu must not open the workspace. `Shift+F10` and the Menu key start the menu again.
   - One request for all parts. A part Orca did not give removes only its own items.
-
-## `Edit Details…` (2026-12-26)
-
-Fields: name, comment, GitHub issue, GitHub pull request. The calls: `workspace-calls.md`.
-
-- No name on a main checkout: its row draws the project's name, so a rename would not show. No links on a folder workspace (`folder:` and `::workspace:`): Orca refuses them on the first.
-- A field whose present value Orca did not give is absent, else saving could wipe a value the person never saw. The name comes from the tree, so a linked worktree always has it. Without any field there is no item.
-- Only changed fields are sent: the name first, then the rest in one command, so only the name can be saved alone. Then the message says `Saved: name. Failed: …`, and another `Save` sends only the rest.
-- A failure keeps the form open. If it was closed meanwhile, the reason goes under the tree. A failed change may still have reached Orca, so the next `Save` sends its field even with the old value typed back.
-- Leaving the panel, resizing it or a new theme does not close the form, unlike a menu (`holdsText`): the person may go to copy a number, and the typed text must stay. After a resize it moves back into view. `Esc` and a press elsewhere in the panel close it.
-  - Nor does a question that comes with a late answer (a delete refused over changed files, a tab with unsaved edits, a busy terminal). It is not asked: nothing is deleted or closed, the reason (no file list) goes under the tree, and the person can repeat it after the form.
 
 ## `Copy Path` and `Open in Finder` of a workspace (user request 2026-12-25)
 
@@ -60,3 +49,15 @@ A submenu with the applications of Orca's own settings, by label and in Orca's o
 - Absent without applications, when the list cannot be read, and on another host.
 - The panel gets ids and labels and sends back an id with the workspace. The worker reads the command and the folder itself, so the panel cannot make it run anything else.
 - An application that does not start or fails at once gives a message with its name.
+
+## `Parent & Children` (user request 2026-12-26)
+
+A submenu: `Set Parent Worktree…` or, with a parent, `Change Parent Worktree…`, `Open Parent Worktree` and `Remove from Parent`. The labels are Orca's. The calls and how a link is found: `workspace-calls.md`, `Parent links`.
+
+- Only on git worktrees and main checkouts, on this Mac. Orca gives no parent to a folder workspace or a workspace of a folder project; both can be a parent.
+- A link to a parent that is gone counts as no parent, as in Orca, but `Remove from Parent` stays, so that the link can be removed.
+- The list is the project picker (`project-picker.ts`) with its search and keys. It takes the place of the submenu, and `Left`, `Escape` or its back arrow return to the menu's item. `Enter` held down since the submenu picks nothing.
+  - It leaves out the workspace itself, all under it, also in a loop, archived workspaces (Orca's own list does) and those on other hosts (`parentsFor` in `src/lineage.ts`). `Set…` is off when nothing is left, `Change…` when only the present parent is.
+  - The present parent stays in it with a check, unlike in Orca; picking it only closes the menu.
+  - Names are the tree's: a main checkout by its project, a worktree as `project / name`, since worktrees of different projects often share a name. A workspace that is not in the tree has Orca's name and a folder icon.
+- The tree does not show parents. Only `Remove from Parent` removes a link: every other change of a workspace keeps it.

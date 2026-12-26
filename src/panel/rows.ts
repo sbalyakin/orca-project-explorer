@@ -1,7 +1,7 @@
 // Flattens the tree into the rows the panel draws and moves a selection through them.
 // Pure: no DOM, so the rules are testable in Node.
 import { TAB_COLORS } from '../tab-colors'
-import { ATTENTION_LEVELS, isOpenable, type Attention, type TreeNode, type WorkspaceNode } from '../types'
+import { ATTENTION_LEVELS, isOpenable, type Attention, type ParentChoice, type TreeNode, type WorkspaceNode } from '../types'
 import { detailFor } from './display'
 import { NO_TABS, runningText, shownTabs, type RowNode, type TabsView } from './tab-rows'
 import type { ViewState } from './view'
@@ -302,6 +302,19 @@ export function projectsOf(nodes: readonly TreeNode[]): WorkspaceNode[] {
 export function projectOf(nodes: readonly TreeNode[], workspaceId: string | null): WorkspaceNode | null {
   if (!workspaceId) return null
   return projectsOf(nodes).find((project) => project.workspaceId === workspaceId || hasWorkspace(project.children, workspaceId)) ?? null
+}
+
+const byLabel = new Intl.Collator('en', { sensitivity: 'base', numeric: true })
+
+/** The rows of a list of workspaces: a main checkout has the name of its project, as in the tree, and a worktree stands after it. One outside the tree has Orca's name alone. */
+export function workspaceChoices(nodes: readonly TreeNode[], workspaces: readonly ParentChoice[]): { id: string; label: string; project: WorkspaceNode | null }[] {
+  return workspaces
+    .map(({ workspaceId, name }) => {
+      const project = projectOf(nodes, workspaceId)
+      if (!project) return { id: workspaceId, label: name, project }
+      return { id: workspaceId, label: project.workspaceId === workspaceId ? project.label : `${project.label} / ${name}`, project }
+    })
+    .sort((a, b) => byLabel.compare(a.label, b.label))
 }
 
 function hasWorkspace(nodes: readonly TreeNode[], workspaceId: string): boolean {

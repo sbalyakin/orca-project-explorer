@@ -1,5 +1,5 @@
-// The project list that opens from the project field of the "Create new tab" menu: a search over a list,
-// laid out like the model list of the agent flyout (same classes), one project per row.
+// The project list that opens from the project field of the "Create new tab" menu, and the list of possible parents of a
+// workspace: a search over a list, laid out like the model list of the agent flyout (same classes), one project per row.
 import { el } from './dom'
 import { icon } from './icons'
 import { setTip } from './tooltip'
@@ -7,10 +7,12 @@ import { setTip } from './tooltip'
 export type ProjectChoice = { id: string; label: string; glyph: () => Element }
 
 export type ProjectPickerOptions = {
+  /** What the list has, for its texts. */
+  noun: 'projects' | 'workspaces'
   projects: readonly ProjectChoice[]
-  /** The id of the project the field shows now; it carries the check mark. */
+  /** The id of the project the field shows now, or of the present parent; it carries the check mark. */
   current: string | null
-  /** ArrowLeft out of the list, or its back button: back to the field. */
+  /** ArrowLeft out of the list, or its back button: back to the field or the menu's item. */
   onBack: () => void
   /** The list covers the menu, so a mouse needs a visible way back to it. */
   showBack: boolean
@@ -28,8 +30,8 @@ export function buildProjectPicker(options: ProjectPickerOptions): HTMLElement {
   const field = el('div', 'cmd-input')
   const search = el('input', 'cmd-field')
   search.type = 'text'
-  search.placeholder = 'Search projects…'
-  search.setAttribute('aria-label', 'Search projects')
+  search.placeholder = `Search ${options.noun}…`
+  search.setAttribute('aria-label', `Search ${options.noun}`)
   search.dataset.autofocus = ''
   if (options.showBack) {
     const back = el('button', 'cmd-back')
@@ -76,7 +78,7 @@ export function buildProjectPicker(options: ProjectPickerOptions): HTMLElement {
     })
     list.replaceChildren(...visible.map((entry) => entry.row))
     list.hidden = visible.length === 0
-    empty.textContent = query ? 'No projects match your search.' : 'No projects.'
+    empty.textContent = query ? `No ${options.noun} match your search.` : `No ${options.noun}.`
     empty.hidden = visible.length > 0
     // Typing starts on the first match; otherwise the current project carries the highlight.
     setActive(query ? visible[0]?.id : (visible.find((entry) => entry.id === options.current) ?? visible[0])?.id, false)
@@ -90,6 +92,8 @@ export function buildProjectPicker(options: ProjectPickerOptions): HTMLElement {
 
   search.addEventListener('input', render)
   root.addEventListener('keydown', (event) => {
+    // During a composition Enter and the arrows belong to the input method.
+    if (event.isComposing) return
     switch (event.key) {
       case 'ArrowDown':
         move(1)
@@ -98,7 +102,8 @@ export function buildProjectPicker(options: ProjectPickerOptions): HTMLElement {
         move(-1)
         break
       case 'Enter': {
-        if (active !== undefined) options.onPick(active)
+        // Enter still held after it opened the list must not pick.
+        if (active !== undefined && !event.repeat) options.onPick(active)
         break
       }
       case 'ArrowLeft':

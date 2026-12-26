@@ -20,20 +20,32 @@ One workspace has up to three names, and each call takes its own:
 
 - Pin: `isPinned` in both lists.
 - Mute: `ui.get` → `ui.notificationsMutedByWorktree`, `{<key>: true}`. An unmuted workspace is absent, so an absent key means "not muted" only when the map itself came.
-- Details: `comment` in both lists, an empty text without one. `linkedIssue` and `linkedPR` only in `worktree.list`, a number or null. The worker leaves the links out for a `::workspace:` one too: the form offers no folder workspace any (`menu.md`, `Edit Details…`).
+- Details: `comment` in both lists, an empty text without one. `linkedIssue` and `linkedPR` only in `worktree.list`, a number or null. The worker leaves the links out for a `::workspace:` one too: the form offers no folder workspace any. The form and how it saves: `edit-details.md`.
 - Naming error: `firstAgentMessageRenameError` in both lists, null or absent without one. None was seen on a live workspace: the field and its type are read from the bundle.
 - Status: the board is `ui.get` → `ui.workspaceStatuses`, the workspace's own is `workspaceStatus` in both lists; see `Board status` below.
 - Windows: `window.destinations`, see `windows.md`. It is asked after the lists, since it needs their ids, and gets what they left of 130 ms, so a late answer costs only the window items.
 - Applications of `Open in`: `open-in.md`.
 - Descendants: from the parent links below. They need the links and every list the links lead to; without one of these the field is absent.
-- The two lists and `ui.get` took 1 to 6 ms each with 29 worktrees (`ui.get` answers 60 KB). The calls run side by side, and a failed one leaves out only its own fields. A list is read only when it holds an asked workspace or, by the links, something under one, so it cannot delay the menu for nothing. Only `worktree.list` has a command to fall back on (`orca worktree list`).
+- Parents, the present and the possible: only for an `identity:` workspace. They need the links and both lists.
+- The two lists and `ui.get` took 1 to 6 ms each with 29 worktrees (`ui.get` answers 60 KB). The calls run side by side, and a failed one leaves out only its own fields. A list is read only when it holds an asked workspace, its possible parents or, by the links, something under it, so it cannot delay the menu for nothing. Only `worktree.list` has a command to fall back on (`orca worktree list`).
 
 ## Parent links
 
+`orca worktree set --worktree <selector>` changes them (tried live with a worktree, a main checkout and a folder workspace as the parent):
+
+- `--parent-worktree <selector>` sets or changes the parent (tried with `id:`; the plugin names a git worktree by `identity:`, which `--help` lists too), `--no-parent` removes the link. The `--help` allows neither on a folder workspace.
+- A loop is refused: code `LINEAGE_PARENT_CYCLE`, message `Parent selector would create a lineage cycle.` Deleting a parent removes the link from its children.
+
+Where a link is read:
+
 - A parent that is a worktree: `parentWorktreeId` in `worktree.list`.
-- A parent that is a folder workspace leaves that field null. The link is only in `worktree.lineageList` `{}` → `workspaceLineage`, keyed by the child's workspace key (`worktree:<id>`, `folder:<uuid>`), with `parentWorkspaceKey` inside. `lineage` beside it holds the worktree parents.
-- `childInstanceId` in such a record names the child's `instanceId`. Another one means an earlier worktree at the same path, and Orca ignores the record (read in its source, 2026-12-26), so the plugin does too.
-- Orca refuses a loop, and deleting a parent removes the link from its children. `descendantsOf` (`src/lineage.ts`) ends on a loop anyway.
+- A parent that is a folder workspace leaves that field null. The link is only in `worktree.lineageList` `{}` → `workspaceLineage`, keyed by the child's workspace key (`worktree:<id>`, `folder:<uuid>`), with `parentWorkspaceKey` inside.
+- `lineage` beside it holds the links between two worktrees by the child's id. The rest is read in Orca 1.4.323's source, 2026-12-26:
+  - `workspaceLineage` has both kinds of parent: `setWorktreeLineage` copies each link there. The plugin reads `lineage` only for a link without a copy.
+  - `parentWorktreeId` is null also for a parent that is gone and in a loop; the records stay, and only they tell such a link from none.
+  - `childInstanceId` (`worktreeInstanceId` in `lineage`) is the child's `instanceId`. Another one means an earlier worktree at the same path, and Orca ignores the record.
+  - `parentInstanceId` (`parentWorktreeInstanceId`) is the parent's; compare it in both. Another one means that the parent is gone.
+  - `crossStoreLineage` has parents in another Orca; the plugin does not read it.
 
 ## Sleep
 
@@ -50,16 +62,6 @@ One workspace has up to three names, and each call takes its own:
 - `worktree.set` `{worktree, isPinned, noParent: false}` works and keeps the workspace's parent, for `::workspace:` ids too. The plugin sends `noParent: false` with every `worktree.set`.
 - A folder workspace: `folderWorkspace.update` `{folderWorkspaceId: <uuid>, updates: {isPinned}}`. For one that is gone it answers `{folderWorkspace: null}` without an error (read in the bundle), so the worker refuses it itself.
 - `orca worktree set` has no pin option, so there is no fallback and a refusal is shown as Orca words it.
-
-## Details
-
-`orca worktree set --worktree <selector>` with these flags, all in one command (tried live 2026-12-26, Orca 1.4.323). The name goes by the host's `workspace.rename` (`host-api.md`).
-
-- `--comment=<text>` as one argument keeps a leading `--`, line breaks, quotes and `$`. `--comment=` clears.
-- `--issue <number>` and `--pr <number>` link; `--issue null` and `--pr null` clear.
-- All of them keep the workspace's parent.
-- On a `folder:` workspace the comment works, but `--issue` is refused (`invalid_argument`) before anything is saved. The CLI refuses `--pr` there by the same rule (read in its `folder-workspace-mutations.js`, not tried).
-- The worker stops the command after 15 s. Orca may have saved the change by then, so the message says so, the command is not repeated and the tree is read again.
 
 ## Mute
 

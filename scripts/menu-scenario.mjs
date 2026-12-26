@@ -51,6 +51,9 @@ const SLEPT = { failed: [], left: [] }
 const AUTH_TARGET = { workspaceId: AUTH, name: 'feature/oauth-pkce' }
 /** The applications of Orca's settings. */
 const APPS = [{ id: 'zed', label: 'Zed' }, { id: 'a1', label: 'Nimble Commander' }, { id: 'cursor', label: 'Cursor' }]
+/** Possible parents of `AUTH` as the worker names them, one of them not in the tree. */
+const BILLING = demo('web-platform:billing')
+const PARENTS = [{ workspaceId: demo('web-platform'), name: 'main' }, { workspaceId: BILLING, name: 'fix/invoice-tax' }, { workspaceId: DOCS, name: 'main' }, { workspaceId: FOLDER, name: 'drafts' }]
 /** `tiny-router` open, with one tab of each sort under it. */
 const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, FILE, REMOTE_FILE, COMBINED, PINNED] }, 'tab.close': { ok: true } }, storage: { collapsed: [`tabs-open:${ROUTER}`] } }
 /** The linked worktree with every detail set. */
@@ -72,6 +75,9 @@ const windowItems = async (page) => (await items(page)).filter((item) => item.in
 
 /** The items of the open submenu, null without one. */
 const submenu = async (page) => ((await page.locator('.submenu').count()) ? items(page, '.submenu .menu') : null)
+
+/** The names in the open list of projects or workspaces. */
+const listed = (page) => page.locator('.picker .cmd-label').allTextContents()
 
 /** The items of the menu whose submenu is open, as they tell it to assistive technology and on screen. */
 const expanded = (page) => page.locator('.menu-item.open[aria-expanded="true"]').allTextContents()
@@ -474,7 +480,7 @@ const CASES = [
     await asked(page, [['workspace.reveal', { path: '/demo/web-platform/auth' }]], 'the request')
   }],
 
-  ['the menu of a workspace on another host', { replies: { 'tree.load': REMOTE_TREE, 'tree.status': REMOTE_TREE, 'workspace.menuState': { 'demo:far': { openIn: APPS } } } }, async (page) => {
+  ['the menu of a workspace on another host', { replies: { 'tree.load': REMOTE_TREE, 'tree.status': REMOTE_TREE, 'workspace.menuState': { 'demo:far': { openIn: APPS, parents: { allowed: PARENTS } } } } }, async (page) => {
     await openMenu(page, 'demo:far')
     same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Add to Favorites', 'Hide', '-', 'Mark Unread', '-', 'Copy Path', 'Copy Name'], 'the items')
   }],
@@ -1267,6 +1273,127 @@ const CASES = [
     same((await footer(page)).startsWith('error: '), true, 'the message is an error')
     await readAgain(page, reads)
     await asked(page, [['window.focus', { windowKey: 'win-1' }], ['workspace.moveToWindow', { workspaceId: AUTH, to: 'new-window' }]], 'the requests')
+  }],
+
+  // Wide enough for the list to open beside the menu.
+  ['Parent & Children of a workspace without a parent', { width: 1200, replies: { 'workspace.menuState': { [AUTH]: { ...UNSET, parents: { allowed: PARENTS } } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    same(await items(page), LINKED_ITEMS.flatMap((item) => (item === 'Delete' ? ['Parent & Children', '-', item] : [item])), 'the items')
+    await page.getByRole('menuitem', { name: 'Parent & Children' }).hover()
+    same(await submenu(page), ['Set Parent Worktree…'], 'the submenu')
+    await pick(page, 'Set Parent Worktree…')
+    same(await listed(page), ['docs-site', 'drafts', 'web-platform', 'web-platform / fix/invoice-tax'], 'the list')
+    same(await page.locator('.picker .cmd-check svg').count(), 0, 'marked parents')
+    // On its way out of the list the pointer passes the item that opened it, which must not take the list away.
+    await pointAt(page, 'Parent & Children')
+    await frames(page, 2)
+    await page.locator('.picker .cmd-item', { hasText: 'drafts' }).click()
+    same(await popovers(page), 0, 'open menus')
+    await asked(page, [['workspace.setParent', { workspaceId: AUTH, parentId: FOLDER }]], 'the request')
+  }],
+
+  ['Parent & Children of a workspace with a parent', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { current: DOCS, allowed: PARENTS } } } } }, async (page) => {
+    const open = async (name) => {
+      await openMenu(page, AUTH)
+      await pick(page, 'Parent & Children')
+      same(await submenu(page), ['Change Parent Worktree…', 'Open Parent Worktree', 'Remove from Parent'], 'the submenu')
+      await pick(page, name)
+    }
+    const requests = [['workspace.open', { workspaceId: DOCS }], ['workspace.setParent', { workspaceId: AUTH, parentId: null }]]
+    await open('Open Parent Worktree')
+    await asked(page, requests.slice(0, 1), 'the request to open the parent')
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await open('Remove from Parent')
+    await asked(page, requests, 'the request to remove the link')
+    await readAgain(page, reads)
+    await open('Change Parent Worktree…')
+    same(await page.locator('.picker [aria-selected="true"]').allTextContents(), ['docs-site'], 'the marked parent')
+    await page.keyboard.press('Enter')
+    same(await popovers(page), 0, 'open menus after the marked parent')
+    await asked(page, requests, 'the requests after the marked parent')
+  }],
+
+  ['a link to a parent that is gone can only be removed or replaced', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { current: null, allowed: PARENTS } } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    await pick(page, 'Parent & Children')
+    same(await submenu(page), ['Set Parent Worktree…', 'Remove from Parent'], 'the submenu')
+    await pick(page, 'Remove from Parent')
+    await asked(page, [['workspace.setParent', { workspaceId: AUTH, parentId: null }]], 'the request')
+  }],
+
+  ['a parent cannot be set when no workspace can be one', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { allowed: [] } } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    await pick(page, 'Parent & Children')
+    same(await page.locator('.submenu button').evaluateAll((all) => all.map((el) => [el.textContent, el.disabled])), [['Set Parent Worktree…', true]], 'the choices')
+  }],
+
+  ['a parent cannot be changed when no other workspace can be one', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { current: DOCS, allowed: PARENTS.filter(({ workspaceId }) => workspaceId === DOCS) } } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    await pick(page, 'Parent & Children')
+    same(
+      await page.locator('.submenu button').evaluateAll((all) => all.map((el) => [el.textContent, el.disabled])),
+      [['Change Parent Worktree…', true], ['Open Parent Worktree', false], ['Remove from Parent', false]],
+      'the choices'
+    )
+  }],
+
+  // As wide as the usual sidebar, so the submenu and the list cover the menu.
+  ['the list of parents by keys', { replies: { 'workspace.menuState': { [AUTH]: { parents: { allowed: PARENTS } } } } }, async (page) => {
+    const active = () => page.locator('.picker .cmd-item.active').allTextContents()
+    await openMenu(page, AUTH)
+    await keyTo(page, 'Parent & Children')
+    await page.keyboard.press('ArrowRight')
+    same(await focused(page), 'Set Parent Worktree…', 'the focus in the submenu')
+    await page.keyboard.down('Enter')
+    same([await focused(page), await active()], ['Search workspaces', ['docs-site']], 'the focus and the highlight in the list')
+    // The second `down` without an `up` is a repeat, as of a key held too long.
+    await page.keyboard.down('Enter')
+    await page.keyboard.up('Enter')
+    same([await popovers(page), await actions(page)], [2, []], 'the menus and the requests after Enter was held')
+    for (const key of ['ArrowLeft', 'Escape']) {
+      await page.keyboard.press(key)
+      same([await popovers(page), await focused(page)], [1, 'Parent & Children'], `the menus and the focus after ${key}`)
+      await page.keyboard.press('ArrowRight')
+      await page.keyboard.press('Enter')
+    }
+    await page.keyboard.press('ArrowDown')
+    same(await active(), ['drafts'], 'the highlight after Down')
+    await page.keyboard.type('tax PLAT')
+    same([await listed(page), await active()], [['web-platform / fix/invoice-tax'], ['web-platform / fix/invoice-tax']], 'the list after a search')
+    await page.keyboard.type('x')
+    same(await page.locator('.picker .setup-note').textContent(), 'No workspaces match your search.', 'the text without a match')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.press('Enter')
+    same(await popovers(page), 0, 'open menus')
+    await asked(page, [['workspace.setParent', { workspaceId: AUTH, parentId: BILLING }]], 'the request')
+  }],
+
+  ['Enter in an input method confirms its text and picks no parent', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { allowed: PARENTS } } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    await pick(page, 'Parent & Children')
+    await pick(page, 'Set Parent Worktree…')
+    same(await focused(page), 'Search workspaces', 'the focus')
+    const input = await page.context().newCDPSession(page)
+    await input.send('Input.imeSetComposition', { text: 'docs', selectionStart: 4, selectionEnd: 4 })
+    same(await page.locator('.picker .cmd-item.active').allTextContents(), ['docs-site'], 'the highlight during the composition')
+    await page.evaluate(() => window.addEventListener('keydown', (event) => (window.composing = event.isComposing), { capture: true, once: true }))
+    await page.keyboard.press('Enter')
+    same(await page.evaluate(() => window.composing), true, 'Enter came during the composition')
+    same([await page.locator('.picker').count(), await actions(page)], [1, []], 'the open lists and the requests after Enter')
+  }],
+
+  ['a refused parent is told with the reason of Orca and the tree is read again', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { allowed: PARENTS } } } } }, async (page) => {
+    const reason = 'Parent selector would create a lineage cycle.'
+    await refuse(page, 'workspace.setParent', reason)
+    await openMenu(page, AUTH)
+    await pick(page, 'Parent & Children')
+    await pick(page, 'Set Parent Worktree…')
+    await endReloads(page)
+    await reread(page, 'tree.load', () => document.querySelector('.picker .cmd-item').click())
+    await footerIs(page, reason)
+    same(await footer(page), `error: ${reason}`, 'the message')
+    await asked(page, [['workspace.setParent', { workspaceId: AUTH, parentId: DOCS }]], 'the request, made once')
   }],
 
   ['mark a workspace read', {}, async (page) => {

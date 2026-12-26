@@ -117,9 +117,17 @@ export type WorkspaceMenuState = WorkspaceDetails & {
   descendants?: string[]
   /** The window that holds the workspace (`main` for the main one), and where Orca lets it move. */
   windows?: { owner: string; canOpenNew: boolean; destinations: WindowDestination[] }
+  /**
+   * For a git worktree or a main checkout only: the workspaces that can be its parent, and `current`, the id of the one it has;
+   * null when Orca keeps a link to a parent that is gone, absent without a link.
+   */
+  parents?: { current?: string | null; allowed: ParentChoice[] }
   /** The applications of Orca's `Open in`, in its order; absent without any. The same for every workspace. */
   openIn?: OpenInApplication[]
 }
+
+/** A workspace that can be a parent, with the name Orca has for it. */
+export type ParentChoice = { workspaceId: string; name: string }
 
 /** An application of Orca's settings as the panel knows it: what it runs stays in the worker. */
 export type OpenInApplication = { id: string; label: string }

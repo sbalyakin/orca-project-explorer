@@ -44,9 +44,9 @@ Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run
 | Action in Orca's workspace menu | Plugin route |
 |---|---|
 | List, show, rename or close a tab | No host method (`terminal.list` has terminals only). Internal RPC and CLI, see `tab-calls.md` |
-| Edit Details | Name: `workspace.rename`. Comment and links: CLI `orca worktree set --comment`, `--issue`, `--pr`; tried live 2026-12-26 on Orca 1.4.323 (`workspace-calls.md`) |
+| Edit Details | Name: `workspace.rename`. Comment and links: CLI `orca worktree set --comment`, `--issue`, `--pr`; tried live 2026-12-26 on Orca 1.4.323 (`edit-details.md`) |
 | Mark read / unread | Internal `worktree.set` `{worktree, isUnread}`, fallback CLI `orca worktree set --read` / `--unread`; a `folder:` workspace by the CLI only |
-| Parent & Children | CLI `--parent-worktree <selector>` / `--no-parent` |
+| Parent & Children | CLI `--parent-worktree <selector>` / `--no-parent`; tried live (`workspace-calls.md`) |
 | Move to Status | CLI `--workspace-status <id>`, every kind; tried live (`workspace-calls.md`) |
 | Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. A worktree with changes is refused with the generic code `runtime_error` and the message `Failed to delete worktree at <path>. <git status --short lines>` (the first line loses its leading space); `deleteFailureText` matches that text, and only then the panel offers `Force Delete` (`--force`). Orca's toast also offers force only for refusals it recognises (`canForceDelete`); unknown errors are a plain error toast (bundle `delete-worktree-failure-toast-*.js`, checked 2026-12-09). Time limits: see `Deletion time limits` below |
 | Remove Project from Orca | Internal `repo.rm` `{repo: "id:<repoId>"}` → `{removed: true}`; tried live 2026-12-26 on Orca 1.4.323 with a throwaway repository, effects and why not the CLI in `menu.md` |

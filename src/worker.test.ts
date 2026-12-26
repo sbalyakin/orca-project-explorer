@@ -518,6 +518,8 @@ const FAMILY: Record<string, unknown> = {
   'worktree.lineageList': {
     lineage: {},
     workspaceLineage: {
+      'worktree:r1::/ws/fix': { childWorkspaceKey: 'worktree:r1::/ws/fix', childInstanceId: 'i-fix', parentWorkspaceKey: 'worktree:r1::/ws/app', parentInstanceId: 'i-main' },
+      'worktree:r1::/ws/far': { childWorkspaceKey: 'worktree:r1::/ws/far', childInstanceId: 'i-far', parentWorkspaceKey: 'worktree:r1::/ws/app', parentInstanceId: 'i-main' },
       'folder:f1': { childWorkspaceKey: 'folder:f1', parentWorkspaceKey: 'worktree:r1::/ws/fix' },
       'folder:f2': { childWorkspaceKey: 'folder:f2', parentWorkspaceKey: 'worktree:r1::/ws/fix' },
       'worktree:r2::/ws/notes': { childWorkspaceKey: 'worktree:r2::/ws/notes', childInstanceId: 'i-notes', parentWorkspaceKey: 'folder:f1' },
@@ -547,6 +549,84 @@ test('without the parent links or a list they need the menu state has no descend
     for (const id of workspaceIds) assert.equal(state[id]!.descendants, undefined, `${id} without ${missing}`)
     await worker.deactivate()
   }
+})
+
+/** The `parents` of these workspaces in their menu state. */
+async function parentsOf(lists: Record<string, unknown>, ...workspaceIds: string[]) {
+  const { worker } = await mountLists(lists)
+  const state = await worker.request('workspace.menuState', { workspaceIds })
+  await worker.deactivate()
+  return workspaceIds.map((id) => state[id]!.parents)
+}
+
+test('the menu state has the parent of a git worktree or a main checkout and the workspaces that can be one; other kinds have none', async () => {
+  const main = { workspaceId: 'identity:wt2:local:main', name: 'app' }
+  const stale = { workspaceId: 'r1::/ws/stale', name: 'stale' }
+  assert.deepEqual(await parentsOf(FAMILY, 'identity:wt2:local:main', 'identity:wt2:local:fix', 'folder:f1', 'r2::/ws/notes'), [
+    { allowed: [stale] },
+    { current: main.workspaceId, allowed: [main, stale] },
+    undefined,
+    undefined
+  ])
+})
+
+type WorktreeLink = { worktreeInstanceId: string; parentWorktreeId: string; parentWorktreeInstanceId: string }
+
+/** The copies Orca keeps of the links between worktrees among the ones by workspace key. */
+const mirrorOf = (lineage: Record<string, WorktreeLink>): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(lineage).map(([id, link]) => [
+      `worktree:${id}`,
+      { childInstanceId: link.worktreeInstanceId, parentWorkspaceKey: `worktree:${link.parentWorktreeId}`, parentInstanceId: link.parentWorktreeInstanceId }
+    ])
+  )
+
+/** `a` and `b`, two git worktrees Orca shows without a parent, a folder workspace on each host, and these records of parents. */
+const linkedBy = (lineage: Record<string, WorktreeLink>, workspaceLineage = mirrorOf(lineage)): Record<string, unknown> => ({
+  'worktree.list': {
+    worktrees: ['a', 'b'].map((name) => ({ id: `r1::/${name}`, instanceId: `i-${name}`, identity: { key: name }, hostId: 'local', displayName: name, parentWorktreeId: null }))
+  },
+  'folderWorkspace.list': FAMILY['folderWorkspace.list'],
+  'worktree.lineageList': { lineage, workspaceLineage }
+})
+const B = { workspaceId: 'identity:b', name: 'b' }
+const DRAFTS = { workspaceId: 'folder:f1', name: 'drafts' }
+const toFolder = (id: string) => ({ 'worktree:r1::/a': { childInstanceId: 'i-a', parentWorkspaceKey: `folder:${id}`, parentInstanceId: id } })
+
+test('a folder workspace is a parent like any other', async () => {
+  assert.deepEqual(await parentsOf(linkedBy({}, toFolder('f1')), 'identity:a'), [{ current: 'folder:f1', allowed: [B, DRAFTS] }])
+})
+
+test('a link to a parent that is gone is told from no link, though Orca lists the workspace without a parent in both cases', async () => {
+  const record = { worktreeInstanceId: 'i-a', parentWorktreeId: 'r1::/gone', parentWorktreeInstanceId: 'i-gone' }
+  const allowed = [B, DRAFTS]
+  const by = async (...links: Parameters<typeof linkedBy>) => (await parentsOf(linkedBy(...links), 'identity:a'))[0]
+  assert.deepEqual(await by({ 'r1::/a': record }), { current: null, allowed })
+  assert.deepEqual(await by({ 'r1::/a': record }, {}), { current: null, allowed }, 'a link without its copy')
+  assert.deepEqual(await by({}, toFolder('gone')), { current: null, allowed })
+  assert.deepEqual(await by({ 'r1::/a': { ...record, worktreeInstanceId: 'i-earlier' } }), { allowed }, 'the link of an earlier worktree at the path')
+})
+
+test('another worktree at the path of a parent that is gone is not the parent', async () => {
+  const links = { 'r1::/a': { worktreeInstanceId: 'i-a', parentWorktreeId: 'r1::/b', parentWorktreeInstanceId: 'i-gone' } }
+  for (const lists of [linkedBy(links), linkedBy(links, {})]) {
+    assert.deepEqual(await parentsOf(lists, 'identity:a', 'identity:b'), [
+      { current: null, allowed: [B, DRAFTS] },
+      { allowed: [{ workspaceId: 'identity:a', name: 'a' }, DRAFTS] }
+    ])
+  }
+})
+
+test('no workspace of a loop can be the parent of another one in it, though Orca lists them without parents', async () => {
+  const link = (child: string, parent: string) => ({ worktreeInstanceId: `i-${child}`, parentWorktreeId: `r1::/${parent}`, parentWorktreeInstanceId: `i-${parent}` })
+  assert.deepEqual(await parentsOf(linkedBy({ 'r1::/a': link('a', 'b'), 'r1::/b': link('b', 'a') }), 'identity:a'), [{ current: 'identity:b', allowed: [DRAFTS] }])
+})
+
+test('without the folder workspaces only the parents are missing when no link leads to one', async () => {
+  const { 'folderWorkspace.list': _, ...lists } = linkedBy({})
+  const { worker } = await mountLists(lists)
+  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['identity:a'] }), { 'identity:a': { descendants: [] } })
+  await worker.deactivate()
 })
 
 test('a pin goes to worktree.set and keeps the parent; a folder workspace has a call of its own', async () => {
@@ -763,7 +843,7 @@ test('a status that is not on the board is refused without a command, and so is 
 test('a refused status answers the reason of Orca, a timed out one says so, and neither is repeated', async () => {
   const command = 'Command failed: orca worktree set'
   const timeout = new Error(command, { cause: Object.assign(new Error(command), { killed: true }) })
-  for (const [error, message] of [[new Error('Orca is read-only'), 'Orca is read-only'], [timeout, 'Could not move the workspace: timed out after 15 s']] as const) {
+  for (const [error, message] of [[new Error('Orca is read-only'), 'Orca is read-only'], [timeout, 'Could not move the workspace: timed out after 15 s. Orca may still have made the change.']] as const) {
     const { worker, calls, asked } = await mountLists({ 'ui.get': { ui: { workspaceStatuses: BOARD } } }, () => {
       throw error
     })
@@ -824,6 +904,43 @@ test('a refused save of details answers the reason of Orca, one that ran out of 
       throw error
     })
     await assert.rejects(() => worker.request('workspace.setDetails', { workspaceId: 'folder:f1', issue: 3 }), reason)
+    assert.equal(calls.length, 1)
+    await worker.deactivate()
+  }
+})
+
+test('a parent is set and removed by the orca command', async () => {
+  const { worker, calls, asked } = await mountLists({}, () => '')
+  const workspaceId = 'identity:wt2:local:fix'
+  assert.deepEqual(await worker.request('workspace.setParent', { workspaceId, parentId: 'identity:wt2:local:main' }), { ok: true })
+  await worker.request('workspace.setParent', { workspaceId, parentId: 'r2::/ws/notes::workspace:u1' })
+  await worker.request('workspace.setParent', { workspaceId, parentId: 'folder:f1' })
+  assert.deepEqual(await worker.request('workspace.setParent', { workspaceId, parentId: null }), { ok: true })
+  const command = (...parent: string[]) => ['worktree', 'set', '--worktree', workspaceId, ...parent, '--json']
+  assert.deepEqual(calls.map(([args]) => args), [
+    command('--parent-worktree', 'identity:wt2:local:main'),
+    command('--parent-worktree', 'id:r2::/ws/notes::workspace:u1'),
+    command('--parent-worktree', 'folder:f1'),
+    command('--no-parent')
+  ])
+  assert.deepEqual(asked, [])
+  await worker.deactivate()
+})
+
+test('a refused parent answers the reason of Orca, a timed out one says so, and neither is repeated', async () => {
+  const command = 'Command failed: orca worktree set'
+  const timeout = new Error(command, { cause: Object.assign(new Error(command), { killed: true }) })
+  const loop = 'Parent selector would create a lineage cycle.'
+  for (const [error, parentId, message] of [
+    [new Error(loop), 'folder:f1', loop],
+    [timeout, 'folder:f1', 'Could not set the parent: timed out after 15 s. Orca may still have made the change.'],
+    [timeout, null, 'Could not remove the workspace from its parent: timed out after 15 s. Orca may still have made the change.'],
+    [new OrcaRefusal('Orca did not answer.', 'runtime_timeout'), 'folder:f1', 'Could not set the parent: Orca did not answer. Orca may still have made the change.']
+  ] as const) {
+    const { worker, calls } = await mountLists({}, () => {
+      throw error
+    })
+    await assert.rejects(() => worker.request('workspace.setParent', { workspaceId: 'identity:wt2:local:fix', parentId }), (error) => error instanceof Error && error.message === message)
     assert.equal(calls.length, 1)
     await worker.deactivate()
   }
@@ -972,6 +1089,23 @@ test('a window is shown by its key: a refusal is told in words, the orca command
   assert.equal(await reasonOf(late.worker.request('window.focus', { windowKey: 'win-1' })), 'Orca did not answer in time and may still show the window')
   assert.deepEqual([gone.calls, late.calls], [[], []])
   for (const { worker } of [shown, gone, missing, late]) await worker.deactivate()
+})
+
+test('no other change of a workspace removes its parent', async () => {
+  const { worker, calls, asked } = await mountLists({ ...LISTS, 'ui.get': { ui: { workspaceStatuses: BOARD } }, 'worktree.set': {}, 'worktree.sleep': {}, 'ui.setWorkspaceNotificationMuted': {} }, () => '')
+  const workspaceId = 'identity:wt2:local:fix'
+  for (const on of [true, false]) {
+    await worker.request('workspace.setUnread', { workspaceId, unread: on })
+    await worker.request('workspace.setPinned', { workspaceId, pinned: on })
+    await worker.request('workspace.setMuted', { workspaceId, muted: on })
+  }
+  await worker.request('workspace.sleep', { targets: [FIX] })
+  await worker.request('workspace.setStatus', { workspaceId, status: 'todo' })
+  await worker.request('workspace.setDetails', { workspaceId, comment: '', issue: null, pullRequest: null })
+  const sets = asked.filter(([method]) => method === 'worktree.set').map(([, params]) => (params as { noParent?: unknown }).noParent)
+  assert.deepEqual(sets, [false, false, false, false])
+  assert.deepEqual(calls.map(([args]) => args.filter((arg) => arg.includes('parent'))), [[], []])
+  await worker.deactivate()
 })
 
 /** Runs `body` in an empty home folder, so the person's own Orca shortcuts are not read. */
