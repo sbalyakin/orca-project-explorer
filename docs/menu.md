@@ -31,6 +31,11 @@ A plugin cannot draw outside its frame. `placeFlyout` in `src/panel/menu.ts` (ar
 
 Menu 288 px + flyout 416 px do not fit side by side in the usual sidebar, so "over it" is the common case (checked live 2026-11-17 at about 630 px). Then (`flyoutCovers`) two things differ from Orca on purpose (user request 2026-11-17): hovering the chevron does not open the flyout, since it would hide the menu under the pointer; and the flyout's search field starts with a back arrow instead of the magnifier, the only way back for a mouse (a click outside closes everything).
 
+## `Copy Path` and `Open in Finder` of a workspace (user request 2026-12-25)
+
+- On every project and worktree row, between separators (user request 2026-12-25). A folding project row gives its main checkout's folder.
+- `Open in Finder` selects the folder in its parent (`open -R`, `src/reveal.ts`), as Orca's `Open in` → Finder does (`showItemInFolder` in `app.asar`, read 2026-12-25). Absent for a workspace on another host.
+
 ## The `Move to group` submenu (2026-12-10)
 
 Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-10). Not checked live yet.

@@ -188,6 +188,10 @@ export type RowMenuOptions = {
   favorite?: { active: boolean; onToggle: () => void }
   /** Present for a project row: adds `Hide` (outside Hidden) or `Unhide` (inside Hidden) below a separator. */
   hidden?: { active: boolean; onToggle: () => void }
+  /** Present for a workspace whose folder is known: adds `Copy Path` below a separator. */
+  onCopyPath?: () => void
+  /** Present for a workspace on this Mac: adds `Open in Finder` after `Copy Path`. */
+  onReveal?: () => void
   /** Present for a row whose name the plugin can show and change (a linked worktree): adds `Edit Details…` below a separator. */
   onEdit?: () => void
   /** Present for a linked worktree or non-root folder workspace: adds a red `Delete` item below a separator. */
@@ -200,10 +204,10 @@ export type RowMenuOptions = {
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   const menu = el('div', 'menu')
   menu.setAttribute('role', 'menu')
-  const { onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, markRead, favorite, hidden, onEdit, onDelete } = options
+  const { onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, markRead, favorite, hidden, onCopyPath, onReveal, onEdit, onDelete } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
   type Entry = readonly [
-    'add' | 'branch' | 'bell' | 'bellOff' | 'star' | 'eye' | 'eye-off' | 'edit' | 'trash' | 'folderPlus' | 'folderInput' | 'folderOutput',
+    'add' | 'branch' | 'bell' | 'bellOff' | 'star' | 'eye' | 'eye-off' | 'edit' | 'trash' | 'folderPlus' | 'folderInput' | 'folderOutput' | 'copy' | 'open',
     string,
     (item: HTMLElement) => void,
     boolean?,
@@ -218,8 +222,12 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   if (favorite) bottom.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', () => favorite.onToggle()])
   if (hidden) bottom.push([hidden.active ? 'eye' : 'eye-off', hidden.active ? 'Unhide' : 'Hide', () => hidden.onToggle()])
   if (markRead) bottom.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', () => markRead.onToggle()])
-  if (onEdit) bottom.push(['edit', 'Edit Details…', () => onEdit()])
-  if (onDelete) bottom.push(['trash', 'Delete', () => onDelete(), true])
+  const paths: Entry[] = []
+  if (onCopyPath) paths.push(['copy', 'Copy Path', () => onCopyPath()])
+  if (onReveal) paths.push(['open', 'Open in Finder', () => onReveal()])
+  const edit: Entry[] = []
+  if (onEdit) edit.push(['edit', 'Edit Details…', () => onEdit()])
+  if (onDelete) edit.push(['trash', 'Delete', () => onDelete(), true])
   const makeItem = ([name, text, onPress, destructive, submenu]: Entry): HTMLElement => {
     const item = el('button', destructive ? 'menu-item destructive' : 'menu-item')
     item.type = 'button'
@@ -243,15 +251,19 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
     } else if (moveToGroup) item.addEventListener('pointerenter', () => moveToGroup.onHoverOther())
     return item
   }
-  const topItems = top.map(makeItem)
-  const bottomItems = bottom.map(makeItem)
-  const items = [...topItems, ...bottomItems]
+  const items: HTMLElement[] = []
+  for (const group of [top, bottom, paths, edit]) {
+    if (group.length === 0) continue
+    if (items.length > 0) {
+      const separator = el('div', 'menu-separator')
+      separator.setAttribute('role', 'separator')
+      menu.append(separator)
+    }
+    const made = group.map(makeItem)
+    menu.append(...made)
+    items.push(...made)
+  }
   items[0].dataset.autofocus = ''
-  if (bottomItems.length > 0) {
-    const separator = el('div', 'menu-separator')
-    separator.setAttribute('role', 'separator')
-    menu.append(...topItems, separator, ...bottomItems)
-  } else menu.append(...topItems)
   handleMenuKeys(menu, items)
   return menu
 }

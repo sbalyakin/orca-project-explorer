@@ -22,6 +22,7 @@ const FILE = { kind: 'file', id: 'f1', worktree: 'w', title: 'notes.md', filePat
 const REMOTE_FILE = { ...FILE, id: 'f2', title: 'remote.md', local: undefined }
 const COMBINED = { ...FILE, id: 'f3', title: 'All Changes', diff: true, relativePath: undefined }
 const PINNED = { kind: 'browser', id: 'b1', worktree: 'w', title: 'Docs', pinned: true }
+const REMOTE_TREE = { nodes: [{ kind: 'workspace', key: 'demo:far', workspaceId: 'demo:far', path: '/srv/far', label: 'far', linked: false, attention: 'none', children: [] }] }
 /** `tiny-router` open, with one tab of each sort under it. */
 const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, FILE, REMOTE_FILE, COMBINED, PINNED] }, 'tab.close': { ok: true } }, storage: { collapsed: [`tabs-open:${ROUTER}`] } }
 const tabKey = (tab) => `${ROUTER}/tab:${tab.id}`
@@ -117,21 +118,36 @@ const CASES = [
   // ------------------------------------------------------------ items
   ['the menu of a project', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
     await openMenu(page, GATEWAY)
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', 'Mark Read'], 'a project with one checkout')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', 'Mark Read', '-', 'Copy Path', 'Open in Finder'], 'a project with one checkout')
     same(await page.locator('.row.selected.menu-target').evaluateAll((rows) => rows.map((el) => el.dataset.key)), [GATEWAY], 'the row of the menu')
     same(await focused(page), 'New tab', 'the focus')
     await page.keyboard.press('Escape')
     await openMenu(page, 'demo:web-platform')
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide'], 'a project with worktrees')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Copy Path', 'Open in Finder'], 'a project with worktrees')
     await page.keyboard.press('Escape')
     await row(page, DOCS).hover()
     await row(page, DOCS).locator('.more').click()
-    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', 'Mark Unread'], 'a project in the only group, by its button')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', 'Mark Unread', '-', 'Copy Path', 'Open in Finder'], 'a project in the only group, by its button')
   }],
 
   ['the menu of a linked worktree', {}, async (page) => {
     await openMenu(page, AUTH)
-    same(await items(page), ['New tab', '-', 'Add to Favorites', 'Mark Unread', 'Edit Details…', 'Delete'], 'the items')
+    same(await items(page), ['New tab', '-', 'Add to Favorites', 'Mark Unread', '-', 'Copy Path', 'Open in Finder', '-', 'Edit Details…', 'Delete'], 'the items')
+  }],
+
+  ['the path of a workspace', {}, async (page) => {
+    await page.evaluate(() => window.addEventListener('copy', (event) => (window.copied = event.clipboardData.getData('text/plain'))))
+    await openMenu(page, AUTH)
+    await pick(page, 'Copy Path')
+    same(await page.evaluate(() => window.copied), '/demo/web-platform/auth', 'the copied text')
+    await openMenu(page, AUTH)
+    await pick(page, 'Open in Finder')
+    await asked(page, [['workspace.reveal', { path: '/demo/web-platform/auth' }]], 'the request')
+  }],
+
+  ['the menu of a workspace on another host', { replies: { 'tree.load': REMOTE_TREE, 'tree.status': REMOTE_TREE } }, async (page) => {
+    await openMenu(page, 'demo:far')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Add to Favorites', 'Hide', 'Mark Unread', '-', 'Copy Path'], 'the items')
   }],
 
   ['the menu of a tab with an agent', TABS, async (page) => {
@@ -356,7 +372,7 @@ const CASES = [
 
   ['unhide', { storage: { 'hidden:v1': [DOCS, MOBILE], collapsed: [] } }, async (page) => {
     await openMenu(page, `hidden:${DOCS}`)
-    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', 'Mark Unread'], 'the items of a hidden project')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', 'Mark Unread', '-', 'Copy Path', 'Open in Finder'], 'the items of a hidden project')
     await pick(page, 'Unhide')
     same(await saved(page), [['hidden:v1', [MOBILE]]], 'what Unhide saves')
     same((await rowKeys(page, 'projects')).includes(DOCS), true, 'the project is in Projects again')

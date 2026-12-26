@@ -50,14 +50,17 @@ Checked 2026-11-18 on the CLI help and the bundle; the CLI rows were not run on 
 | Move to Status | CLI `--workspace-status <id>` (defaults `todo`, `in-progress`, `in-review`, `completed`) |
 | Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. A worktree with changes is refused with the generic code `runtime_error` and the message `Failed to delete worktree at <path>. <git status --short lines>` (the first line loses its leading space); `deleteFailureText` matches that text, and only then the panel offers `Force Delete` (`--force`). Orca's toast also offers force only for refusals it recognises (`canForceDelete`); unknown errors are a plain error toast (bundle `delete-worktree-failure-toast-*.js`, checked 2026-12-09). Time limits: see `Deletion time limits` below |
 | Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide` |
-| Project groups (create, rename, delete, move a project) | None: no host method, no CLI, `project.list` has no group field (Orca 1.4.304, checked 2026-12-10). Groups live only in `profile-state.db`, below |
-| Sleep | None. `worktree.sleep` exists only in Orca's internal RPC |
-| Pin | No host method. Tabs: the internal `session.tabs.setTabProps` (`tab-calls.md`) |
-| Mute Notifications | None. `muteNotifications` is UI-only |
-| Copy path or branch | Not needed; the worker knows both |
-| Reveal a file in Finder | `open -R <path>` from the worker (`src/reveal.ts`) |
-| Open in → editor or Finder | Detour: `open -a <app> <path>` from the worker; it ignores the app list in Orca's settings (`openInApplications`, only readable from `profile-state.db`) |
+| Project groups (create, rename, delete, move a project) | No host method, no CLI. Internal `projectGroup.list/create/update/delete/moveProject` † |
+| Sleep | Internal `worktree.sleep` `{worktree}` †; one workspace per call |
+| Pin | Internal `worktree.set` `{worktree, isPinned}` †. Tabs: the internal `session.tabs.setTabProps` (`tab-calls.md`) |
+| Mute Notifications | Internal `ui.setWorkspaceNotificationMuted` `{worktreeId, muted}` † |
+| Open in New Window, Move to Window | Internal `window.claim`, `window.release`, `window.focus` † |
+| Copy path or branch | Not needed; `tree.load` carries both |
+| Reveal a file or a workspace's folder in Finder | `open -R <path>` from the worker (`src/reveal.ts`) |
+| Open in → editor or Finder | Detour: `open -a <app> <path>` from the worker; it ignores the app list in Orca's settings (`openInApplications` in internal `settings.get`, read live 2026-12-26) |
 | Open project settings | `app.settings` keybinding only: the worker can press it like the create-worktree shortcut, and it opens the general page, not the project's. Orca's `openSettingsTarget` is not exposed. Default binding on macOS is empty; this Mac has `Cmd+,` in `~/.orca/keybindings.json` |
+
+† Found in the installed 1.4.323 bundle, 2026-12-26; the change itself was not tried live.
 
 ## Deletion time limits
 

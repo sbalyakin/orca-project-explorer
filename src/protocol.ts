@@ -15,6 +15,8 @@ declare module 'orca' {
     'workspace.setUnread': { input: { workspaceId: string; unread: boolean }; output: { ok: true } }
     /** Deletes a linked worktree or non-root folder workspace via `orca worktree rm`; `force` adds `--force`. */
     'workspace.delete': { input: { workspaceId: string; force?: boolean }; output: { ok: true } }
+    /** Shows a workspace's folder in Finder; rejects when the folder is gone. */
+    'workspace.reveal': { input: { path: string }; output: { ok: true } }
     /** Opens a terminal in a workspace and brings it to the front. */
     'terminal.launch': { input: { workspaceId: string }; output: { terminalId: string } }
     /** Starts an agent in a workspace, with a model, effort and prompt, as a chat or a terminal. */

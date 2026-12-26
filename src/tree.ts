@@ -9,6 +9,7 @@ export type WorkspaceRow = {
   name: string
   projectId?: string | null
   path: string
+  hostId?: string | null
   branch: string | null
   status?: { state: string; unread: boolean; terminalCount?: number; lastActivityAt?: number | null }
 }
@@ -54,6 +55,7 @@ function workspaceNode(workspace: WorkspaceRow, label: string, linked: boolean):
     kind: 'workspace',
     key: `ws:${workspace.id}`,
     workspaceId: workspace.id,
+    path: workspace.path,
     label,
     linked,
     attention: attentionOf(workspace),
@@ -61,6 +63,7 @@ function workspaceNode(workspace: WorkspaceRow, label: string, linked: boolean):
   }
   // The tree travels as JSON, so an absent detail is a missing key, never `undefined`.
   if (workspace.branch && workspace.branch !== label) node.detail = workspace.branch
+  if (workspace.hostId === 'local') node.local = true
   if (workspace.status?.unread) node.unread = true
   const activeAt = workspace.status?.lastActivityAt
   if (activeAt) node.activeAt = activeAt

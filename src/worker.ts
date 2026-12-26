@@ -174,6 +174,12 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
     return { ok: true as const }
   })
 
+  orca.panels.handle('workspace.reveal', async ({ path }) => {
+    // The panel offers this only for a workspace on this Mac.
+    await revealFile({ filePath: path, local: true })
+    return { ok: true as const }
+  })
+
   orca.panels.handle('workspace.delete', async ({ workspaceId, force }) => {
     await deleteWorkspace(link, requireId(workspaceId, 'workspaceId'), force === true)
     return { ok: true as const }

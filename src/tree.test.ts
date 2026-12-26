@@ -118,3 +118,14 @@ test('a workspace carries its last activity time; none or zero leaves it out', (
   assert.equal('activeAt' in find(null), false)
   assert.equal('activeAt' in find(0), false)
 })
+
+test('a workspace has its folder, and only one on this Mac is marked local', () => {
+  const projects = [{ id: 'p1', name: 'app', path: '/app' }]
+  const at = (hostId: string | null) => {
+    const node = buildTree(projects, [{ id: 'w1', name: 'app', projectId: 'p1', path: '/app', branch: null, hostId }], HOME)[0].children[0]
+    return node.kind === 'workspace' && [node.path, node.local]
+  }
+  assert.deepEqual(at('local'), ['/app', true])
+  assert.deepEqual(at('ssh:mac'), ['/app', undefined])
+  assert.deepEqual(at(null), ['/app', undefined])
+})

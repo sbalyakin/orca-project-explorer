@@ -37,6 +37,10 @@ export type WorkspaceNode = {
   kind: 'workspace'
   key: string
   workspaceId: string
+  /** The workspace's folder; absent only in a tree cached by an older version. */
+  path?: string
+  /** The folder is on this Mac, so Finder can show it. */
+  local?: true
   label: string
   /** The branch, shown dimmed after the label. */
   detail?: string

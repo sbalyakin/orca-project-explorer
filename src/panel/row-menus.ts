@@ -134,6 +134,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
         )
       : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
     let submenuCloseTimer = 0
+    const { path, local } = node
     const menu = buildRowMenu({
       onNewTab: () => {
         popover.close()
@@ -240,6 +241,22 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }
           }
         : {}),
+      ...(path
+        ? {
+            onCopyPath: () => {
+              popover.close()
+              copyPath(path)
+            },
+            ...(local
+              ? {
+                  onReveal: () => {
+                    popover.close()
+                    void run(() => orca.plugin.request('workspace.reveal', { path }))
+                  }
+                }
+              : {})
+          }
+        : {}),
       ...(canRename(node)
         ? {
             onEdit: () => {
@@ -264,15 +281,15 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     const popover = openRowMenu(node, x, y, menu, () => window.clearTimeout(submenuCloseTimer))
   }
 
+  function copyPath(path: string): void {
+    void run(async () => {
+      if (!copyText(path)) throw new Error('Could not copy the path')
+    })
+  }
+
   function showTabMenu(node: TabNode, x: number, y: number): void {
     const { tab, reference } = node
     const { filePath, relativePath } = tab
-    const copyPath = (path: string) => (): void => {
-      popover.close()
-      void run(async () => {
-        if (!copyText(path)) throw new Error('Could not copy the path')
-      })
-    }
     const menu = buildTabMenu({
       onOpen: () => {
         popover.close()
@@ -335,8 +352,14 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       // A combined diff has no relative path: it is not one file.
       ...(filePath && relativePath
         ? {
-            onCopyPath: copyPath(filePath),
-            onCopyRelativePath: copyPath(relativePath),
+            onCopyPath: () => {
+              popover.close()
+              copyPath(filePath)
+            },
+            onCopyRelativePath: () => {
+              popover.close()
+              copyPath(relativePath)
+            },
             ...(tab.local
               ? {
                   onReveal: () => {
