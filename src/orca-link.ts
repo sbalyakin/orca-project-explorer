@@ -8,8 +8,8 @@ type RuntimeClient = { call(method: string, params: Record<string, unknown>, opt
 export type RuntimeClientClass = new (userDataPath: undefined, timeoutMs: number, pairingCode: null, environment: null) => RuntimeClient
 
 export type OrcaLink = {
-  /** An internal runtime call; answers its `result`, rejects when Orca refuses. */
-  runtime: (method: string, params: Record<string, unknown>) => Promise<unknown>
+  /** An internal runtime call, by default limited to 10 s; answers its `result`, rejects when Orca refuses. */
+  runtime: (method: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>
   /** An `orca … --json` command (see `runOrca`): answers its output; rejects with Orca's message, or `fallback` when it gives none. */
   cli: (args: string[], fallback: string, timeoutMs?: number) => Promise<string>
 }
@@ -58,11 +58,11 @@ function installedClient(): RuntimeClientClass {
 
 export function orcaLink(loadClient: () => RuntimeClientClass = installedClient): OrcaLink {
   return {
-    runtime: async (method, params) => {
+    runtime: async (method, params, timeoutMs = TIMEOUT_MS) => {
       const Client = loadClient()
       // `null`, not left out: a missing address makes the client read ORCA_PAIRING_CODE, ORCA_REMOTE_PAIRING and ORCA_ENVIRONMENT.
       // The limit again in the call: the client raises the constructor's one to 180 s for `worktree.set`.
-      return (await new Client(undefined, TIMEOUT_MS, null, null).call(method, params, { timeoutMs: TIMEOUT_MS })).result
+      return (await new Client(undefined, timeoutMs, null, null).call(method, params, { timeoutMs })).result
     },
     cli: runOrca
   }

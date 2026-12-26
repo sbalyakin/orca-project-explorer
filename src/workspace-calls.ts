@@ -1,8 +1,9 @@
 // What the row menu reads and changes of a workspace, through Orca's internal calls. Undocumented calls: docs/workspace-calls.md has
 // their shapes and the answers they were checked with.
-import { readList, type OrcaLink } from './orca-link'
-import type { WorkspaceMenuState } from './types'
-import { worktreeSelector } from './worktree'
+import { descendantsOf, type LinkedWorkspace } from './lineage'
+import { mayHaveHappened, readList, type OrcaLink } from './orca-link'
+import { DELETE_REQUEST_TIMEOUT_MS, type SleepAnswer, type SleepTarget, type WorkspaceMenuState } from './types'
+import { DELETE_TIMEOUT_MS, worktreeSelector } from './worktree'
 
 type Raw = Record<string, unknown>
 
@@ -26,26 +27,110 @@ async function readWorktrees(link: OrcaLink): Promise<Raw[]> {
 const findWorktree = (worktrees: readonly Raw[], workspaceId: string): Raw | undefined =>
   worktrees.find(({ id, identity }) => id === workspaceId || (isRaw(identity) && `identity:${identity.key}` === workspaceId))
 
+/** Orca's lists of workspaces and the links to their parents, by the child's workspace key. Null: could not be read. */
+type Lists = { worktrees: Raw[] | null; folders: Raw[] | null; links: Raw | null }
+
+/** Reads the lists that hold these workspaces or, as the links tell, something under them; a list not needed is empty. */
+async function readLists(link: OrcaLink, workspaceIds: readonly string[]): Promise<Lists> {
+  const links = link.runtime('worktree.lineageList', {}).then(
+    (answer) => (isRaw(answer) && isRaw(answer.workspaceLineage) ? answer.workspaceLineage : null),
+    () => null
+  )
+  const linked = async (isNeeded: (child: string, parent: string) => boolean): Promise<boolean> =>
+    Object.entries((await links) ?? {}).some(([child, record]) => isRaw(record) && isNeeded(child, String(record.parentWorkspaceKey)))
+  const readFolders = async (): Promise<Raw[]> => {
+    const answer = await link.runtime('folderWorkspace.list', {})
+    return isRaw(answer) ? rows(answer.folderWorkspaces) : []
+  }
+  const [worktrees, folders] = await Promise.all([
+    workspaceIds.some((id) => !isFolder(id)) || (await linked((child, parent) => !isFolder(child) && isFolder(parent))) ? readWorktrees(link).catch(() => null) : [],
+    workspaceIds.some(isFolder) || (await linked(isFolder)) ? readFolders().catch(() => null) : []
+  ])
+  return { worktrees, folders, links: await links }
+}
+
+/** A workspace of Orca's lists with the id the panel has for it. */
+type Listed = LinkedWorkspace & SleepTarget
+
+/** The workspaces under this one; null when the links or a list could not be read, or no list has it. */
+function findDescendants({ worktrees, folders, links }: Lists, workspaceId: string): Listed[] | null {
+  if (!worktrees || !folders || !links) return null
+  const parentOf = (key: string, instanceId: unknown): string | null => {
+    const record = links[key]
+    // A record kept from an earlier worktree at the same path names another instance.
+    if (!isRaw(record) || (record.childInstanceId && record.childInstanceId !== instanceId)) return null
+    return String(record.parentWorkspaceKey)
+  }
+  const listed = [
+    ...worktrees.map(({ id, identity, instanceId, hostId, displayName, parentWorktreeId }): Listed => {
+      const key = `worktree:${id}`
+      return {
+        key,
+        // Orca leaves `parentWorktreeId` empty for a parent that is a folder workspace; only the record has that one.
+        parentKey: parentWorktreeId ? `worktree:${parentWorktreeId}` : parentOf(key, instanceId),
+        hostId: String(hostId ?? 'local'),
+        workspaceId: isRaw(identity) ? `identity:${identity.key}` : String(id),
+        name: String(displayName ?? id)
+      }
+    }),
+    ...folders.map(({ id, connectionId, name }): Listed => {
+      const key = `folder:${id}`
+      return { key, parentKey: parentOf(key, id), hostId: connectionId ? `ssh:${connectionId}` : 'local', workspaceId: key, name: String(name ?? key) }
+    })
+  ]
+  const root = listed.find((workspace) => workspace.workspaceId === workspaceId)
+  return root ? descendantsOf(root, listed) : null
+}
+
 /** What the row menu needs of these workspaces. Each list that cannot be read leaves out only its own fields. */
 export async function readMenuState(link: OrcaLink, workspaceIds: readonly string[]): Promise<Record<string, WorkspaceMenuState>> {
-  const [worktrees, folders, ui] = await Promise.all([
-    workspaceIds.some((id) => !isFolder(id)) ? readWorktrees(link).catch(() => []) : [],
-    workspaceIds.some(isFolder) ? link.runtime('folderWorkspace.list', {}).catch(() => null) : null,
-    link.runtime('ui.get', {}).catch(() => null)
-  ])
-  const folderRows = isRaw(folders) ? rows(folders.folderWorkspaces) : []
+  const [lists, ui] = await Promise.all([readLists(link, workspaceIds), link.runtime('ui.get', {}).catch(() => null)])
   const mutes = isRaw(ui) && isRaw(ui.ui) ? ui.ui.notificationsMutedByWorktree : null
   const stateOf = (workspaceId: string): WorkspaceMenuState => {
-    const entry = isFolder(workspaceId) ? folderRows.find(({ id }) => `folder:${id}` === workspaceId) : findWorktree(worktrees, workspaceId)
+    const entry = isFolder(workspaceId) ? lists.folders?.find(({ id }) => `folder:${id}` === workspaceId) : findWorktree(lists.worktrees ?? [], workspaceId)
     const muteKey = isIdentity(workspaceId) ? entry?.id : workspaceId
     const error = entry?.firstAgentMessageRenameError
+    const descendants = findDescendants(lists, workspaceId)
     return {
       ...(typeof entry?.isPinned === 'boolean' ? { pinned: entry.isPinned } : {}),
       ...(isRaw(mutes) && typeof muteKey === 'string' ? { muted: mutes[muteKey] === true } : {}),
-      ...(typeof error === 'string' && error ? { renameError: error } : {})
+      ...(typeof error === 'string' && error ? { renameError: error } : {}),
+      ...(descendants ? { descendants: descendants.map((workspace) => workspace.workspaceId) } : {})
     }
   }
   return Object.fromEntries(workspaceIds.map((id) => [id, stateOf(id)]))
+}
+
+/** No `orca` command puts a workspace to sleep, so a refusal has no fallback. */
+async function sleepWorkspace(link: OrcaLink, workspaceId: string): Promise<void> {
+  const answer = await link.runtime('worktree.sleep', { worktree: worktreeSelector(workspaceId) }, DELETE_TIMEOUT_MS).catch((error: unknown) => {
+    throw mayHaveHappened(error) ? new Error('Orca did not answer in time and may still put it to sleep, so the tree is read again to show what happened') : error
+  })
+  if (isRaw(answer) && answer.chatFailed === true) throw new Error('Orca could not confirm that its chats stopped')
+}
+
+/** How long after its start a request may begin one more sleep and still answer before the panel stops waiting, with 5 s to spare. */
+const START_WINDOW_MS = DELETE_REQUEST_TIMEOUT_MS - DELETE_TIMEOUT_MS - 5000
+
+/** Puts workspaces to sleep one after another; a failed one does not stop the rest. */
+export async function sleepWorkspaces(link: OrcaLink, targets: readonly SleepTarget[], withDescendants: boolean): Promise<SleepAnswer> {
+  const startedAt = Date.now()
+  const left = [...targets]
+  if (withDescendants) {
+    const ids = targets.map(({ workspaceId }) => workspaceId)
+    const lists = await readLists(link, ids)
+    for (const id of ids) {
+      const descendants = findDescendants(lists, id)
+      if (!descendants) throw new Error('Could not read the descendants from Orca')
+      left.push(...descendants.map(({ workspaceId, name }) => ({ workspaceId, name })))
+    }
+  }
+  const failed: SleepAnswer['failed'] = []
+  while (left.length > 0 && Date.now() - startedAt < START_WINDOW_MS) {
+    const { workspaceId, name } = left.shift()!
+    await sleepWorkspace(link, workspaceId).catch((error: unknown) => failed.push({ name, reason: error instanceof Error ? error.message : String(error) }))
+  }
+  return { failed, left }
 }
 
 /** No `orca` command pins a workspace, so a refusal has no fallback. */

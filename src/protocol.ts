@@ -1,5 +1,5 @@
 // The panel <-> worker contract, declared once: both sides read it.
-import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, TabAgent, TerminalActivity, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
+import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, SleepAnswer, SleepTarget, TabAgent, TerminalActivity, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
 
 declare module 'orca' {
   interface PluginRequests {
@@ -19,6 +19,11 @@ declare module 'orca' {
     'workspace.setPinned': { input: { workspaceId: string; pinned: boolean }; output: { ok: true } }
     /** Mutes or unmutes Orca's notifications of a workspace. */
     'workspace.setMuted': { input: { workspaceId: string; muted: boolean }; output: { ok: true } }
+    /**
+     * Closes what is open in these workspaces, one after another; `withDescendants` adds the workspaces under them, read anew.
+     * A request starts a sleep only while it can wait for its end, so with `left` in the answer it must be made again for those.
+     */
+    'workspace.sleep': { input: { targets: SleepTarget[]; withDescendants?: true }; output: SleepAnswer }
     /** Deletes a linked worktree or non-root folder workspace via `orca worktree rm`; `force` adds `--force`. */
     'workspace.delete': { input: { workspaceId: string; force?: boolean }; output: { ok: true } }
     /** Makes Orca forget the project of a workspace; everything on disk stays. */

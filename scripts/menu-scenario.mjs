@@ -33,9 +33,12 @@ const NAMED_TREE = { nodes: [workspace('demo:app', 'app', { linked: false, child
 
 /** What follows the read mark in the menu of a row that opens a workspace, when it is a project's own and when it is linked. */
 const WORKSPACE_ITEMS = ['Mute Notifications', '-', 'Pin', '-', 'Open in Finder', 'Copy Path', 'Copy Name']
-const LINKED_ITEMS = ['New tab', '-', 'Add to Favorites', '-', 'Mark Unread', 'Mute Notifications', '-', 'Edit Details…', 'Pin', '-', 'Open in Finder', 'Copy Path', 'Copy Name', '-', 'Delete']
+const LINKED_ITEMS = ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', 'Mute Notifications', '-', 'Edit Details…', 'Pin', '-', 'Open in Finder', 'Copy Path', 'Copy Name', '-', 'Delete']
 /** The items that need no state. */
 const STATELESS_ITEMS = LINKED_ITEMS.filter((item) => item !== 'Mute Notifications' && item !== 'Pin')
+/** The answer to a sleep that went well, and how the panel names `AUTH` in its request. */
+const SLEPT = { failed: [], left: [] }
+const AUTH_TARGET = { workspaceId: AUTH, name: 'feature/oauth-pkce' }
 /** `tiny-router` open, with one tab of each sort under it. */
 const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, FILE, REMOTE_FILE, COMBINED, PINNED] }, 'tab.close': { ok: true } }, storage: { collapsed: [`tabs-open:${ROUTER}`] } }
 const tabKey = (tab) => `${ROUTER}/tab:${tab.id}`
@@ -167,6 +170,25 @@ const answerState = (page) =>
     for (let left = 20; left > 0; left--) await null
   })
 
+/** From now on a request for a sleep ends only on `endSleep`. */
+const holdSleeps = (page) =>
+  page.evaluate(() => {
+    const { panelTest, orca } = window
+    const { request } = orca.plugin
+    panelTest.sleeps = []
+    orca.plugin.request = async (name, input, options) => {
+      const answer = await request(name, input, options)
+      return name === 'workspace.sleep' ? new Promise((done) => panelTest.sleeps.push(done)) : answer
+    }
+  })
+
+/** Answers a held request for a sleep: the oldest, or the one `index` places after it. */
+async function endSleep(page, answer, index = 0) {
+  await page.waitForFunction((index) => window.panelTest.sleeps.length > index, index, WAIT)
+  await page.evaluate(({ answer, index }) => window.panelTest.sleeps.splice(index, 1)[0](answer), { answer, index })
+  await frames(page, 2)
+}
+
 /** Keeps the last copied text in `window.copied`. `window` hears the event after the panel's own listener on `document` has filled it. */
 const recordCopies = (page) => page.evaluate(() => window.addEventListener('copy', (event) => (window.copied = event.clipboardData.getData('text/plain'))))
 
@@ -194,6 +216,12 @@ const timers = (page) => page.evaluate(() => new Promise((done) => setTimeout(do
 /** Lets the reload end that the pointer entering the panel has started: its last read starts after 300 ms, so before this timer. Then only an action asks for `tree.load`. */
 const endReloads = (page) => page.evaluate(() => new Promise((done) => setTimeout(done, 400)))
 
+/** How many times the panel has read the tree, not counting its timer. */
+const treeReads = (page) => page.evaluate(() => window.panelTest.calls.filter(([name]) => name === 'tree.load').length)
+
+/** Waits until the panel has read the tree again after `reads` times. */
+const readAgain = (page, reads) => page.waitForFunction((reads) => window.panelTest.calls.filter(([name]) => name === 'tree.load').length > reads, reads, WAIT)
+
 const footerIs = (page, text) => page.waitForFunction((text) => document.querySelector('.footer-text').textContent === text, text, WAIT)
 
 /** [name, options of `openPanel`, steps] */
@@ -201,7 +229,7 @@ const CASES = [
   // ------------------------------------------------------------ items
   ['the menu of a project', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
     await openMenu(page, GATEWAY)
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Mark Read', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'a project with one checkout')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Sleep', 'Mark Read', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'a project with one checkout')
     same(await page.locator('.row.selected.menu-target').evaluateAll((rows) => rows.map((el) => el.dataset.key)), [GATEWAY], 'the row of the menu')
     same(await focused(page), 'New tab', 'the focus')
     await page.keyboard.press('Escape')
@@ -210,7 +238,7 @@ const CASES = [
     await page.keyboard.press('Escape')
     await row(page, DOCS).hover()
     await row(page, DOCS).locator('.more').click()
-    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', '-', 'Mark Unread', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'a project in the only group, by its button')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', '-', 'Sleep', 'Mark Unread', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'a project in the only group, by its button')
   }],
 
   ['the menu of a linked worktree', {}, async (page) => {
@@ -220,7 +248,7 @@ const CASES = [
 
   ['the menu of a main checkout listed first and of a folder workspace', { replies: { 'tree.load': FOLDER_TREE, 'tree.status': FOLDER_TREE, 'workspace.menuState': { [MAIN]: UNSET, [FOLDER]: UNSET } } }, async (page) => {
     await openMenu(page, MAIN)
-    same(await items(page), ['New tab', '-', 'Add to Favorites', '-', 'Mark Unread', ...WORKSPACE_ITEMS], 'the items of the main checkout')
+    same(await items(page), ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', ...WORKSPACE_ITEMS], 'the items of the main checkout')
     await page.keyboard.press('Escape')
     await openMenu(page, FOLDER)
     same(await items(page), LINKED_ITEMS, 'the items of the folder workspace')
@@ -230,7 +258,7 @@ const CASES = [
     await openMenu(page, AUTH)
     same(
       await items(page),
-      ['New tab', '-', 'Add to Favorites', '-', 'Mark Unread', 'Unmute Notifications', '-', 'Edit Details…', 'Unpin', '-', 'Open in Finder', 'Copy Path', 'Copy Name', 'Copy Auto-Name Error', '-', 'Delete'],
+      ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', 'Unmute Notifications', '-', 'Edit Details…', 'Unpin', '-', 'Open in Finder', 'Copy Path', 'Copy Name', 'Copy Auto-Name Error', '-', 'Delete'],
       'the items'
     )
     await recordCopies(page)
@@ -583,6 +611,175 @@ const CASES = [
     await asked(page, [['workspace.setPinned', { workspaceId: AUTH, pinned: true }], ['workspace.setMuted', { workspaceId: AUTH, muted: true }]], 'the requests, each made once')
   }],
 
+  ['sleep a workspace without descendants', { replies: { 'workspace.sleep': SLEPT } }, async (page) => {
+    // The stand-in host keeps no options, and the worker may take 110 s and more.
+    await page.evaluate(() => {
+      const { request } = window.orca.plugin
+      window.orca.plugin.request = (name, input, options) => {
+        if (name === 'workspace.sleep') window.sleepLimit = options?.timeoutMs
+        return request(name, input, options)
+      }
+    })
+    await openMenu(page, AUTH)
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await pick(page, 'Sleep')
+    same(await popovers(page), 0, 'open menus and questions')
+    await asked(page, [['workspace.sleep', { targets: [AUTH_TARGET] }]], 'the request')
+    same(await page.evaluate(() => window.sleepLimit), 120_000, 'the time limit of the request')
+    same(await footer(page), '', 'the message after it')
+    await readAgain(page, reads)
+  }],
+
+  ['Sleep is off in a workspace with nothing open', { replies: { 'workspace.sleep': SLEPT, 'tabs.load': { [ROUTER]: [{ ...TERMINAL, terminal: undefined }, FILE], [DOCS]: [CHAT] } } }, async (page) => {
+    const item = page.getByRole('menuitem', { name: 'Sleep', exact: true })
+    // Its terminal is asleep: the tab is still there, but the tree counts no live one.
+    await row(page, ROUTER).locator('.tabs-fold').waitFor({ state: 'attached' })
+    await openMenu(page, ROUTER)
+    same(await item.isDisabled(), true, 'the item of a workspace with a terminal asleep and a file')
+    await page.mouse.click(...(await middle(page, 'Sleep')))
+    same(await popovers(page), 1, 'the menu after a press on the item')
+    await keyTo(page, 'Hide')
+    await page.keyboard.press('ArrowDown')
+    same(await focused(page), 'Mark Unread', 'the focus after Down over the item')
+    await page.keyboard.press('Escape')
+    await openMenu(page, DOCS)
+    same(await item.isDisabled(), false, 'the item of a workspace with a chat')
+    await page.keyboard.press('Escape')
+    await asked(page, [], 'the requests')
+    // Without the tab list the panel cannot tell that nothing is open.
+    await page.getByRole('button', { name: 'Display options' }).click()
+    await page.getByRole('switch', { name: 'Tabs', exact: true }).click()
+    await page.keyboard.press('Escape')
+    await openMenu(page, ROUTER)
+    same(await item.isDisabled(), false, 'the item while the tabs are off')
+  }],
+
+  ['Sleep is not off when the tabs cannot be read', {}, async (page) => {
+    const item = page.getByRole('menuitem', { name: 'Sleep', exact: true })
+    await openMenu(page, ROUTER)
+    same(await item.isDisabled(), true, 'the item while the tabs are known')
+    await page.keyboard.press('Escape')
+    await refuse(page, 'tabs.load', 'moved')
+    await rereadTree(page)
+    await footerIs(page, 'Could not read tabs: moved')
+    await openMenu(page, ROUTER)
+    same(await item.isDisabled(), false, 'the item after the failed read')
+  }],
+
+  ['Sleep of a workspace with descendants by the mouse', { width: 800, replies: { 'workspace.sleep': SLEPT, 'workspace.menuState': { [AUTH]: { descendants: [GATEWAY, DOCS] } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    await page.getByRole('menuitem', { name: 'Sleep', exact: true }).hover()
+    same(await submenu(page), ['This Workspace', 'With Descendants (2)'], 'the submenu')
+    await pick(page, 'This Workspace')
+    same(await popovers(page), 0, 'open menus and questions')
+    const only = ['workspace.sleep', { targets: [AUTH_TARGET] }]
+    await asked(page, [only], 'the request for the workspace alone')
+    await openMenu(page, AUTH)
+    await pick(page, 'Sleep')
+    await pick(page, 'With Descendants (2)')
+    await asked(page, [only, ['workspace.sleep', { targets: [AUTH_TARGET], withDescendants: true }]], 'the request with the descendants')
+  }],
+
+  ['Sleep of a workspace with descendants by keys', { width: 800, replies: { 'workspace.sleep': SLEPT, 'workspace.menuState': { [AUTH]: { descendants: [DOCS] } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    await keyTo(page, 'Sleep')
+    await page.keyboard.press('ArrowRight')
+    same(await focused(page), 'This Workspace', 'the focus in the submenu')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await asked(page, [['workspace.sleep', { targets: [AUTH_TARGET], withDescendants: true }]], 'the request')
+  }],
+
+  ['a choice of Sleep is off when it has nothing to put to sleep', { width: 800, replies: { 'workspace.menuState': { [DOCS]: { descendants: [ROUTER, AUTH] }, [ROUTER]: { descendants: [DOCS] } } } }, async (page) => {
+    const choices = () => page.locator('.submenu button').evaluateAll((all) => all.map((el) => [el.textContent, el.disabled]))
+    await openMenu(page, DOCS)
+    await pick(page, 'Sleep')
+    same(await choices(), [['This Workspace', true], ['With Descendants (2)', false]], 'the choices when only a descendant has something open')
+    same(await focused(page), 'With Descendants (2)', 'the focus')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await openMenu(page, ROUTER)
+    await pick(page, 'Sleep')
+    same(await choices(), [['This Workspace', true], ['With Descendants (1)', true]], 'the choices when nothing is open')
+  }],
+
+  ['a sleep is shown until it ends, also over several requests, and a partial failure is told', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { descendants: [GATEWAY, DOCS] } } } }, async (page) => {
+    await holdSleeps(page)
+    const left = [{ workspaceId: DOCS, name: 'docs-site' }]
+    await openMenu(page, AUTH)
+    await pick(page, 'Sleep')
+    await pick(page, 'With Descendants (2)')
+    await endReloads(page)
+    const reads = await treeReads(page)
+    const requests = [['workspace.sleep', { targets: [AUTH_TARGET], withDescendants: true }], ['workspace.sleep', { targets: left }]]
+    await asked(page, requests.slice(0, 1), 'the first request')
+    same(await footer(page), 'Putting to sleep…', 'the message during the first request')
+    await endSleep(page, { failed: [{ name: 'api-gateway', reason: 'terminal_still_live' }], left })
+    await asked(page, requests, 'the requests')
+    same(await footer(page), 'Putting to sleep…', 'the message during the second request')
+    await endSleep(page, { failed: [{ name: 'docs-site', reason: 'timed out' }], left: [] })
+    await footerIs(page, 'Could not put to sleep “api-gateway”: terminal_still_live; “docs-site”: timed out')
+    same((await footer(page)).startsWith('error: '), true, 'the message is an error')
+    await readAgain(page, reads)
+    await asked(page, requests, 'the requests after the end, none repeated')
+  }],
+
+  ['a sleep under way is shown again after another action and after a failed read', {}, async (page) => {
+    await holdSleeps(page)
+    await openMenu(page, AUTH)
+    await pick(page, 'Sleep')
+    const sleep = ['workspace.sleep', { targets: [AUTH_TARGET] }]
+    await asked(page, [sleep], 'the request')
+    await row(page, GATEWAY).click()
+    await asked(page, [sleep, ['workspace.open', { workspaceId: GATEWAY }]], 'the requests after a click on another row')
+    same(await footer(page), 'Putting to sleep…', 'the message after another workspace was opened')
+    await refuse(page, 'tabs.load', 'moved')
+    await rereadTree(page)
+    await footerIs(page, 'Could not read tabs: moved')
+    await refuse(page, 'tabs.load', null)
+    await rereadTree(page)
+    await footerIs(page, 'Putting to sleep…')
+    same(await footer(page), 'Putting to sleep…', 'the message after the next good read')
+    await endSleep(page, SLEPT)
+    same(await footer(page), '', 'the message after the end')
+  }],
+
+  ['a sleep is shown until the last one ends, and its end leaves the failure of another', {}, async (page) => {
+    await holdSleeps(page)
+    let started = 0
+    const sleep = async () => {
+      await openMenu(page, AUTH)
+      await pick(page, 'Sleep')
+      await asked(page, Array(++started).fill(['workspace.sleep', { targets: [AUTH_TARGET] }]), 'the requests')
+    }
+    const failed = { failed: [{ name: 'feature/oauth-pkce', reason: 'terminal_still_live' }], left: [] }
+    const failure = 'error: Could not put to sleep “feature/oauth-pkce”: terminal_still_live'
+    await sleep()
+    await sleep()
+    await endSleep(page, SLEPT, 1)
+    same(await footer(page), 'Putting to sleep…', 'the message after the second sleep ended first')
+    await sleep()
+    await endSleep(page, failed, 1)
+    same(await footer(page), failure, 'the message after another sleep failed')
+    await sleep()
+    same(await footer(page), 'Putting to sleep…', 'the message after one more sleep started')
+    await endSleep(page, failed, 1)
+    await endSleep(page, SLEPT)
+    same(await footer(page), failure, 'the message after the last sleep ended well')
+  }],
+
+  ['a refused request for a sleep names the workspaces it was for', {}, async (page) => {
+    await refuse(page, 'workspace.sleep', 'Orca is away')
+    await openMenu(page, AUTH)
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await pick(page, 'Sleep')
+    await footerIs(page, 'Could not put to sleep “feature/oauth-pkce”: Orca is away')
+    await readAgain(page, reads)
+    await asked(page, [['workspace.sleep', { targets: [AUTH_TARGET] }]], 'the requests')
+  }],
+
   ['mark a workspace read', {}, async (page) => {
     await openMenu(page, GATEWAY)
     await pick(page, 'Mark Read')
@@ -633,7 +830,7 @@ const CASES = [
 
   ['unhide', { storage: { 'hidden:v1': [DOCS, MOBILE], collapsed: [] } }, async (page) => {
     await openMenu(page, `hidden:${DOCS}`)
-    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', '-', 'Mark Unread', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'the items of a hidden project')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', '-', 'Sleep', 'Mark Unread', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'the items of a hidden project')
     await pick(page, 'Unhide')
     same(await saved(page), [['hidden:v1', [MOBILE]]], 'what Unhide saves')
     same((await rowKeys(page, 'projects')).includes(DOCS), true, 'the project is in Projects again')
@@ -1085,10 +1282,10 @@ const CASES = [
     await openMenu(page, GATEWAY)
     await pick(page, 'Remove Project from Orca')
     await endReloads(page)
-    const reads = await page.evaluate(() => window.panelTest.calls.filter(([name]) => name === 'tree.load').length)
+    const reads = await treeReads(page)
     await press(page, 'Remove Project')
     await footerIs(page, reason)
-    await page.waitForFunction((reads) => window.panelTest.calls.filter(([name]) => name === 'tree.load').length > reads, reads, WAIT)
+    await readAgain(page, reads)
     await refuse(page, 'tree.load', 'Orca is away')
     await rereadTree(page)
     same(await footer(page), `error: ${reason}`, 'the message after a failed read')

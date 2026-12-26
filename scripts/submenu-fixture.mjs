@@ -1,4 +1,4 @@
-// Runs in the page of `menu-scenario.mjs`: a menu with several submenus, built as the panel builds its own. No product menu has two yet.
+// Runs in the page of `menu-scenario.mjs`: a menu with several submenus, built as the panel builds its own, with what its menus do not have together.
 import { buildPlainMenu, openPopover } from '../src/panel/menu'
 
 window.picked = []

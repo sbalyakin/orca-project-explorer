@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
-import type { WorkspaceTabs } from '../types'
-import { tabReader, terminalCloseNote } from './tab-rows'
+import type { TabKind, TreeNode, WorkspaceNode, WorkspaceTabs } from '../types'
+import { hasOpen, tabReader, terminalCloseNote } from './tab-rows'
 
 const tabs = (title: string): WorkspaceTabs => ({ w1: [{ kind: 'terminal', id: 't1', worktree: 'r1::/w1', title }] })
 
@@ -207,6 +207,19 @@ test('a tab Orca could not open loses its mark at the next read', async () => {
   reads[0]!.answer(pair('a'))
   await read
   assert.deepEqual(activeIds(panel.tabs), ['a'])
+})
+
+test('a workspace has something open with a live terminal, a chat or a page, not with a file or a terminal already asleep', () => {
+  const node = (workspaceId: string, rest: Partial<WorkspaceNode> = {}): WorkspaceNode => ({ kind: 'workspace', key: workspaceId, workspaceId, label: workspaceId, linked: true, attention: 'none', children: [], ...rest })
+  // The row of a project that only folds has the id of its main checkout, but not always its terminals.
+  const nodes: TreeNode[] = [{ kind: 'group', key: 'g', label: 'g', children: [node('main', { linked: false, children: [node('main', { terminals: 1 }), node('quiet')] })] }]
+  const tab = (kind: TabKind) => ({ quiet: [{ kind, id: 't', worktree: 'w', title: 't', ...(kind === 'terminal' ? { terminal: 'term_1' } : {}) }] })
+  assert.equal(hasOpen('main', nodes, {}), true)
+  assert.equal(hasOpen('quiet', nodes, {}), false)
+  assert.deepEqual((['chat', 'browser', 'file', 'terminal'] as const).map((kind) => hasOpen('quiet', nodes, tab(kind))), [true, true, false, false])
+  // What the panel cannot see may be open.
+  assert.equal(hasOpen('quiet', nodes, null), true)
+  assert.equal(hasOpen('not in the tree', nodes, {}), true)
 })
 
 test('the question before closing a terminal names what runs, when Orca can', () => {

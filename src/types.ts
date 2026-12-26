@@ -96,7 +96,15 @@ export type WorkspaceMenuState = {
   muted?: boolean
   /** Why Orca could not name the workspace by itself; absent also when there is no such error. */
   renameError?: string
+  /** The ids of the workspaces under it in Orca, at any depth, on the same host; empty without any. */
+  descendants?: string[]
 }
+
+/** A workspace to put to sleep, with the name a failure is told by. */
+export type SleepTarget = { workspaceId: string; name: string }
+
+/** `left` are the workspaces there was no time to try in this request; ask again with them. */
+export type SleepAnswer = { failed: { name: string; reason: string }[]; left: SleepTarget[] }
 
 /** One model an agent offers, as its own CLI lists it. */
 export type AgentModel = {

@@ -271,13 +271,25 @@ let footerOwner = 0
 let loadErrorOwner: number | null = null
 /** The last failed deletion; it is on screen while `footerOwner` is the same. */
 let deleteErrorOwner: number | null = null
+/** Whether no action or failure has its text in the footer. */
+let footerFree = true
+/** How many sleeps are under way; while there is one, the footer tells it whenever it has nothing else to say. */
+let sleeps = 0
 
 function showFooter(text: string, isError: boolean): number {
-  footerText.textContent = text
+  const shown = text || (sleeps > 0 ? 'Putting to sleep…' : '')
+  footerText.textContent = shown
   footer.classList.toggle('error', isError)
-  footer.hidden = text === ''
+  footer.hidden = shown === ''
+  footerFree = text === ''
   loadErrorOwner = null
   return ++footerOwner
+}
+
+function showSleep(started: boolean): void {
+  sleeps += started ? 1 : -1
+  // The end of a sleep takes away only its own message; its start, as any action, an older one too.
+  if (started || footerFree) showFooter('', false)
 }
 
 function clearFooter(owner = footerOwner): void {
@@ -603,19 +615,25 @@ function remarkTree(): boolean {
 
 /** No plugin event covers every opened, closed or renamed tab, so the list is read on a clock: about 4 of the 120 requests Orca allows per 10 s. */
 const TABS_POLL_MS = 3000
+/** Whether `state.tabs` is what Orca said last: when it is empty, that nothing is open. */
+let tabsKnown = false
 const { request: loadTabs, poll: pollTabs, open: showTabWhile } = tabReader({
   canRead: () => tabsShown() && document.visibilityState === 'visible',
   shown: tabsShown,
   read: () => orca.plugin.request('tabs.load'),
   current: () => state.tabs,
   record: (tabs) => {
+    tabsKnown = true
     const before = JSON.stringify([...panes])
     recordChats(panes, tabs)
     // A tab row reads its pane's mark directly, so it may change while the workspace's does not.
     if (JSON.stringify([...panes]) !== before && !remarkTree()) render()
   },
   draw: (tabs) => setState({ tabs }),
-  tell: (error) => flashRead(`Could not read tabs: ${errorText(error)}`),
+  tell: (error) => {
+    tabsKnown = false
+    return flashRead(`Could not read tabs: ${errorText(error)}`)
+  },
   clear: clearFooter
 })
 
@@ -728,14 +746,17 @@ const menus = rowMenus({
   run,
   showFooter,
   clearFooter,
+  showSleep,
   flash,
   showDeleteError: (error) => {
     deleteErrorOwner = flash(error)
   },
   reloadSoon,
+  knownTabs: () => (tabsKnown ? state.tabs : null),
   loadTabs,
   loadTitles,
   forgetTabs: () => {
+    tabsKnown = false
     // Without the list nothing would tell that a chat closed.
     recordChats(panes, {})
     setState({ tabs: {} })

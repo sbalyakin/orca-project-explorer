@@ -1,7 +1,7 @@
 // Opens the menus and forms of the panel and does what their items say: of a row, a tab, a group, `+`, the two settings
 // windows, and the menu that starts a terminal or an agent. `menu.ts`, `launcher.ts` and `options-menu.ts` draw them.
 import '../protocol'
-import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type TreeNode, type WorkspaceMenuState, type WorkspaceNode } from '../types'
+import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SleepAnswer, type SleepTarget, type TreeNode, type WorkspaceMenuState, type WorkspaceNode, type WorkspaceTabs } from '../types'
 import { agentLabel } from './agents'
 import { needsAgentText, type DisplayOptions } from './display'
 import { copyText } from './dom'
@@ -32,7 +32,7 @@ import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { retry } from './retry'
 import { canRename, projectOf, projectsOf, type Row, type RowMarks } from './rows'
-import { closeQuestion, terminalCloseNote, type RowNode, type TabNode } from './tab-rows'
+import { closeQuestion, hasOpen, terminalCloseNote, type RowNode, type TabNode } from './tab-rows'
 
 /** The settings the menus change. */
 type MenuSettings = Arrangement & { display: DisplayOptions }
@@ -58,10 +58,14 @@ export type RowMenusPanel = {
   /** Shows a message under the tree and returns its number, by which `clearFooter` takes away only this one. */
   showFooter: (text: string, isError: boolean) => number
   clearFooter: (owner: number) => void
+  /** Tells that a sleep has started (true) or ended, whatever its result. */
+  showSleep: (started: boolean) => void
   flash: (error: unknown) => void
   /** As `flash`, but a failed read of the tree, the tabs or the installed agents does not replace it. */
   showDeleteError: (error: unknown) => void
   reloadSoon: () => void
+  /** The open tabs; null while the panel does not read them or cannot. */
+  knownTabs: () => WorkspaceTabs | null
   loadTabs: () => Promise<void>
   loadTitles: (now: boolean) => void
   /** Drops the tab list and the marks that came from it. */
@@ -105,7 +109,7 @@ async function loadLast(agent: string): Promise<LastChoice | null> {
 
 export function rowMenus(panel: RowMenusPanel): RowMenus {
   const { treeEl, state, setState, saveSettings, projectsNodes, rowFor, cancelPress, toggleFavoriteKey, openWorkspace, openTab } = panel
-  const { run, showFooter, clearFooter, flash, showDeleteError, reloadSoon, loadTabs, loadTitles, forgetTabs } = panel
+  const { run, showFooter, clearFooter, showSleep, flash, showDeleteError, reloadSoon, knownTabs, loadTabs, loadTitles, forgetTabs } = panel
 
   /** Counts menus opened, so closing an older one (when a new one replaces it) does not unmark the new row. */
   let menuCount = 0
@@ -161,7 +165,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
   }
 
   /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
-  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, { pinned, muted, renameError }: WorkspaceMenuState): void {
+  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, { pinned, muted, renameError, descendants = [] }: WorkspaceMenuState): void {
     const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
     const groupMenu = canGroup
       ? projectGroupMenu(
@@ -172,6 +176,11 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
         )
       : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
     const { path, local } = node
+    const isAwake = (workspaceId: string): boolean => hasOpen(workspaceId, state().tree?.nodes ?? [], knownTabs())
+    const sleep = (withDescendants: boolean) => (): void => {
+      popover.close()
+      void sleepWorkspaces({ workspaceId: node.workspaceId, name: node.label }, withDescendants)
+    }
     const menu = buildRowMenu({
       onNewTab: () => {
         popover.close()
@@ -225,6 +234,19 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
                 else hideProjectKey(node.key)
               }
             }
+          }
+        : {}),
+      ...(isOpenable(node) && local
+        ? {
+            sleep:
+              descendants.length > 0
+                ? [
+                    { label: 'This Workspace', onPick: sleep(false), disabled: !isAwake(node.workspaceId) },
+                    { label: `With Descendants (${descendants.length})`, onPick: sleep(true), disabled: ![node.workspaceId, ...descendants].some(isAwake) }
+                  ]
+                : isAwake(node.workspaceId)
+                  ? { onPick: sleep(false) }
+                  : {}
           }
         : {}),
       ...(isOpenable(node)
@@ -322,6 +344,26 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
           })
     })
     const popover = openRowMenu(node, x, y, menu)
+  }
+
+  /** Puts a workspace, or it and all under it, to sleep without a question, as Orca does. One request may leave some for the next. */
+  async function sleepWorkspaces(target: SleepTarget, withDescendants: boolean): Promise<void> {
+    showSleep(true)
+    const failed: SleepAnswer['failed'] = []
+    let input: { targets: SleepTarget[]; withDescendants?: true } = { targets: [target], ...(withDescendants ? { withDescendants } : {}) }
+    while (input.targets.length > 0) {
+      const { targets } = input
+      const answer: SleepAnswer = await orca.plugin.request('workspace.sleep', input, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS }).catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error)
+        return { failed: targets.map(({ name }) => ({ name, reason })), left: [] }
+      })
+      failed.push(...answer.failed)
+      input = { targets: answer.left }
+    }
+    showSleep(false)
+    if (failed.length > 0) showDeleteError(new Error(`Could not put to sleep ${failed.map(({ name, reason }) => `“${name}”: ${reason}`).join('; ')}`))
+    // After a failure too: a sleep that ran out of time may still have happened.
+    reloadSoon()
   }
 
   function copy(text: string, what: 'path' | 'name' | 'error'): void {

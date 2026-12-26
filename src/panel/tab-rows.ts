@@ -142,6 +142,26 @@ export function shownTabs(node: TreeNode, tabs: TabsView): TabNode[] {
   return isOpenable(node) ? (tabs.byWorkspace[node.workspaceId] ?? []).filter(({ kind }) => !tabs.hidden?.has(kind)).map((tab) => tabNode(node, tab, tabs)) : []
 }
 
+/** The tree's row that opens this workspace. */
+function findWorkspace(nodes: readonly TreeNode[], workspaceId: string): WorkspaceNode | undefined {
+  for (const node of nodes) {
+    const found = isOpenable(node) && node.workspaceId === workspaceId ? node : findWorkspace(node.children, workspaceId)
+    if (found) return found
+  }
+  return undefined
+}
+
+/**
+ * Whether `Sleep` may have something to close in a workspace. `tabs` is null while the panel does not know them: like a workspace
+ * the tree does not have, that counts as open. A terminal counts by the live ones of the tree, since its tab stays when it sleeps.
+ */
+// shortcut: a chat already asleep counts as open, since the tab list does not tell it; read its sleep mark if Orca ever lists it
+export function hasOpen(workspaceId: string, nodes: readonly TreeNode[], tabs: WorkspaceTabs | null): boolean {
+  const node = findWorkspace(nodes, workspaceId)
+  if (!node || !tabs || node.terminals) return true
+  return (tabs[workspaceId] ?? []).some(({ kind }) => kind === 'chat' || kind === 'browser')
+}
+
 /** The list with `tabId` as its workspace's active tab; tabs that need no change stay the same objects. */
 function withActive(tabs: WorkspaceTabs, workspaceId: string, tabId: string): WorkspaceTabs {
   const list = tabs[workspaceId]

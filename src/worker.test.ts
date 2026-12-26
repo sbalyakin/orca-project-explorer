@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { parseOrcaJsonError } from './catalog/run'
-import type { OrcaLink } from './orca-link'
+import { orcaLink, type OrcaLink } from './orca-link'
 import { CHANGED_FILES_NOTE, type AgentLaunch, type ProjectTree } from './types'
 import * as main from './worker'
 
@@ -469,11 +469,57 @@ test('a list that cannot be read leaves out only its own part of the menu state'
 })
 
 test('the menu state of folder workspaces does not wait for the list of worktrees', async () => {
-  const { worker, calls, asked } = await mountLists(LISTS)
-  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false } })
-  assert.deepEqual(asked.map(([method]) => method), ['folderWorkspace.list', 'ui.get'])
+  const { worker, calls, asked } = await mountLists({ ...LISTS, 'worktree.lineageList': { workspaceLineage: {} } })
+  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false, descendants: [] } })
+  assert.deepEqual(asked.map(([method]) => method).sort(), ['folderWorkspace.list', 'ui.get', 'worktree.lineageList'])
   assert.deepEqual(calls, [])
   await worker.deactivate()
+})
+
+/** `main` has the child `fix`, under it is the folder workspace `f1`, and under that `notes`; `stale` was linked to `main` when another worktree had its path. */
+const FAMILY: Record<string, unknown> = {
+  'worktree.list': {
+    worktrees: [
+      { id: 'r1::/ws/app', instanceId: 'i-main', identity: { key: 'wt2:local:main' }, hostId: 'local', displayName: 'app' },
+      { id: 'r1::/ws/fix', instanceId: 'i-fix', identity: { key: 'wt2:local:fix' }, hostId: 'local', displayName: 'fix/tax', parentWorktreeId: 'r1::/ws/app' },
+      { id: 'r2::/ws/notes', instanceId: 'i-notes', hostId: 'local', displayName: 'notes', parentWorktreeId: null },
+      { id: 'r1::/ws/stale', instanceId: 'i-new', hostId: 'local', displayName: 'stale', parentWorktreeId: null },
+      { id: 'r1::/ws/far', instanceId: 'i-far', hostId: 'ssh:box', displayName: 'far', parentWorktreeId: 'r1::/ws/app' }
+    ]
+  },
+  'folderWorkspace.list': { folderWorkspaces: [{ id: 'f1', name: 'drafts', connectionId: null }, { id: 'f2', name: 'remote drafts', connectionId: 'box' }] },
+  'worktree.lineageList': {
+    lineage: {},
+    workspaceLineage: {
+      'folder:f1': { childWorkspaceKey: 'folder:f1', parentWorkspaceKey: 'worktree:r1::/ws/fix' },
+      'folder:f2': { childWorkspaceKey: 'folder:f2', parentWorkspaceKey: 'worktree:r1::/ws/fix' },
+      'worktree:r2::/ws/notes': { childWorkspaceKey: 'worktree:r2::/ws/notes', childInstanceId: 'i-notes', parentWorkspaceKey: 'folder:f1' },
+      'worktree:r1::/ws/stale': { childWorkspaceKey: 'worktree:r1::/ws/stale', childInstanceId: 'i-old', parentWorkspaceKey: 'worktree:r1::/ws/app' }
+    }
+  }
+}
+
+test('the menu state names the descendants by both kinds of parent links, by the ids of the panel', async () => {
+  const { worker } = await mountLists(FAMILY)
+  const descendants = async (...workspaceIds: string[]) => {
+    const state = await worker.request('workspace.menuState', { workspaceIds })
+    return workspaceIds.map((id) => state[id]!.descendants)
+  }
+  assert.deepEqual(await descendants('identity:wt2:local:main', 'r2::/ws/notes'), [['identity:wt2:local:fix', 'folder:f1', 'r2::/ws/notes'], []])
+  // Alone, so that only the links tell that the other list is needed too.
+  assert.deepEqual(await descendants('identity:wt2:local:fix'), [['folder:f1', 'r2::/ws/notes']])
+  assert.deepEqual(await descendants('folder:f1'), [['r2::/ws/notes']])
+  await worker.deactivate()
+})
+
+test('without the parent links or a list they need the menu state has no descendants', async () => {
+  for (const missing of ['worktree.lineageList', 'worktree.list', 'folderWorkspace.list']) {
+    const { worker } = await mountLists(Object.fromEntries(Object.entries(FAMILY).filter(([name]) => name !== missing)))
+    const workspaceIds = ['identity:wt2:local:main', 'folder:f1']
+    const state = await worker.request('workspace.menuState', { workspaceIds })
+    for (const id of workspaceIds) assert.equal(state[id]!.descendants, undefined, `${id} without ${missing}`)
+    await worker.deactivate()
+  }
 })
 
 test('a pin goes to worktree.set and keeps the parent; a folder workspace has a call of its own', async () => {
@@ -529,6 +575,112 @@ test('a refused or timed out pin or mute answers the reason of Orca and is not r
     assert.deepEqual(calls, [])
     await worker.deactivate()
   }
+})
+
+/** A worker on the family above whose `worktree.sleep` answers by the selector; `slept` has the sleeps asked for with their time limits, `ended` the ones that have ended. */
+async function mountSleep(sleep: (worktree: string) => unknown, lists = FAMILY) {
+  const slept: [unknown, number | undefined][] = []
+  const ended: string[] = []
+  const mounted = await mountLinked(refuse, host(), async (method, params, timeoutMs) => {
+    if (method !== 'worktree.sleep') {
+      if (!(method in lists)) throw new Error(`${method} was refused`)
+      return lists[method]
+    }
+    assert.equal(slept.length, ended.length, 'a sleep began before the one before it ended')
+    slept.push([params, timeoutMs])
+    await new Promise((done) => setTimeout(done, 0))
+    ended.push(String(params.worktree))
+    return sleep(String(params.worktree))
+  })
+  return { ...mounted, slept, ended }
+}
+const FIX = { workspaceId: 'identity:wt2:local:fix', name: 'fix/tax' }
+const quiet = () => ({ chatFailed: false, receipts: [] })
+
+test('sleep is one internal call with the time limit of a deletion', async () => {
+  const { worker, calls, slept } = await mountSleep(quiet, {})
+  const targets = [{ workspaceId: 'folder:f1', name: 'drafts' }]
+  assert.deepEqual(await worker.request('workspace.sleep', { targets: [FIX] }), { failed: [], left: [] })
+  await worker.request('workspace.sleep', { targets })
+  await worker.request('workspace.sleep', { targets: [{ workspaceId: 'r2::/ws/notes', name: 'notes' }] })
+  assert.deepEqual(slept, [
+    [{ worktree: 'identity:wt2:local:fix' }, 110_000],
+    [{ worktree: 'folder:f1' }, 110_000],
+    [{ worktree: 'id:r2::/ws/notes' }, 110_000]
+  ])
+  assert.deepEqual(calls, [])
+  await worker.deactivate()
+})
+
+test('the time limit of a sleep reaches the client of Orca', async () => {
+  const limits: unknown[] = []
+  class RecordedClient {
+    async call(method: string, _params: unknown, { timeoutMs }: { timeoutMs: number }) {
+      limits.push([method, timeoutMs])
+      return { result: {} }
+    }
+  }
+  const { worker } = await mountLinked(refuse, host(), orcaLink(() => RecordedClient).runtime)
+  await worker.request('workspace.sleep', { targets: [FIX] })
+  await worker.request('workspace.setPinned', { workspaceId: FIX.workspaceId, pinned: true })
+  assert.deepEqual(limits, [['worktree.sleep', 110_000], ['worktree.set', 10_000]])
+  await worker.deactivate()
+})
+
+test('a sleep with descendants finds them anew and takes one workspace after another; a failed one does not stop the rest', async () => {
+  const { worker, ended } = await mountSleep((worktree) => {
+    if (worktree === 'folder:f1') throw new Error('terminal_still_live')
+    return quiet()
+  })
+  assert.deepEqual(await worker.request('workspace.sleep', { targets: [FIX], withDescendants: true }), { failed: [{ name: 'drafts', reason: 'terminal_still_live' }], left: [] })
+  assert.deepEqual(ended, ['identity:wt2:local:fix', 'folder:f1', 'id:r2::/ws/notes'])
+  await worker.deactivate()
+})
+
+test('a sleep whose chats Orca could not stop is a failure', async () => {
+  const { worker } = await mountSleep(() => ({ chatFailed: true, receipts: [] }))
+  assert.deepEqual((await worker.request('workspace.sleep', { targets: [FIX] })).failed, [{ name: 'fix/tax', reason: 'Orca could not confirm that its chats stopped' }])
+  await worker.deactivate()
+})
+
+test('a sleep that runs out of time says that it may still happen, is not repeated, and the next workspace has its turn', async () => {
+  const { worker, calls, ended } = await mountSleep((worktree) => {
+    if (worktree === FIX.workspaceId) throw Object.assign(new Error('Timed out waiting for the Orca runtime to respond.'), { code: 'runtime_timeout' })
+    return quiet()
+  })
+  assert.deepEqual((await worker.request('workspace.sleep', { targets: [FIX], withDescendants: true })).failed, [
+    { name: 'fix/tax', reason: 'Orca did not answer in time and may still put it to sleep, so the tree is read again to show what happened' }
+  ])
+  assert.deepEqual(ended, ['identity:wt2:local:fix', 'folder:f1', 'id:r2::/ws/notes'])
+  assert.deepEqual(calls, [])
+  await worker.deactivate()
+})
+
+test('one request starts no sleep that could outlast it: the rest is left for the next one', async () => {
+  const { now } = Date
+  let time = 1_000_000
+  Date.now = () => time
+  try {
+    const { worker, ended } = await mountSleep(() => {
+      time += 5000
+      return quiet()
+    })
+    const left = [{ workspaceId: 'folder:f1', name: 'drafts' }, { workspaceId: 'r2::/ws/notes', name: 'notes' }]
+    assert.deepEqual(await worker.request('workspace.sleep', { targets: [FIX], withDescendants: true }), { failed: [], left })
+    assert.deepEqual(ended, ['identity:wt2:local:fix'])
+    assert.deepEqual(await worker.request('workspace.sleep', { targets: left }), { failed: [], left: left.slice(1) })
+    assert.deepEqual(ended, ['identity:wt2:local:fix', 'folder:f1'])
+    await worker.deactivate()
+  } finally {
+    Date.now = now
+  }
+})
+
+test('nothing is put to sleep when the descendants cannot be read', async () => {
+  const { worker, slept } = await mountSleep(quiet, {})
+  await assert.rejects(() => worker.request('workspace.sleep', { targets: [FIX], withDescendants: true }), /Could not read the descendants from Orca/)
+  assert.deepEqual(slept, [])
+  await worker.deactivate()
 })
 
 /** Runs `body` in an empty home folder, so the person's own Orca shortcuts are not read. */

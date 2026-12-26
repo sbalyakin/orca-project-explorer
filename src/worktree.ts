@@ -4,7 +4,7 @@ import { callOrCli, mayHaveHappened, type OrcaLink } from './orca-link'
 import { CHANGED_FILES_NOTE } from './types'
 
 /** Below `DELETE_REQUEST_TIMEOUT_MS`, so the panel still gets the worker's reason. */
-const DELETE_TIMEOUT_MS = 110_000
+export const DELETE_TIMEOUT_MS = 110_000
 
 /** Turns a `workspace.list` id into the `--worktree` selector `orca` accepts. */
 export function worktreeSelector(workspaceId: string): string {

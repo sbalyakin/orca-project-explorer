@@ -40,6 +40,7 @@ const PANEL_ICONS = {
   bellOff: 'BellOff',
   mute: 'BellMinus',
   unmute: 'BellRing',
+  sleep: 'Moon',
   trash: 'Trash2',
   arrowUp: 'ArrowUp',
   arrowDown: 'ArrowDown',

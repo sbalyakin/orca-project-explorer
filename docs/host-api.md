@@ -1,6 +1,6 @@
 # What a plugin can ask Orca for
 
-Read this before you answer "can the plugin do X?" or plan a menu item that changes a workspace or a project. Read from the installed Orca 1.4.263 on 2026-11-19; the method list in Orca's `~/Space/Development/_external/orca/docs/reference/plugin-host-api.md` is unchanged through the checkout of 2026-12-09 (installed 1.4.300), and the only manifest additions since are `whenHidden`, path icons (both used) and `contributes.mcpServers` (1.4.276, no use for a tree); not run on the live panel except where it says so. Orca's own source is not needed for this.
+Read this before you answer "can the plugin do X?" or plan a menu item that changes a workspace or a project. Read from the installed Orca 1.4.263 on 2026-11-19; the method list in Orca's `~/Space/Development/_external/orca/docs/reference/plugin-host-api.md` is unchanged through the checkout of 2026-12-09 (installed 1.4.300), and the only manifest additions since are `whenHidden`, path icons (both used) and `contributes.mcpServers` (1.4.276, no use for a tree); not run on the live panel except where it says so.
 
 ## Host methods (`orca.host.call`)
 
@@ -52,7 +52,7 @@ Checked 2026-11-18 on the CLI help and the bundle; the CLI rows were not run on 
 | Remove Project from Orca | Internal `repo.rm` `{repo: "id:<repoId>"}` → `{removed: true}`; tried live 2026-12-26 on Orca 1.4.323 with a throwaway repository, effects and why not the CLI in `menu.md` |
 | Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide` |
 | Project groups (create, rename, delete, move a project) | No host method, no CLI. Internal `projectGroup.list/create/update/delete/moveProject` † |
-| Sleep | Internal `worktree.sleep` `{worktree}` †; one workspace per call |
+| Sleep | Internal `worktree.sleep` `{worktree}`, one workspace per call (`workspace-calls.md`) |
 | Pin | Internal `worktree.set` `{worktree, isPinned}` (`workspace-calls.md`). Tabs: `session.tabs.setTabProps` (`tab-calls.md`) |
 | Mute Notifications | Internal `ui.setWorkspaceNotificationMuted` `{worktreeId, muted}` (`workspace-calls.md`) |
 | Open in New Window, Move to Window | Internal `window.claim`, `window.release`, `window.focus` † |

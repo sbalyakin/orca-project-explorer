@@ -173,6 +173,8 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
 export type RowMenuOptions = {
   onNewTab: () => void
   onNewWorkspace?: () => void
+  /** Present for an openable workspace on this Mac: adds `Sleep` below a separator, plain or, with a list, as a submenu; without `onPick` it is off. */
+  sleep?: { onPick?: () => void } | readonly SubmenuEntry[]
   /** Present for an openable workspace: adds `Mark Read` (when unread) or `Mark Unread` below a separator. */
   markRead?: { unread: boolean; onToggle: () => void }
   /** Present for an ungrouped project row in `Group by: None`: adds `New group from project` below a separator. */
@@ -209,7 +211,7 @@ export type RowMenuOptions = {
 
 /** The menu of a project or worktree row: plain items, laid out like Orca's popup menu. */
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
-  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, markRead, mute, onEdit, pin, onReveal, onCopyPath, onCopyName, onCopyRenameError, onDelete, onRemoveProject } = options
+  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, onReveal, onCopyPath, onCopyName, onCopyRenameError, onDelete, onRemoveProject } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
   const top: PlainEntry[] = [['add', labels.tab, onNewTab]]
   if (onNewWorkspace) top.push(['branch', labels.workspace, onNewWorkspace])
@@ -220,6 +222,7 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   if (favorite) place.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', favorite.onToggle])
   if (hidden) place.push([hidden.active ? 'eye' : 'eye-off', hidden.active ? 'Unhide' : 'Hide', hidden.onToggle])
   const attention: PlainEntry[] = []
+  if (sleep) attention.push(['sleep', 'Sleep', 'length' in sleep ? sleep : (sleep.onPick ?? null)])
   if (markRead) attention.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', markRead.onToggle])
   if (mute) attention.push([mute.active ? 'unmute' : 'mute', mute.active ? 'Unmute Notifications' : 'Mute Notifications', mute.onToggle])
   const details: PlainEntry[] = []
@@ -366,26 +369,27 @@ function colorSwatches(role: 'menuitemradio' | 'radio'): { swatch: HTMLButtonEle
   })
 }
 
-/** An item's icon, text and what it does: an action, or the submenu it opens; true at the end makes it red. */
-type PlainEntry = readonly [IconName, string, (() => void) | readonly SubmenuEntry[], boolean?]
+/** An item's icon, text and what it does: an action, the submenu it opens, or null for an item that is off; true at the end makes it red. */
+type PlainEntry = readonly [IconName, string, (() => void) | readonly SubmenuEntry[] | null, boolean?]
 
 /** A menu of plain items and submenus, with a separator between groups; an empty group is skipped. */
 export function buildPlainMenu(...groups: (readonly PlainEntry[])[]): HTMLElement {
   const menu = el('div', 'menu')
   menu.setAttribute('role', 'menu')
   const submenus: Submenu[] = []
-  const makeItem = ([name, text, action, destructive]: PlainEntry): HTMLElement => {
+  const makeItem = ([name, text, action, destructive]: PlainEntry): HTMLButtonElement => {
     const item = el('button', destructive ? 'menu-item destructive' : 'menu-item')
     item.type = 'button'
     item.setAttribute('role', 'menuitem')
     const label = el('span', 'launch-label')
     label.textContent = text
     item.append(icon(name), label)
-    if (typeof action === 'function') item.addEventListener('click', action)
+    if (action === null) item.disabled = true
+    else if (typeof action === 'function') item.addEventListener('click', action)
     else submenus.push({ item, entries: action })
     return item
   }
-  const items: HTMLElement[] = []
+  const items: HTMLButtonElement[] = []
   for (const group of groups) {
     if (group.length === 0) continue
     if (items.length > 0) {
@@ -395,8 +399,13 @@ export function buildPlainMenu(...groups: (readonly PlainEntry[])[]): HTMLElemen
     }
     const made = group.map(makeItem)
     menu.append(...made)
-    items.push(...made)
+    // A disabled button takes no focus, so the keys pass over it.
+    items.push(...made.filter((item) => !item.disabled))
   }
+  // A press on an item that is off falls on the menu itself and would take the focus out of it, and the keys with it.
+  menu.addEventListener('mousedown', (event) => {
+    if (event.target === menu) event.preventDefault()
+  })
   items[0].dataset.autofocus = ''
   handleMenuKeys(menu, items)
   if (submenus.length > 0) addSubmenus(items, submenus)

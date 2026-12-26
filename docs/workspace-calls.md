@@ -21,7 +21,25 @@ One workspace has up to three names, and each call takes its own:
 - Pin: `isPinned` in both lists.
 - Mute: `ui.get` → `ui.notificationsMutedByWorktree`, `{<key>: true}`. An unmuted workspace is absent, so an absent key means "not muted" only when the map itself came.
 - Naming error: `firstAgentMessageRenameError` in both lists, null or absent without one. None was seen on a live workspace: the field and its type are read from the bundle.
-- The three calls took 1 to 6 ms each with 29 worktrees (`ui.get` answers 60 KB). They run side by side, and a failed one leaves out only its own fields. A list that holds none of the asked workspaces is not read, so it cannot delay the menu. Only `worktree.list` has a command to fall back on (`orca worktree list`).
+- Descendants: from the parent links below. They need the links and every list the links lead to; without one of these the field is absent.
+- The two lists and `ui.get` took 1 to 6 ms each with 29 worktrees (`ui.get` answers 60 KB). The calls run side by side, and a failed one leaves out only its own fields. A list is read only when it holds an asked workspace or, by the links, something under one, so it cannot delay the menu for nothing. Only `worktree.list` has a command to fall back on (`orca worktree list`).
+
+## Parent links
+
+- A parent that is a worktree: `parentWorktreeId` in `worktree.list`.
+- A parent that is a folder workspace leaves that field null. The link is only in `worktree.lineageList` `{}` → `workspaceLineage`, keyed by the child's workspace key (`worktree:<id>`, `folder:<uuid>`), with `parentWorkspaceKey` inside. `lineage` beside it holds the worktree parents.
+- `childInstanceId` in such a record names the child's `instanceId`. Another one means an earlier worktree at the same path, and Orca ignores the record (read in its source, 2026-12-26), so the plugin does too.
+- Orca refuses a loop, and deleting a parent removes the link from its children. `descendantsOf` (`src/lineage.ts`) ends on a loop anyway.
+
+## Sleep
+
+- `worktree.sleep` `{worktree}` works for every kind of workspace and took about 0.1 s with a terminal. No command does it.
+- It answers `{worktreeId, chatFailed, receipts}`. The `stoppedSessionIds` in a receipt was empty although the terminal's process had stopped, so it proves nothing.
+- `chatFailed: true` means Orca could not confirm that a chat stopped, while the terminals may have; the plugin tells it as a failure (read in Orca's source, not seen live).
+- An unknown workspace is refused: `selector_not_found`.
+- A slept terminal stays in `terminal.list` with `connected: false`, and its tab stays too, maybe with its handle. So open terminals are counted by `status.terminalCount` of the host's `workspace.list`, which has only live ones (read in Orca's source).
+- One sleep has the 110 s of a deletion, not the 10 s of other calls: how long a slow stop takes was not seen.
+  - A panel request can wait 120 s at most, less than two such sleeps. So a request begins another sleep only in its first 5 s (`START_WINDOW_MS`) and answers the rest as `left`; the panel asks again for those. At 0.1 s each, one request is enough for dozens.
 
 ## Pin
 

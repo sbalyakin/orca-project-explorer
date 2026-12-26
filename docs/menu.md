@@ -33,8 +33,11 @@ Menu 288 px + flyout 416 px do not fit side by side in the usual sidebar, so "ov
 
 ## Workspace items from Orca's own menu (user request 2026-12-26)
 
-- Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; read mark, mute; `Edit Details…`, `Pin`; `Open in Finder` and the copies; the red items last.
+- Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; `Sleep`, read mark, mute; `Edit Details…`, `Pin`; `Open in Finder` and the copies; the red items last.
 - `Pin`/`Unpin` is Orca's pin; the plugin's `Favorites` is separate, and neither changes the other. `Mute Notifications`/`Unmute Notifications` has Orca's icons, unlike those of the read mark. The tree shows neither state. The calls: `workspace-calls.md`.
+- `Sleep` closes what is open in the workspace, without a question, as in Orca. Absent on another host (not tried there).
+  - With descendants: a submenu, `This Workspace` and `With Descendants (N)`. The worker finds them again at the click. Unread links leave the plain item.
+  - Off when nothing is open: no live terminal, chat or page. What the panel cannot know (`Tabs` off or unreadable, no row in the tree) counts as open. A chat already asleep does too: the tab list does not tell it.
 - `Copy Name` copies the workspace's own name. A main checkout is labelled with its project's name, so the tree carries the other one as `name`.
 - `Copy Auto-Name Error` stands only on a workspace whose automatic name failed, and copies Orca's text.
 - What the items name is read when the menu opens (`workspace.menuState`), not with the tree, which is read every 5 s.
