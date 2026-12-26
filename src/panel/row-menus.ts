@@ -27,7 +27,7 @@ import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, projectIcon } from './icons'
 import { buildLauncher, type LauncherChoice } from './launcher'
 import { manualOrderBucket } from './manual-order'
-import { buildCloseConfirm, buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRowMenu, buildTabMenu, buildUnsavedConfirm, openPopover, type Popover } from './menu'
+import { buildCloseConfirm, buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRemoveProjectConfirm, buildRowMenu, buildTabMenu, buildUnsavedConfirm, openPopover, type Popover } from './menu'
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { retry } from './retry'
@@ -266,6 +266,14 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             onDelete: () => {
               popover.close()
               showDeleteConfirm(node, x, y)
+            }
+          }
+        : {}),
+      ...(isProjectRow(node) && local
+        ? {
+            onRemoveProject: () => {
+              popover.close()
+              showRemoveProjectConfirm(node, x, y)
             }
           }
         : {}),
@@ -568,6 +576,21 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             showDeleteConfirm(node, x, y, text.slice(text.indexOf(CHANGED_FILES_NOTE)))
           }
         )
+      }
+    })
+    const popover = openRowMenu(node, x, y, dialog)
+  }
+
+  /** Asks, then makes Orca forget the project. Its saved settings stay, as for any project that leaves the tree (`docs/decisions.md`). */
+  function showRemoveProjectConfirm(node: WorkspaceNode, x: number, y: number): void {
+    const dialog = buildRemoveProjectConfirm({
+      name: node.label,
+      onCancel: () => popover.close(),
+      onConfirm: () => {
+        popover.close()
+        const owner = showFooter('Removing project…', false)
+        // Read again after a failure too: a removal that ran out of time may still have happened.
+        orca.plugin.request('project.remove', { workspaceId: node.workspaceId }).then(() => clearFooter(owner), showDeleteError).then(reloadSoon)
       }
     })
     const popover = openRowMenu(node, x, y, dialog)

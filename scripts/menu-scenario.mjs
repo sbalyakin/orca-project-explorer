@@ -111,6 +111,9 @@ const rereadAgents = (page) =>
 /** Lets the timers the panel has started without a delay run. */
 const timers = (page) => page.evaluate(() => new Promise((done) => setTimeout(done)))
 
+/** Lets the reload end that the pointer entering the panel has started: its last read starts after 300 ms, so before this timer. Then only an action asks for `tree.load`. */
+const endReloads = (page) => page.evaluate(() => new Promise((done) => setTimeout(done, 400)))
+
 const footerIs = (page, text) => page.waitForFunction((text) => document.querySelector('.footer-text').textContent === text, text, WAIT)
 
 /** [name, options of `openPanel`, steps] */
@@ -118,16 +121,16 @@ const CASES = [
   // ------------------------------------------------------------ items
   ['the menu of a project', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
     await openMenu(page, GATEWAY)
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', 'Mark Read', '-', 'Copy Path', 'Open in Finder'], 'a project with one checkout')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', 'Mark Read', '-', 'Copy Path', 'Open in Finder', '-', 'Remove Project from Orca'], 'a project with one checkout')
     same(await page.locator('.row.selected.menu-target').evaluateAll((rows) => rows.map((el) => el.dataset.key)), [GATEWAY], 'the row of the menu')
     same(await focused(page), 'New tab', 'the focus')
     await page.keyboard.press('Escape')
     await openMenu(page, 'demo:web-platform')
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Copy Path', 'Open in Finder'], 'a project with worktrees')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Copy Path', 'Open in Finder', '-', 'Remove Project from Orca'], 'a project with worktrees')
     await page.keyboard.press('Escape')
     await row(page, DOCS).hover()
     await row(page, DOCS).locator('.more').click()
-    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', 'Mark Unread', '-', 'Copy Path', 'Open in Finder'], 'a project in the only group, by its button')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', 'Mark Unread', '-', 'Copy Path', 'Open in Finder', '-', 'Remove Project from Orca'], 'a project in the only group, by its button')
   }],
 
   ['the menu of a linked worktree', {}, async (page) => {
@@ -372,7 +375,7 @@ const CASES = [
 
   ['unhide', { storage: { 'hidden:v1': [DOCS, MOBILE], collapsed: [] } }, async (page) => {
     await openMenu(page, `hidden:${DOCS}`)
-    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', 'Mark Unread', '-', 'Copy Path', 'Open in Finder'], 'the items of a hidden project')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', 'Mark Unread', '-', 'Copy Path', 'Open in Finder', '-', 'Remove Project from Orca'], 'the items of a hidden project')
     await pick(page, 'Unhide')
     same(await saved(page), [['hidden:v1', [MOBILE]]], 'what Unhide saves')
     same((await rowKeys(page, 'projects')).includes(DOCS), true, 'the project is in Projects again')
@@ -567,6 +570,60 @@ const CASES = [
     same(await footer(page), '', 'the message after Dismiss')
     await rereadAgents(page)
     same(await footer(page), 'error: No agents', 'the message after the next failed read')
+  }],
+
+  ['a question before a project is removed', {}, async (page) => {
+    const text = 'Orca forgets the project. Its files and worktrees stay on disk. Its running terminals are stopped.'
+    await openMenu(page, GATEWAY)
+    same(await page.locator('.popover .menu-item.destructive').allTextContents(), ['Remove Project from Orca'], 'the red items')
+    await pick(page, 'Remove Project from Orca')
+    same(await question(page), ['Remove “api-gateway” from Orca?', text, 'Cancel', 'Remove Project'], 'the question')
+    same(await focused(page), 'Cancel', 'the focus')
+    await page.keyboard.press('Enter')
+    same(await popovers(page), 0, 'questions after Cancel')
+    await openMenu(page, 'demo:web-platform')
+    await pick(page, 'Remove Project from Orca')
+    same((await question(page))[0], 'Remove “web-platform” from Orca?', 'the question about a project with worktrees')
+    await page.keyboard.press('Escape')
+    same(await popovers(page), 0, 'questions after Escape')
+    await asked(page, [], 'the requests after both')
+  }],
+
+  ['remove a project', { storage: { 'favorites:v1': [GATEWAY], 'groups:v1': [TEAM], 'hidden:v1': [MOBILE], 'manualOrder:v1': { folder: [], flat: [GATEWAY, DOCS] } } }, async (page) => {
+    await page.evaluate((key) => {
+      const { panelTest, orca } = window
+      const { request } = orca.plugin
+      const without = (nodes) => nodes.filter((node) => node.key !== key).map((node) => ({ ...node, children: without(node.children) }))
+      orca.plugin.request = (name, input, options) => {
+        // Not `tree.status`: that is the read by the panel's timer.
+        if (name === 'project.remove') panelTest.replies['tree.load'] = { nodes: without(panelTest.replies['tree.load'].nodes) }
+        return request(name, input, options)
+      }
+    }, GATEWAY)
+    await openMenu(page, `fav:${GATEWAY}`)
+    await pick(page, 'Remove Project from Orca')
+    await endReloads(page)
+    await press(page, 'Remove Project')
+    await row(page, `fav:${GATEWAY}`).waitFor({ state: 'detached' })
+    await asked(page, [['project.remove', { workspaceId: GATEWAY }]], 'the request')
+    same(await footer(page), '', 'the message after the removal')
+    same(await saved(page), [], 'the changed settings')
+  }],
+
+  ['a failed removal of a project is shown and the tree is read again', {}, async (page) => {
+    const reason = 'Could not remove the project: repo_not_found'
+    await refuse(page, 'project.remove', reason)
+    await openMenu(page, GATEWAY)
+    await pick(page, 'Remove Project from Orca')
+    await endReloads(page)
+    const reads = await page.evaluate(() => window.panelTest.calls.filter(([name]) => name === 'tree.load').length)
+    await press(page, 'Remove Project')
+    await footerIs(page, reason)
+    await page.waitForFunction((reads) => window.panelTest.calls.filter(([name]) => name === 'tree.load').length > reads, reads, WAIT)
+    await refuse(page, 'tree.load', 'Orca is away')
+    await rereadTree(page)
+    same(await footer(page), `error: ${reason}`, 'the message after a failed read')
+    await asked(page, [['project.remove', { workspaceId: GATEWAY }]], 'the requests')
   }],
 
   // ------------------------------------------------------------ opening and closing

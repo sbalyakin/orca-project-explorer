@@ -18,7 +18,7 @@ import { agentSessionId, closeTab, loadTabs, parseTabAgents, renameTab, setTabCo
 import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
 import { revealFile } from './reveal'
-import { deleteWorkspace, setWorkspaceUnread } from './worktree'
+import { deleteWorkspace, removeProject, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
 import type { AgentText, ProjectTree } from './types'
 
@@ -182,6 +182,15 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
 
   orca.panels.handle('workspace.delete', async ({ workspaceId, force }) => {
     await deleteWorkspace(link, requireId(workspaceId, 'workspaceId'), force === true)
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('project.remove', async ({ workspaceId }) => {
+    const id = requireId(workspaceId, 'workspaceId')
+    const { workspaces } = await orca.host.call('workspace.list', {})
+    const projectId = workspaces.find((workspace) => workspace.id === id)?.projectId
+    if (!projectId) throw new Error('Orca no longer lists this project')
+    await removeProject(link, projectId)
     return { ok: true as const }
   })
 

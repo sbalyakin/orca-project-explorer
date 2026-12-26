@@ -1,6 +1,6 @@
 // Workspace metadata commands of the `orca` CLI that have no plugin host method.
 import { endedError } from './catalog/run'
-import { callOrCli, type OrcaLink } from './orca-link'
+import { callOrCli, mayHaveHappened, type OrcaLink } from './orca-link'
 import { CHANGED_FILES_NOTE } from './types'
 
 /** Below `DELETE_REQUEST_TIMEOUT_MS`, so the panel still gets the worker's reason. */
@@ -45,5 +45,16 @@ export async function deleteWorkspace(link: OrcaLink, workspaceId: string, force
   await link.cli(deleteWorktreeArgs(workspaceId, force), 'Could not delete workspace', DELETE_TIMEOUT_MS).catch((error: Error) => {
     const ended = endedError(error, DELETE_TIMEOUT_MS)
     throw new Error(ended === error ? deleteFailureText(error.message) : `Could not delete workspace: ${ended.message}`)
+  })
+}
+
+/** Makes Orca forget a project. Without a fallback: why not `orca project setup-delete` is in `docs/menu.md`. */
+export async function removeProject(link: OrcaLink, projectId: string): Promise<void> {
+  await link.runtime('repo.rm', { repo: `id:${projectId}` }).catch((error: Error) => {
+    throw new Error(
+      mayHaveHappened(error)
+        ? 'Orca did not answer in time and may still remove the project. The tree is read again to show what happened.'
+        : `Could not remove the project: ${error.message}`
+    )
   })
 }

@@ -49,6 +49,7 @@ Checked 2026-11-18 on the CLI help and the bundle; the CLI rows were not run on 
 | Parent & Children | CLI `--parent-worktree <selector>` / `--no-parent` |
 | Move to Status | CLI `--workspace-status <id>` (defaults `todo`, `in-progress`, `in-review`, `completed`) |
 | Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. A worktree with changes is refused with the generic code `runtime_error` and the message `Failed to delete worktree at <path>. <git status --short lines>` (the first line loses its leading space); `deleteFailureText` matches that text, and only then the panel offers `Force Delete` (`--force`). Orca's toast also offers force only for refusals it recognises (`canForceDelete`); unknown errors are a plain error toast (bundle `delete-worktree-failure-toast-*.js`, checked 2026-12-09). Time limits: see `Deletion time limits` below |
+| Remove Project from Orca | Internal `repo.rm` `{repo: "id:<repoId>"}` → `{removed: true}`; tried live 2026-12-26 on Orca 1.4.323 with a throwaway repository, effects and why not the CLI in `menu.md` |
 | Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide` |
 | Project groups (create, rename, delete, move a project) | No host method, no CLI. Internal `projectGroup.list/create/update/delete/moveProject` † |
 | Sleep | Internal `worktree.sleep` `{worktree}` †; one workspace per call |

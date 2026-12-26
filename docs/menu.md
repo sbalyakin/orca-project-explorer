@@ -36,6 +36,15 @@ Menu 288 px + flyout 416 px do not fit side by side in the usual sidebar, so "ov
 - On every project and worktree row, between separators (user request 2026-12-25). A folding project row gives its main checkout's folder.
 - `Open in Finder` selects the folder in its parent (`open -R`, `src/reveal.ts`), as Orca's `Open in` → Finder does (`showItemInFolder` in `app.asar`, read 2026-12-25). Absent for a workspace on another host.
 
+## `Remove Project from Orca` (2026-12-26)
+
+Red, last on a project row, also one that only folds. Absent on another host: `repo.rm` was not tried there.
+
+- What `repo.rm` does (tried live 2026-12-26, Orca 1.4.323, throwaway repository): the repository, its untracked files and its linked worktrees stay on disk and in git; the project's running terminals are stopped. It took 0.3 s. An unknown project is refused: `repo_not_found`. The question says both what stays and what stops.
+- A failed call has no fallback. `orca project setup-delete` also removes a project, but takes a setup id and without `--force` refuses while the project has open terminals or saved workspace details (`--help`, Orca 1.4.323, 2026-12-26; not tried live).
+- After a timeout or a connection lost midway (`mayHaveHappened` in `src/orca-link.ts`) Orca may still be removing it: the call is not repeated, the tree is read again and the message says so.
+- The project's saved settings (favorites, group, order, `Hidden`) stay, as for any project that leaves the tree (`decisions.md`, `Rejected`).
+
 ## The `Move to group` submenu (2026-12-10)
 
 Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-10). Not checked live yet.

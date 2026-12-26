@@ -338,6 +338,47 @@ test('a deletion that fails for another reason answers that reason alone', async
   assert.equal(await deletionError(missingCommand), 'the orca command was not found')
 })
 
+test('removing a project is one internal call for the project of the workspace', async () => {
+  const runtime: unknown[] = []
+  const { worker, calls } = await mountLinked(() => '', host(), async (method, params) => void runtime.push([method, params]))
+  assert.deepEqual(await worker.request('project.remove', { workspaceId: 'w1' }), { ok: true })
+  assert.deepEqual(runtime, [['repo.rm', { repo: 'id:p1' }]])
+  await assert.rejects(() => worker.request('project.remove', { workspaceId: 'gone' }), /Orca no longer lists this project/)
+  assert.equal(runtime.length, 1)
+  assert.equal(calls.length, 0)
+  await worker.deactivate()
+})
+
+/** Why removing a project failed, as the panel gets it, when Orca answered the one call with this error. */
+async function removalError(error: Error): Promise<string> {
+  let asked = 0
+  const { worker, calls } = await mountLinked(() => '', host(), async () => {
+    asked++
+    throw error
+  })
+  const reason = await worker.request('project.remove', { workspaceId: 'w1' }).then(() => 'removed', (failure: Error) => failure.message)
+  assert.deepEqual([asked, calls.length], [1, 0])
+  await worker.deactivate()
+  return reason
+}
+
+test('a refused removal of a project answers the reason of Orca', async () => {
+  assert.equal(await removalError(Object.assign(new Error('repo_not_found'), { code: 'repo_not_found' })), 'Could not remove the project: repo_not_found')
+})
+
+test('a removal of a project that runs out of time is not repeated and says that the tree is read again', async () => {
+  const timeout = Object.assign(new Error('Timed out waiting for the Orca runtime to respond.'), { code: 'runtime_timeout' })
+  assert.equal(await removalError(timeout), 'Orca did not answer in time and may still remove the project. The tree is read again to show what happened.')
+})
+
+test('a removal of a project whose connection is lost midway says that it may still happen; a failure to connect does not', async () => {
+  const unavailable = (message: string) => Object.assign(new Error(message), { code: 'runtime_unavailable' })
+  for (const message of ['Orca closed the connection before responding.', 'The Orca runtime changed while the request was in flight.']) {
+    assert.match(await removalError(unavailable(message)), /may still remove the project\. The tree is read again/)
+  }
+  assert.equal(await removalError(unavailable('Could not connect to Orca.')), 'Could not remove the project: Could not connect to Orca.')
+})
+
 test('marking read or unread is an internal call; a folder workspace goes to the CLI', async () => {
   const runtime: unknown[] = []
   const { worker, calls } = await mountLinked(() => '', host(), async (method, params) => void runtime.push([method, params]))

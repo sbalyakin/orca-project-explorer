@@ -25,6 +25,13 @@ export async function readList(link: OrcaLink, noun: 'agent' | 'project', fallba
   return Array.isArray(result?.[`${noun}s`]) ? JSON.stringify({ result }) : link.cli([noun, 'list', '--json'], fallback)
 }
 
+/** Whether Orca may have made the change of a failed runtime call or still be making it, so it must not be asked for twice. */
+export function mayHaveHappened(error: unknown): boolean {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }
+  // A failure to connect has the same code, `runtime_unavailable`, and only the message tells them apart.
+  return code === 'runtime_timeout' || (code === 'runtime_unavailable' && /closed the connection before responding|changed while the request was in flight/.test(String(message)))
+}
+
 /**
  * A change made by the runtime call an `orca` command makes itself, without starting that command: about 50 ms less.
  * The method is internal, so when it fails the command is asked, which also words Orca's refusals; then the answer is null.
@@ -33,11 +40,7 @@ export async function callOrCli(link: OrcaLink, method: string, params: Record<s
   try {
     return await link.runtime(method, params)
   } catch (error) {
-    // Orca may have made the change or still be making it, so it must not be asked for twice.
-    const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }
-    if (code === 'runtime_timeout') throw error
-    // A failure to connect has the same code, `runtime_unavailable`, and only the message tells them apart.
-    if (code === 'runtime_unavailable' && /closed the connection before responding|changed while the request was in flight/.test(String(message))) throw error
+    if (mayHaveHappened(error)) throw error
     await link.cli(args, fallback)
     return null
   }

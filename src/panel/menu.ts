@@ -196,6 +196,8 @@ export type RowMenuOptions = {
   onEdit?: () => void
   /** Present for a linked worktree or non-root folder workspace: adds a red `Delete` item below a separator. */
   onDelete?: () => void
+  /** Present for a project row on this Mac: adds a red `Remove Project from Orca` item below a separator. */
+  onRemoveProject?: () => void
   /** The item texts; the `+` button's menu says "Create new …". */
   labels?: { tab: string; workspace: string }
 }
@@ -204,7 +206,7 @@ export type RowMenuOptions = {
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   const menu = el('div', 'menu')
   menu.setAttribute('role', 'menu')
-  const { onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, markRead, favorite, hidden, onCopyPath, onReveal, onEdit, onDelete } = options
+  const { onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, markRead, favorite, hidden, onCopyPath, onReveal, onEdit, onDelete, onRemoveProject } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
   type Entry = readonly [
     'add' | 'branch' | 'bell' | 'bellOff' | 'star' | 'eye' | 'eye-off' | 'edit' | 'trash' | 'folderPlus' | 'folderInput' | 'folderOutput' | 'copy' | 'open',
@@ -228,6 +230,7 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   const edit: Entry[] = []
   if (onEdit) edit.push(['edit', 'Edit Details…', () => onEdit()])
   if (onDelete) edit.push(['trash', 'Delete', () => onDelete(), true])
+  if (onRemoveProject) edit.push(['trash', 'Remove Project from Orca', () => onRemoveProject(), true])
   const makeItem = ([name, text, onPress, destructive, submenu]: Entry): HTMLElement => {
     const item = el('button', destructive ? 'menu-item destructive' : 'menu-item')
     item.type = 'button'
@@ -583,6 +586,19 @@ export function buildDeleteConfirm({ name, failure, onConfirm, onCancel }: Delet
     note: failure ?? 'Removes a Git worktree from git and disk (branch kept), or removes a folder workspace from Orca, and stops its sessions.',
     noteClass: failure === undefined ? 'confirm-text' : 'confirm-text confirm-failure',
     confirmLabel: failure === undefined ? 'Delete' : 'Force Delete',
+    onConfirm,
+    onCancel
+  })
+}
+
+/** Confirmation popover before Orca forgets a project. */
+export function buildRemoveProjectConfirm({ name, onConfirm, onCancel }: { name: string; onConfirm: () => void; onCancel: () => void }): HTMLElement {
+  return buildConfirm({
+    ariaLabel: `Remove ${name} from Orca`,
+    title: `Remove “${name}” from Orca?`,
+    note: 'Orca forgets the project. Its files and worktrees stay on disk. Its running terminals are stopped.',
+    noteClass: 'confirm-text',
+    confirmLabel: 'Remove Project',
     onConfirm,
     onCancel
   })
