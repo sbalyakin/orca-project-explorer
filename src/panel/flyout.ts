@@ -1,4 +1,4 @@
-// Where a flyout (the agent setup, the project list, the `Move to group` submenu) goes beside the menu.
+// Where a flyout (the agent setup, the project list, a submenu of the row menu) goes beside the menu.
 // A plugin cannot draw outside its frame, so all of it stays inside the panel.
 
 /** Gap kept between a popover and the panel edge. */
@@ -15,7 +15,7 @@ export function agentFlyoutWidth(viewport: number): number {
   return Math.min(AGENT_FLYOUT_WIDTH, viewport - 2 * FLYOUT_EDGE)
 }
 
-/** A content-sized flyout (the `Move to group` submenu): its content's width, narrowed to the panel. */
+/** A content-sized flyout (a submenu of the row menu): its content's width, narrowed to the panel. */
 export function fitFlyoutWidth(content: number, viewport: number): number {
   return Math.min(content, viewport - 2 * FLYOUT_EDGE)
 }

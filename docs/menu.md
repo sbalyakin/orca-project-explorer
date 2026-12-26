@@ -1,6 +1,6 @@
 # The right-click menu
 
-It copies Orca's new-tab menu (search, icon row, agent rows with a chevron segment, setup flyout). Checked against a screenshot of Orca 1.4.261 on 2026-11-17 (installed now: 1.4.321). Rows are in `tree.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
+It copies Orca's new-tab menu (search, icon row, agent rows with a chevron segment, setup flyout). Checked against a screenshot of Orca 1.4.261 on 2026-11-17 (installed now: 1.4.321). Rows are in `tree.md`, submenus in `submenus.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
 
 ## Orca sources to compare with
 
@@ -44,16 +44,6 @@ Red, last on a project row, also one that only folds. Absent on another host: `r
 - A failed call has no fallback. `orca project setup-delete` also removes a project, but takes a setup id and without `--force` refuses while the project has open terminals or saved workspace details (`--help`, Orca 1.4.323, 2026-12-26; not tried live).
 - After a timeout or a connection lost midway (`mayHaveHappened` in `src/orca-link.ts`) Orca may still be removing it: the call is not repeated, the tree is read again and the message says so.
 - The project's saved settings (favorites, group, order, `Hidden`) stay, as for any project that leaves the tree (`decisions.md`, `Rejected`).
-
-## The `Move to group` submenu (2026-12-10)
-
-Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-10). Not checked live yet.
-
-- Opens on mouse hover over `Move to group` (`pointermove`, as the agent chevron), on click, `Enter` and `Right`. `Left` and `Escape` close it and return focus to the item. Opened by hover it takes no focus; a click or key then moves focus into it.
-- Width: its content (`.popover.submenu`, `max-content`; `fitFlyoutWidth`), not the agent flyout's 416 px, so it usually fits right of the menu. Same `placeFlyout` rules and top as the agent flyout.
-- When it would still cover the menu (`flyoutCovers` with the measured width), hover does not open it and it gets a `Back` row on top, as the agent flyout's back arrow.
-- Rows are plain group names, no icon. The item shows a right chevron and keeps the hover wash (`.menu-item.open`) while the submenu is open.
-- Entering another item of the menu closes it after 250 ms (`SUBMENU_GRACE_MS`, `row-menus.ts`) unless the pointer is then over the submenu, so a diagonal path across the next item keeps it open.
 
 ## The `New group` form (2026-12-10)
 

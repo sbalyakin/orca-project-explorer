@@ -27,7 +27,7 @@ import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, projectIcon } from './icons'
 import { buildLauncher, type LauncherChoice } from './launcher'
 import { manualOrderBucket } from './manual-order'
-import { buildCloseConfirm, buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildMoveToGroupMenu, buildRemoveProjectConfirm, buildRowMenu, buildTabMenu, buildUnsavedConfirm, openPopover, type Popover } from './menu'
+import { buildCloseConfirm, buildDeleteConfirm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildTabMenu, buildUnsavedConfirm, openPopover, type Popover } from './menu'
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { retry } from './retry'
@@ -78,9 +78,6 @@ export type RowMenus = {
   showProjectSettings: (anchor: HTMLElement) => void
   showOptions: (anchor: HTMLElement) => void
 }
-
-/** How long the `Move to group` submenu stays open after the pointer enters another item of its menu. */
-const SUBMENU_GRACE_MS = 250
 
 /** Orca took 137 to 163 ms (measured 2026-12-24). */
 const MARK_DELAY_MS = 500
@@ -133,7 +130,6 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
           new Set(projectsOf(state().tree?.nodes ?? []).map((project) => project.key))
         )
       : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
-    let submenuCloseTimer = 0
     const { path, local } = node
     const menu = buildRowMenu({
       onNewTab: () => {
@@ -158,49 +154,13 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
         : {}),
       ...(groupMenu.moveToGroups.length > 0
         ? {
-            moveToGroup: {
-              onOpen: (anchor, byHover) => {
-                window.clearTimeout(submenuCloseTimer)
-                const open = popover.flyoutElement()
-                if (open) {
-                  // Already open: a click, Enter or Right moves the keyboard into it.
-                  if (!byHover) open.querySelector<HTMLElement>('[data-autofocus]')?.focus()
-                  return
-                }
-                const submenu = (showBack: boolean): HTMLElement =>
-                  buildMoveToGroupMenu({
-                    groups: groupMenu.moveToGroups.map((group) => ({ id: group.id, name: group.name })),
-                    onPick: (groupId) => {
-                      popover.close()
-                      moveProjectToGroupId(node.key, groupId)
-                    },
-                    onBack: () => popover.closeFlyout(true),
-                    showBack
-                  })
-                const plain = submenu(false)
-                const covers = popover.flyoutCovers(popover.measureFlyout(plain))
-                // Over the menu it would hide the item under the pointer, so only a click or a key opens it then.
-                if (byHover && covers) return
-                anchor.classList.add('open')
-                anchor.setAttribute('aria-expanded', 'true')
-                popover.flyout(
-                  anchor,
-                  covers ? submenu(true) : plain,
-                  () => {
-                    anchor.classList.remove('open')
-                    anchor.setAttribute('aria-expanded', 'false')
-                  },
-                  { fit: true, focus: !byHover }
-                )
-              },
-              onHoverOther: () => {
-                window.clearTimeout(submenuCloseTimer)
-                // A short grace, so a diagonal path from the item to the submenu across the next item keeps it open.
-                submenuCloseTimer = window.setTimeout(() => {
-                  if (!popover.flyoutElement()?.matches(':hover')) popover.closeFlyout()
-                }, SUBMENU_GRACE_MS)
+            moveToGroup: groupMenu.moveToGroups.map((group) => ({
+              label: group.name,
+              onPick: () => {
+                popover.close()
+                moveProjectToGroupId(node.key, group.id)
               }
-            }
+            }))
           }
         : {}),
       ...(!isHiddenCopy(node.key) && !isInFavoriteGroup(parentKey)
@@ -286,7 +246,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }
           })
     })
-    const popover = openRowMenu(node, x, y, menu, () => window.clearTimeout(submenuCloseTimer))
+    const popover = openRowMenu(node, x, y, menu)
   }
 
   function copyPath(path: string): void {

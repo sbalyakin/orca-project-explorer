@@ -27,10 +27,10 @@ export type Popover = {
 }
 
 const EDGE = FLYOUT_EDGE
-let closeCurrent: (() => void) | null = null
+let current: Popover | null = null
 
 export function closePopover(): void {
-  closeCurrent?.()
+  current?.close()
 }
 
 /** Opens the menu at a point, kept inside the panel; one at a time. */
@@ -142,8 +142,8 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
     else close()
   }
   const close = (): void => {
-    if (closeCurrent !== close) return
-    closeCurrent = null
+    if (current !== popover) return
+    current = null
     closeFlyout()
     document.removeEventListener('pointerdown', onPointerDown, true)
     document.removeEventListener('keydown', onKeyDown, true)
@@ -153,12 +153,7 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
     frame.remove()
     options.onClose()
   }
-  closeCurrent = close
-  document.addEventListener('pointerdown', onPointerDown, true)
-  document.addEventListener('keydown', onKeyDown, true)
-  window.addEventListener('blur', close)
-  window.addEventListener('resize', close)
-  return {
+  const popover: Popover = {
     close,
     flyout,
     closeFlyout: (restoreFocus) => closeFlyout(restoreFocus),
@@ -166,6 +161,12 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
     measureFlyout,
     flyoutElement: () => flyoutFrame
   }
+  current = popover
+  document.addEventListener('pointerdown', onPointerDown, true)
+  document.addEventListener('keydown', onKeyDown, true)
+  window.addEventListener('blur', close)
+  window.addEventListener('resize', close)
+  return popover
 }
 
 /** `onNewWorkspace` is absent for a linked worktree, whose menu has New tab only. */
@@ -178,12 +179,8 @@ export type RowMenuOptions = {
   onNewGroup?: () => void
   /** Present for a grouped project row in `Group by: None`: adds `Remove from group` below a separator. */
   onRemoveFromGroup?: () => void
-  /**
-   * Present for a project row in `Group by: None` when target groups exist: adds `Move to group` below a separator.
-   * `onOpen` runs on click, Enter, Right (`byHover` false) and on mouse hover (true); `onHoverOther` when the pointer
-   * enters another item of this menu.
-   */
-  moveToGroup?: { onOpen: (anchor: HTMLElement, byHover: boolean) => void; onHoverOther: () => void }
+  /** Present for a project row in `Group by: None` when target groups exist: adds the `Move to group` submenu with them below a separator. */
+  moveToGroup?: readonly SubmenuEntry[]
   /** Present for a project or worktree row, except a project inside a favorited group: adds `Add to Favorites` / `Remove from Favorites` below a separator. */
   favorite?: { active: boolean; onToggle: () => void }
   /** Present for a project row: adds `Hide` (outside Hidden) or `Unhide` (inside Hidden) below a separator. */
@@ -204,71 +201,25 @@ export type RowMenuOptions = {
 
 /** The menu of a project or worktree row: plain items, laid out like Orca's popup menu. */
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
-  const menu = el('div', 'menu')
-  menu.setAttribute('role', 'menu')
-  const { onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, markRead, favorite, hidden, onCopyPath, onReveal, onEdit, onDelete, onRemoveProject } = options
+  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, markRead, favorite, hidden, onCopyPath, onReveal, onEdit, onDelete, onRemoveProject } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
-  type Entry = readonly [
-    'add' | 'branch' | 'bell' | 'bellOff' | 'star' | 'eye' | 'eye-off' | 'edit' | 'trash' | 'folderPlus' | 'folderInput' | 'folderOutput' | 'copy' | 'open',
-    string,
-    (item: HTMLElement) => void,
-    boolean?,
-    boolean?
-  ]
-  const top: Entry[] = [['add', labels.tab, () => options.onNewTab()]]
-  if (onNewWorkspace) top.push(['branch', labels.workspace, () => onNewWorkspace()])
-  const bottom: Entry[] = []
-  if (onNewGroup) bottom.push(['folderPlus', 'New group from project', () => onNewGroup()])
-  if (onRemoveFromGroup) bottom.push(['folderOutput', 'Remove from group', () => onRemoveFromGroup()])
-  if (moveToGroup) bottom.push(['folderInput', 'Move to group', (item) => moveToGroup.onOpen(item, false), false, true])
-  if (favorite) bottom.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', () => favorite.onToggle()])
-  if (hidden) bottom.push([hidden.active ? 'eye' : 'eye-off', hidden.active ? 'Unhide' : 'Hide', () => hidden.onToggle()])
-  if (markRead) bottom.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', () => markRead.onToggle()])
-  const paths: Entry[] = []
-  if (onCopyPath) paths.push(['copy', 'Copy Path', () => onCopyPath()])
-  if (onReveal) paths.push(['open', 'Open in Finder', () => onReveal()])
-  const edit: Entry[] = []
-  if (onEdit) edit.push(['edit', 'Edit Details…', () => onEdit()])
-  if (onDelete) edit.push(['trash', 'Delete', () => onDelete(), true])
-  if (onRemoveProject) edit.push(['trash', 'Remove Project from Orca', () => onRemoveProject(), true])
-  const makeItem = ([name, text, onPress, destructive, submenu]: Entry): HTMLElement => {
-    const item = el('button', destructive ? 'menu-item destructive' : 'menu-item')
-    item.type = 'button'
-    item.setAttribute('role', 'menuitem')
-    if (submenu) item.setAttribute('aria-haspopup', 'menu')
-    const label = el('span', 'launch-label')
-    label.textContent = text
-    item.append(icon(name), label, ...(submenu ? [icon('chevron')] : []))
-    item.addEventListener('click', () => onPress(item))
-    if (submenu) {
-      item.addEventListener('keydown', (event) => {
-        if (event.key === 'ArrowRight') {
-          event.preventDefault()
-          onPress(item)
-        }
-      })
-      // Moving, not entering: rows sliding under a resting pointer must not open the submenu.
-      item.addEventListener('pointermove', (event) => {
-        if (event.pointerType === 'mouse') moveToGroup?.onOpen(item, true)
-      })
-    } else if (moveToGroup) item.addEventListener('pointerenter', () => moveToGroup.onHoverOther())
-    return item
-  }
-  const items: HTMLElement[] = []
-  for (const group of [top, bottom, paths, edit]) {
-    if (group.length === 0) continue
-    if (items.length > 0) {
-      const separator = el('div', 'menu-separator')
-      separator.setAttribute('role', 'separator')
-      menu.append(separator)
-    }
-    const made = group.map(makeItem)
-    menu.append(...made)
-    items.push(...made)
-  }
-  items[0].dataset.autofocus = ''
-  handleMenuKeys(menu, items)
-  return menu
+  const top: PlainEntry[] = [['add', labels.tab, onNewTab]]
+  if (onNewWorkspace) top.push(['branch', labels.workspace, onNewWorkspace])
+  const bottom: PlainEntry[] = []
+  if (onNewGroup) bottom.push(['folderPlus', 'New group from project', onNewGroup])
+  if (onRemoveFromGroup) bottom.push(['folderOutput', 'Remove from group', onRemoveFromGroup])
+  if (moveToGroup) bottom.push(['folderInput', 'Move to group', moveToGroup])
+  if (favorite) bottom.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', favorite.onToggle])
+  if (hidden) bottom.push([hidden.active ? 'eye' : 'eye-off', hidden.active ? 'Unhide' : 'Hide', hidden.onToggle])
+  if (markRead) bottom.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', markRead.onToggle])
+  const paths: PlainEntry[] = []
+  if (onCopyPath) paths.push(['copy', 'Copy Path', onCopyPath])
+  if (onReveal) paths.push(['open', 'Open in Finder', onReveal])
+  const edit: PlainEntry[] = []
+  if (onEdit) edit.push(['edit', 'Edit Details…', onEdit])
+  if (onDelete) edit.push(['trash', 'Delete', onDelete, true])
+  if (onRemoveProject) edit.push(['trash', 'Remove Project from Orca', onRemoveProject, true])
+  return buildPlainMenu(top, bottom, paths, edit)
 }
 
 /** The keys of a plain menu: Up and Down move between `items` and stop at the ends, Left calls `onLeft` if given, Tab closes. */
@@ -401,20 +352,23 @@ function colorSwatches(role: 'menuitemradio' | 'radio'): { swatch: HTMLButtonEle
   })
 }
 
-type PlainEntry = readonly [IconName, string, () => void]
+/** An item's icon, text and what it does: an action, or the submenu it opens; true at the end makes it red. */
+type PlainEntry = readonly [IconName, string, (() => void) | readonly SubmenuEntry[], boolean?]
 
-/** A menu of plain items, with a separator between groups; an empty group is skipped. */
-function buildPlainMenu(...groups: (readonly PlainEntry[])[]): HTMLElement {
+/** A menu of plain items and submenus, with a separator between groups; an empty group is skipped. */
+export function buildPlainMenu(...groups: (readonly PlainEntry[])[]): HTMLElement {
   const menu = el('div', 'menu')
   menu.setAttribute('role', 'menu')
-  const makeItem = ([name, text, onPress]: PlainEntry): HTMLElement => {
-    const item = el('button', 'menu-item')
+  const submenus: Submenu[] = []
+  const makeItem = ([name, text, action, destructive]: PlainEntry): HTMLElement => {
+    const item = el('button', destructive ? 'menu-item destructive' : 'menu-item')
     item.type = 'button'
     item.setAttribute('role', 'menuitem')
     const label = el('span', 'launch-label')
     label.textContent = text
     item.append(icon(name), label)
-    item.addEventListener('click', onPress)
+    if (typeof action === 'function') item.addEventListener('click', action)
+    else submenus.push({ item, entries: action })
     return item
   }
   const items: HTMLElement[] = []
@@ -431,48 +385,149 @@ function buildPlainMenu(...groups: (readonly PlainEntry[])[]): HTMLElement {
   }
   items[0].dataset.autofocus = ''
   handleMenuKeys(menu, items)
+  if (submenus.length > 0) addSubmenus(items, submenus)
   return menu
 }
 
-export type MoveToGroupOptions = {
-  groups: readonly { id: string; name: string }[]
-  onPick: (groupId: string) => void
-  onBack: () => void
-  /** The submenu covers the menu, so a mouse needs a visible way back to it: a `Back` row on top. */
-  showBack: boolean
+/** `checked` is present for a choice of a list: true for the one in force. */
+export type SubmenuEntry = 'separator' | { label: string; onPick: () => void; checked?: boolean; disabled?: boolean }
+
+type Submenu = { item: HTMLElement; entries: readonly SubmenuEntry[] }
+
+/** How long a submenu stays open after the pointer enters another item of its menu. */
+const SUBMENU_GRACE_MS = 250
+
+/** Opens and closes the submenus of a menu with these `items`, by hover, click and keys; how is in `docs/submenus.md`. */
+function addSubmenus(items: readonly HTMLElement[], submenus: readonly Submenu[]): void {
+  let closeTimer = 0
+  let open: Submenu | null = null
+
+  const show = (submenu: Submenu, byHover: boolean, focus = !byHover): void => {
+    window.clearTimeout(closeTimer)
+    closeTimer = 0
+    const popover = current
+    if (!popover) return
+    if (open === submenu) {
+      // Already open: a click, Enter or Right moves the keyboard into it.
+      if (focus) popover.flyoutElement()?.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+      return
+    }
+    const { item, entries } = submenu
+    const build = (showBack: boolean): HTMLElement => buildSubmenu(entries, showBack, () => popover.closeFlyout(true))
+    const plain = build(false)
+    const covers = popover.flyoutCovers(popover.measureFlyout(plain))
+    // Over the menu it would hide the item under the pointer, so only a click or a key opens it then.
+    if (byHover && covers) return
+    item.classList.add('open')
+    item.setAttribute('aria-expanded', 'true')
+    popover.flyout(
+      item,
+      covers ? build(true) : plain,
+      () => {
+        open = null
+        item.classList.remove('open')
+        item.setAttribute('aria-expanded', 'false')
+      },
+      { fit: true, focus }
+    )
+    // After the line above, which closes the submenu that was open.
+    open = submenu
+  }
+
+  /** Closes the open submenu unless the pointer is over it or its item; over another submenu's item it opens that one. */
+  const settle = (): void => {
+    closeTimer = 0
+    const frame = current?.flyoutElement()
+    if (!open || !frame || frame.matches(':hover')) return
+    const under = submenus.find(({ item }) => item.matches(':hover'))
+    if (under === open) return
+    const hadFocus = frame.contains(document.activeElement)
+    current?.closeFlyout(hadFocus)
+    if (under) show(under, true, hadFocus)
+  }
+
+  const settleSoon = (): void => {
+    window.clearTimeout(closeTimer)
+    // A short grace, so a diagonal path from the item to the submenu across the next item keeps it open.
+    closeTimer = window.setTimeout(settle, SUBMENU_GRACE_MS)
+  }
+
+  for (const submenu of submenus) {
+    const { item } = submenu
+    item.setAttribute('aria-haspopup', 'menu')
+    item.append(icon('chevron'))
+    item.addEventListener('click', () => show(submenu, false))
+    item.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowRight') return
+      event.preventDefault()
+      show(submenu, false)
+    })
+    // Moving, not entering: rows sliding under a resting pointer must not open the submenu.
+    item.addEventListener('pointermove', (event) => {
+      if (event.pointerType !== 'mouse') return
+      if (!open || open === submenu) show(submenu, true)
+      else if (closeTimer === 0) settleSoon()
+    })
+  }
+  for (const item of items) {
+    item.addEventListener('pointerenter', settleSoon)
+    // The focus is still in the menu, on any item, when the submenu was opened by hover or has nothing to pick.
+    item.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' || !open) return
+      event.preventDefault()
+      current?.closeFlyout(true)
+    })
+  }
 }
 
-/** Submenu for `Move to group`: existing target groups as plain name rows, like Orca's submenus. */
-export function buildMoveToGroupMenu(options: MoveToGroupOptions): HTMLElement {
+/** The content of a submenu. `showBack`: it covers its menu, so a mouse needs a visible way back to it: a `Back` row on top. */
+function buildSubmenu(entries: readonly SubmenuEntry[], showBack: boolean, onBack: () => void): HTMLElement {
   const menu = el('div', 'menu')
   menu.setAttribute('role', 'menu')
-  const items: HTMLButtonElement[] = []
-  for (const group of options.groups) {
-    const item = el('button', 'menu-item')
-    item.type = 'button'
-    item.setAttribute('role', 'menuitem')
-    const label = el('span', 'launch-label')
-    label.textContent = group.name
-    item.append(label)
-    item.addEventListener('click', () => options.onPick(group.id))
-    items.push(item)
+  const addSeparator = (): void => {
+    const separator = el('div', 'menu-separator')
+    separator.setAttribute('role', 'separator')
+    menu.append(separator)
   }
-  if (options.showBack) {
+  if (showBack) {
     const back = el('button', 'menu-item')
     back.type = 'button'
     back.tabIndex = -1
     back.setAttribute('aria-label', 'Back to menu')
-    const label = el('span', 'launch-label')
-    label.textContent = 'Back'
-    back.append(icon('back'), label)
-    back.addEventListener('click', () => options.onBack())
-    const separator = el('div', 'menu-separator')
-    separator.setAttribute('role', 'separator')
-    menu.append(back, separator)
+    back.append(icon('back'), el('span', 'launch-label', 'Back'))
+    back.addEventListener('click', onBack)
+    menu.append(back)
+    addSeparator()
   }
-  menu.append(...items)
+  const items: HTMLElement[] = []
+  for (const entry of entries) {
+    if (entry === 'separator') {
+      addSeparator()
+      continue
+    }
+    const { label, onPick, checked, disabled = false } = entry
+    const item = el('button', 'menu-item')
+    item.type = 'button'
+    item.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemradio')
+    if (checked !== undefined) {
+      item.setAttribute('aria-checked', String(checked))
+      item.append(el('span', checked ? 'sort-radio on' : 'sort-radio'))
+    }
+    item.append(el('span', 'launch-label', label))
+    item.disabled = disabled
+    item.addEventListener('click', onPick)
+    menu.append(item)
+    // A disabled button takes no focus, so the keys pass over it.
+    if (!disabled) items.push(item)
+  }
   if (items.length > 0) items[0].dataset.autofocus = ''
-  handleMenuKeys(menu, items, () => options.onBack())
+  // A press on a disabled item or a separator would take the focus out of the submenu, and the keys with it.
+  menu.addEventListener('mousedown', (event) => event.preventDefault())
+  // Enter still held after it opened the submenu must not pick the entry that got the focus.
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.repeat) event.preventDefault()
+  })
+  handleMenuKeys(menu, items, onBack)
   return menu
 }
 

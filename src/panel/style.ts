@@ -426,7 +426,7 @@ html.dark .menu-item:hover, html.dark .menu-item:focus-visible { background: rgb
 .menu-item.open { background: rgb(0 0 0 / .08); }
 html.dark .menu-item.open { background: rgb(255 255 255 / .14); }
 .menu-item[aria-haspopup] > svg:last-child { width: 14px; height: 14px; }
-/* The Move to group submenu: as wide as its group names, like Orca's submenus; the agent flyout keeps its fixed width. */
+/* A submenu of the row menu: as wide as its items, like Orca's submenus; the agent flyout keeps its fixed width. */
 .popover.submenu { width: max-content; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; }
 .menu-item:disabled { opacity: .4; pointer-events: none; }
 .menu-item svg { flex: none; width: 15px; height: 15px; color: var(--orca-muted-foreground); }

@@ -2,6 +2,7 @@
 // Opens the menus and forms of the real panel in headless Chromium and checks their items, what they save and what they ask Orca for.
 // The stand-in host only records requests: nothing is launched, closed or deleted. Not part of check.sh: it needs a browser.
 //   node scripts/menu-scenario.mjs     exits 1 on a difference or a page error, naming each failed case
+import { bundle } from './panel.mjs'
 import { demo, frames, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
 
 const [ROUTER, GATEWAY, MOBILE, DOCS, AUTH] = ['tiny-router', 'api-gateway', 'mobile-app', 'docs-site', 'web-platform:auth'].map(demo)
@@ -36,6 +37,42 @@ const popovers = (page) => page.locator('.popover').count()
 /** The items of the open menu, `-` for a line between them. */
 const items = (page, menu = '.popover .menu') =>
   page.locator(menu).evaluate((el) => [...el.children].map((child) => (child.getAttribute('role') === 'separator' ? '-' : child.textContent)))
+
+/** The items of the open submenu, null without one. */
+const submenu = async (page) => ((await page.locator('.submenu').count()) ? items(page, '.submenu .menu') : null)
+
+/** The items of the menu whose submenu is open, as they tell it to assistive technology and on screen. */
+const expanded = (page) => page.locator('.menu-item.open[aria-expanded="true"]').allTextContents()
+
+/** Opens the menu of `submenu-fixture.mjs` over the panel, for what no menu of the panel has. */
+async function openFixture(page) {
+  await page.addScriptTag({ type: 'module', content: await bundle('scripts', 'submenu-fixture.mjs') })
+  await page.locator('.popover').waitFor()
+}
+
+/** The middle of an item of a menu or a submenu. */
+async function middle(page, name) {
+  const { x, y, width, height } = await page.getByRole('menuitem', { name, exact: true }).boundingBox()
+  return [x + width / 2, y + height / 2]
+}
+
+/** Moves the pointer to the middle of an item, and checks that it is over it. */
+async function pointAt(page, name) {
+  await page.mouse.move(...(await middle(page, name)))
+  same(await page.locator('.menu-item:hover').allTextContents(), [name], 'the item under the pointer')
+}
+
+/** Presses Down until the focus is on an item of the menu. */
+async function keyTo(page, name) {
+  for (let left = 12; left > 0 && (await focused(page)) !== name; left--) await page.keyboard.press('ArrowDown')
+  same(await focused(page), name, 'the item reached by Down')
+}
+
+/** From now on the time of the page goes on only by `page.clock.runFor`, until `page.clock.resume`. */
+async function stopClock(page) {
+  await page.clock.install()
+  await page.clock.pauseAt(Date.now() + 1000)
+}
 
 /** A settings window: its titles, and its choices with `*` before the ones that are on. */
 const settings = (page) =>
@@ -435,6 +472,217 @@ const CASES = [
     await openMenu(page, DOCS)
     await pick(page, 'Remove from group')
     same((await saved(page)).slice(1), [['groups:v1', [{ ...TEAM, projects: [ROUTER] }, OTHERS]]], 'what Remove from group saves')
+  }],
+
+  // ------------------------------------------------------------ submenus
+  ['Move to group by keys', { width: 800, storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+    await openMenu(page, DOCS)
+    await keyTo(page, 'Move to group')
+    for (const [opens, closes] of [['Enter', 'ArrowLeft'], ['ArrowRight', 'Escape']]) {
+      await page.keyboard.press(opens)
+      same([await submenu(page), await focused(page)], [['Others'], 'Others'], `the submenu and the focus after ${opens}`)
+      await page.keyboard.press(closes)
+      same([await submenu(page), await popovers(page), await focused(page)], [null, 1, 'Move to group'], `the submenu, the open menus and the focus after ${closes}`)
+    }
+  }],
+
+  ['a diagonal path to a submenu keeps it open', { width: 800, storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+    await openMenu(page, DOCS)
+    await stopClock(page)
+    await pointAt(page, 'Move to group')
+    same([await submenu(page), await focused(page)], [['Others'], 'New tab'], 'the submenu and the focus after the hover')
+    await pointAt(page, 'Add to Favorites')
+    await page.clock.runFor(200)
+    same(await submenu(page), ['Others'], 'the submenu while the pointer crosses another item')
+    await pointAt(page, 'Others')
+    await page.clock.runFor(1000)
+    same(await submenu(page), ['Others'], 'the submenu under the pointer')
+    await pointAt(page, 'Hide')
+    await page.clock.runFor(249)
+    same(await submenu(page), ['Others'], 'the submenu just before the end of the grace period')
+    await page.clock.runFor(1)
+    same([await submenu(page), await popovers(page)], [null, 1], 'the submenu and the open menus after the grace period')
+    await page.clock.resume()
+  }],
+
+  // The default panel is narrow, so the submenu covers its menu.
+  ['a submenu over its menu has a way back', { storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+    await openMenu(page, DOCS)
+    await pointAt(page, 'Move to group')
+    same(await submenu(page), null, 'the submenu after a hover')
+    await page.mouse.down()
+    await page.mouse.up()
+    same([await submenu(page), await focused(page)], [['Back', '-', 'Others'], 'Others'], 'the submenu and the focus after a click')
+    await press(page, 'Back to menu')
+    same([await submenu(page), await popovers(page), await focused(page)], [null, 1, 'Move to group'], 'the submenu, the open menus and the focus after Back')
+  }],
+
+  ['two submenus in one menu by keys and clicks', { width: 800 }, async (page) => {
+    await openFixture(page)
+    await keyTo(page, 'Color')
+    await page.keyboard.press('ArrowRight')
+    same([await submenu(page), await expanded(page)], [['Red', 'Blue'], ['Color']], 'the first submenu by a key')
+    await page.keyboard.press('ArrowLeft')
+    await keyTo(page, 'Size')
+    await page.keyboard.press('Enter')
+    same([await submenu(page), await expanded(page), await focused(page)], [['Small', 'Large'], ['Size'], 'Small'], 'the second submenu by a key')
+    await page.keyboard.press('Escape')
+    same([await submenu(page), await expanded(page), await focused(page)], [null, [], 'Size'], 'no submenu after Escape')
+    // Opened by hover, a submenu leaves the keyboard in the menu, so a key can open the other one over it.
+    await pointAt(page, 'Color')
+    same([await submenu(page), await focused(page)], [['Red', 'Blue'], 'Size'], 'the first submenu by hover')
+    await page.keyboard.press('ArrowRight')
+    same([await submenu(page), await expanded(page), await focused(page)], [['Small', 'Large'], ['Size'], 'Small'], 'the second submenu by a key in place of the first')
+    await pick(page, 'Color')
+    same([await submenu(page), await expanded(page), await focused(page)], [['Red', 'Blue'], ['Color'], 'Red'], 'the first submenu by a click in place of the second')
+  }],
+
+  ['two submenus in one menu by hover', { width: 800 }, async (page) => {
+    await openFixture(page)
+    await stopClock(page)
+    await pointAt(page, 'Color')
+    await page.mouse.down()
+    await page.mouse.up()
+    same(await focused(page), 'Red', 'the focus after a click')
+    // The item of the other submenu is on the diagonal path to this one.
+    await pointAt(page, 'Size')
+    await page.clock.runFor(200)
+    same(await submenu(page), ['Red', 'Blue'], 'the submenu while the pointer crosses the item of the other one')
+    await pointAt(page, 'Blue')
+    await page.clock.runFor(1000)
+    same(await submenu(page), ['Red', 'Blue'], 'the submenu under the pointer')
+    await pointAt(page, 'Size')
+    await page.clock.runFor(250)
+    same([await submenu(page), await expanded(page), await focused(page)], [['Small', 'Large'], ['Size'], 'Small'], 'the other submenu after the grace period, with the keyboard the first one had')
+    await page.locator('.submenu').evaluate((el) => (el.dataset.first = ''))
+    await pointAt(page, 'Copy')
+    await pointAt(page, 'Size')
+    await page.clock.runFor(1000)
+    same(await page.locator('.submenu[data-first]').count(), 1, 'the same submenu after the pointer came back to its item')
+    // The pointer still rests on the item of the other submenu, so nothing enters it.
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('ArrowRight')
+    same([await submenu(page), await focused(page)], [['Red', 'Blue'], 'Red'], 'the first submenu by a key')
+    await page.mouse.move(...(await middle(page, 'Size')).map((at) => at + 2))
+    await page.clock.runFor(250)
+    same(await submenu(page), ['Small', 'Large'], 'the other submenu after a move over its item')
+    await page.clock.resume()
+  }],
+
+  ['a submenu left by the pointer gives the focus back', { width: 800 }, async (page) => {
+    await openFixture(page)
+    await stopClock(page)
+    await pick(page, 'Color')
+    same(await focused(page), 'Red', 'the focus after a click')
+    await pointAt(page, 'Copy')
+    await page.clock.runFor(250)
+    same([await submenu(page), await focused(page)], [null, 'Color'], 'the submenu and the focus after the grace period')
+    await page.clock.resume()
+  }],
+
+  ['a submenu over its menu left for the item of another gives the focus back', {}, async (page) => {
+    await openFixture(page)
+    await stopClock(page)
+    await pick(page, 'Size')
+    same([await submenu(page), await focused(page)], [['Back', '-', 'Small', 'Large'], 'Small'], 'the submenu and the focus after a click')
+    await pointAt(page, 'Color')
+    await page.clock.runFor(250)
+    same([await submenu(page), await focused(page)], [null, 'Size'], 'the submenu and the focus after the grace period')
+    await page.clock.resume()
+  }],
+
+  ['a pen back on the item of a submenu keeps it open', { width: 800 }, async (page) => {
+    await openFixture(page)
+    await stopClock(page)
+    await pick(page, 'Color')
+    await page.locator('.submenu').evaluate((el) => (el.dataset.first = ''))
+    await page.getByRole('menuitem', { name: 'Color', exact: true }).evaluate((el) => el.addEventListener('pointerenter', (event) => (el.dataset.entered = event.pointerType)))
+    const input = await page.context().newCDPSession(page)
+    for (const name of ['Copy', 'Color']) {
+      const [x, y] = await middle(page, name)
+      await input.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, pointerType: 'pen' })
+    }
+    same(await page.locator('.menu-item[data-entered="pen"]:hover').allTextContents(), ['Color'], 'the item the pen came back to')
+    await page.clock.runFor(1000)
+    same([await submenu(page), await page.locator('.submenu[data-first]').count()], [['Red', 'Blue'], 1], 'the same submenu after the grace period')
+    await page.clock.resume()
+  }],
+
+  ['a marked choice in a submenu', { width: 800 }, async (page) => {
+    await openFixture(page)
+    await pick(page, 'Status')
+    const choices = await page.locator('.submenu button').evaluateAll((all) => all.map((el) => [el.textContent, el.getAttribute('role'), el.getAttribute('aria-checked'), el.querySelector('.sort-radio.on') !== null]))
+    same(choices.slice(0, 2), [['Todo', 'menuitemradio', 'false', false], ['Done', 'menuitemradio', 'true', true]], 'the choices')
+    same(choices.at(-1), ['Manage', 'menuitem', null, false], 'a plain item beside them')
+    await page.getByRole('menuitemradio', { name: 'Todo', checked: false }).click()
+    same(await page.evaluate(() => window.picked), ['Todo'], 'what is picked')
+  }],
+
+  ['a separator in a submenu', { width: 800 }, async (page) => {
+    await openFixture(page)
+    await pick(page, 'Status')
+    same(await submenu(page), ['Todo', 'Done', '-', 'Clear', 'Manage'], 'the entries')
+  }],
+
+  ['a disabled item in a submenu', { width: 800 }, async (page) => {
+    await openFixture(page)
+    await pick(page, 'Status')
+    await keyTo(page, 'Done')
+    await page.keyboard.press('ArrowDown')
+    same(await focused(page), 'Manage', 'the focus after Down over the disabled item')
+    const clear = page.getByRole('menuitem', { name: 'Clear' })
+    await clear.focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Space')
+    same(await page.evaluate(() => window.picked.filter((label) => label === 'Clear')), [], 'what the keys pick')
+    await page.mouse.click(...(await middle(page, 'Clear')))
+    same([await page.evaluate(() => window.picked.filter((label) => label === 'Clear')), await clear.count()], [[], 1], 'what a click picks, and the submenu stays')
+    await page.keyboard.press('ArrowUp')
+    same(await focused(page), 'Done', 'the focus after the click and Up')
+    same(await clear.isDisabled(), true, 'the item is disabled for assistive technology')
+  }],
+
+  ['a submenu with nothing to pick closes on Left', { width: 800 }, async (page) => {
+    await openFixture(page)
+    await keyTo(page, 'Parent')
+    await page.keyboard.press('ArrowRight')
+    same([await submenu(page), await focused(page)], [['None'], 'Parent'], 'the submenu and the focus after Right')
+    await page.keyboard.press('ArrowLeft')
+    same([await submenu(page), await popovers(page), await focused(page)], [null, 1, 'Parent'], 'the submenu, the open menus and the focus after Left')
+  }],
+
+  ['Left closes a submenu over its menu from another item', { width: 300 }, async (page) => {
+    await openFixture(page)
+    await pick(page, 'Parent')
+    await page.keyboard.press('ArrowUp')
+    same([await submenu(page), await focused(page)], [['Back', '-', 'None'], 'Status'], 'the submenu and the focus after a click and Up')
+    await page.keyboard.press('ArrowLeft')
+    same([await submenu(page), await popovers(page), await focused(page)], [null, 1, 'Parent'], 'the submenu, the open menus and the focus after Left')
+  }],
+
+  ['Left closes a submenu opened by hover from the item of another', { width: 800 }, async (page) => {
+    await openFixture(page)
+    await stopClock(page)
+    await pick(page, 'Color')
+    await pointAt(page, 'Parent')
+    await page.clock.runFor(250)
+    same([await submenu(page), await focused(page)], [['None'], 'Color'], 'the submenu and the focus after the grace period')
+    await page.keyboard.press('ArrowLeft')
+    same([await submenu(page), await popovers(page), await focused(page)], [null, 1, 'Parent'], 'the submenu, the open menus and the focus after Left')
+    await page.clock.resume()
+  }],
+
+  ['Enter held on the item of a submenu picks nothing in it', { width: 800 }, async (page) => {
+    await openFixture(page)
+    await keyTo(page, 'Color')
+    await page.keyboard.down('Enter')
+    same(await focused(page), 'Red', 'the focus after Enter')
+    await page.keyboard.down('Enter')
+    same(await page.evaluate(() => window.picked), [], 'what the repeated Enter picks')
+    await page.keyboard.up('Enter')
+    await page.keyboard.press('Enter')
+    same(await page.evaluate(() => window.picked), ['Red'], 'what a new Enter picks')
   }],
 
   ['a switch of Display options', TABS, async (page) => {

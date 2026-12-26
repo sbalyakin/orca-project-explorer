@@ -26,6 +26,7 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/sorting.md` | Changing the `Sort by` list, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |
 | `docs/menu.md` | Changing the menu, the flyout, the group forms, or comparing with Orca's own menu |
+| `docs/submenus.md` | Adding a submenu to a row's menu, or changing how one opens, closes or looks |
 | `docs/icons.md` | Adding an icon to the panel, running `build.py`, or after updating the Orca checkout |
 | `docs/launching.md` | Changing agent launch, model probes, the model cache, reasoning levels, or after an agent CLI update |
 | `docs/platform.md` | Changing the manifest, worker, protocol or imports; the panel is blank; Orca refuses panel requests (`rate_limited`) |

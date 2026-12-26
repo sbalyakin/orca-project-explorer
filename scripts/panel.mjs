@@ -33,6 +33,13 @@ function tools() {
   return { esbuild: require('esbuild'), chromium: require('playwright-core').chromium }
 }
 
+/** A module of the repo with everything it imports, as one script. */
+export async function bundle(...path) {
+  const { esbuild } = tools()
+  const built = await esbuild.build({ entryPoints: [join(ROOT, ...path)], bundle: true, format: 'esm', write: false, logLevel: 'error', tsconfigRaw: '{}' })
+  return built.outputFiles[0].text
+}
+
 // Orca's built-in themes, copied from its `main.css` (1.4.321, 2026-12-25); the live panel gets the user's own theme.
 const COLORS = {
   dark: { background: '#0a0a0a', foreground: '#f0f0f0', card: '#171717', 'card-foreground': '#f0f0f0', popover: '#171717', 'popover-foreground': '#f0f0f0', primary: '#e5e5e5', 'primary-foreground': '#171717', secondary: '#262626', 'secondary-foreground': '#f0f0f0', muted: '#262626', 'muted-foreground': '#acacac', accent: '#404040', 'accent-foreground': '#f0f0f0', destructive: '#ff6568', border: '#ffffff12', input: '#ffffff26', ring: '#737373' },
@@ -77,10 +84,10 @@ function standInHost({ replies, storage }) {
  * `replies` and `storage` (both can be changed between steps) and `emit(event, payload)` for host events.
  */
 export async function openPanel({ theme = 'dark', width = 360, height = 700, scale = 2, replies = {}, storage = {}, context = {} } = {}) {
-  const { esbuild, chromium } = tools()
+  const { chromium } = tools()
   const { demoTree } = await import(join(ROOT, 'src', 'demo.ts'))
   const tree = demoTree()
-  const bundle = await esbuild.build({ entryPoints: [join(ROOT, 'src', 'panel', 'main.ts')], bundle: true, format: 'esm', write: false, logLevel: 'error', tsconfigRaw: '{}' })
+  const script = await bundle('src', 'panel', 'main.ts')
   const colors = Object.entries(COLORS[theme]).map(([name, value]) => `--orca-${name}:${value}`).join(';')
   const head = readFileSync(join(ROOT, 'src', 'panel', 'index.html'), 'utf8').replace('./main.ts', './main.js')
   const html = `<!doctype html><html class="${theme}" style="${colors};--orca-radius:.625rem"><head><meta charset="utf-8">${head}</head><body></body></html>`
@@ -92,7 +99,7 @@ export async function openPanel({ theme = 'dark', width = 360, height = 700, sca
     page.on('pageerror', (error) => errors.push(error.stack ?? String(error)))
     await page.route(`${URL_ROOT}**`, (route) =>
       route.request().url().endsWith('main.js')
-        ? route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text })
+        ? route.fulfill({ contentType: 'text/javascript', body: script })
         : route.fulfill({ contentType: 'text/html', body: html })
     )
     const defaults = { 'tree.load': tree, 'tree.status': tree, 'tabs.load': {}, 'agents.text': { texts: {}, agents: [] }, 'agents.installed': [], 'theme.get': SIDEBAR }
