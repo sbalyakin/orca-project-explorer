@@ -56,6 +56,16 @@ test('a project with other worktrees folds: the main checkout is its first child
   assert.equal(linked.kind === 'workspace' && linked.detail, 'feature/x')
 })
 
+test('a row whose label is not the workspace\'s own name carries that name', () => {
+  const projects = [{ id: 'p1', name: 'app', path: `${HOME}/Space/app` }]
+  const main = { id: 'w1', name: 'main', projectId: 'p1', path: `${HOME}/Space/app`, branch: 'main' }
+  const linked = { id: 'w2', name: 'feature', projectId: 'p1', path: `${HOME}/orca/app/feature`, branch: 'feature/x' }
+  const names = (nodes: readonly TreeNode[]) => nodes.map((node) => node.kind === 'workspace' && [node.label, node.name])
+  assert.deepEqual(names(buildTree(projects, [main], HOME)[0].children), [['app', 'main']])
+  const [project] = buildTree(projects, [main, linked], HOME)[0].children
+  assert.deepEqual(names(project.children), [['app', 'main'], ['feature', undefined]])
+})
+
 test('the primary child stays first whatever the worktrees are called, and takes the status', () => {
   const projects = [{ id: 'p1', name: 'zz', path: `${HOME}/Space/zz` }]
   const workspaces = [

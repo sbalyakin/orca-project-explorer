@@ -408,6 +408,129 @@ test('marking read or unread goes to the CLI when the internal call is refused',
   await worker.deactivate()
 })
 
+/** Orca's own lists: a linked worktree, a main checkout, a folder project's workspace, one without an identity, and folder workspaces. */
+const LISTS: Record<string, unknown> = {
+  'worktree.list': {
+    worktrees: [
+      { id: 'r1::/ws/app', identity: { key: 'wt2:local:main' }, isPinned: false, firstAgentMessageRenameError: null },
+      { id: 'r1::/ws/fix', identity: { key: 'wt2:local:fix' }, isPinned: true, firstAgentMessageRenameError: 'No model' },
+      { id: 'r2::/ws/notes', isPinned: false },
+      { id: 'r2::/ws/notes::workspace:u1', isPinned: true }
+    ]
+  },
+  'folderWorkspace.list': { folderWorkspaces: [{ id: 'f1', isPinned: false }, { id: 'f2', isPinned: true, firstAgentMessageRenameError: 'Timed out' }] },
+  'ui.get': { ui: { notificationsMutedByWorktree: { 'r1::/ws/app': true, 'r2::/ws/notes::workspace:u1': true, 'folder:f2': true } } }
+}
+
+/** A worker on these answers of the internal calls, each refused when it has none; `asked` records them. */
+async function mountLists(lists: Record<string, unknown>, cli: (args: string[]) => string = refuse) {
+  const asked: [string, unknown][] = []
+  const mounted = await mountLinked(cli, host(), async (method, params) => {
+    asked.push([method, params])
+    if (!(method in lists)) throw new Error(`${method} was refused`)
+    return lists[method]
+  })
+  return { ...mounted, asked }
+}
+
+test('the menu state of each kind of workspace is its own', async () => {
+  const { worker, asked } = await mountLists(LISTS)
+  const workspaceIds = ['identity:wt2:local:main', 'identity:wt2:local:fix', 'r2::/ws/notes', 'r2::/ws/notes::workspace:u1', 'folder:f1', 'folder:f2']
+  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds }), {
+    'identity:wt2:local:main': { pinned: false, muted: true },
+    'identity:wt2:local:fix': { pinned: true, muted: false, renameError: 'No model' },
+    'r2::/ws/notes': { pinned: false, muted: false },
+    'r2::/ws/notes::workspace:u1': { pinned: true, muted: true },
+    'folder:f1': { pinned: false, muted: false },
+    'folder:f2': { pinned: true, muted: true, renameError: 'Timed out' }
+  })
+  // Without a limit Orca lists 200 worktrees.
+  assert.deepEqual(asked.find(([method]) => method === 'worktree.list'), ['worktree.list', { limit: 10_000 }])
+  await worker.deactivate()
+})
+
+test('a list that cannot be read leaves out only its own part of the menu state', async () => {
+  const workspaceIds = ['identity:wt2:local:fix', 'r2::/ws/notes::workspace:u1', 'folder:f2']
+  const without = async (method: string, cli?: (args: string[]) => string) => {
+    const { worker, calls } = await mountLists(Object.fromEntries(Object.entries(LISTS).filter(([name]) => name !== method)), cli)
+    const state = await worker.request('workspace.menuState', { workspaceIds })
+    await worker.deactivate()
+    return { state: workspaceIds.map((id) => state[id]), calls }
+  }
+  const [fix, notes, folder] = [{ pinned: true, renameError: 'No model' }, { pinned: true }, { pinned: true, renameError: 'Timed out' }]
+  assert.deepEqual((await without('ui.get')).state, [fix, notes, folder])
+  const muted = { muted: true }
+  assert.deepEqual((await without('folderWorkspace.list')).state, [{ ...fix, muted: false }, { ...notes, ...muted }, muted])
+  // Orca's mute is kept under the id of the list, so an `identity:` workspace has none without it.
+  assert.deepEqual((await without('worktree.list')).state, [{}, muted, { ...folder, ...muted }])
+  const { state, calls } = await without('worktree.list', () => JSON.stringify({ ok: true, result: LISTS['worktree.list'] }))
+  assert.deepEqual(state, [{ ...fix, muted: false }, { ...notes, ...muted }, { ...folder, ...muted }])
+  assert.deepEqual(calls, [[['worktree', 'list', '--limit', '10000', '--json'], undefined]])
+})
+
+test('the menu state of folder workspaces does not wait for the list of worktrees', async () => {
+  const { worker, calls, asked } = await mountLists(LISTS)
+  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false } })
+  assert.deepEqual(asked.map(([method]) => method), ['folderWorkspace.list', 'ui.get'])
+  assert.deepEqual(calls, [])
+  await worker.deactivate()
+})
+
+test('a pin goes to worktree.set and keeps the parent; a folder workspace has a call of its own', async () => {
+  const { worker, calls, asked } = await mountLists({ 'worktree.set': {}, 'folderWorkspace.update': {} })
+  assert.deepEqual(await worker.request('workspace.setPinned', { workspaceId: 'identity:wt2:local:fix', pinned: true }), { ok: true })
+  await worker.request('workspace.setPinned', { workspaceId: 'r2::/ws/notes::workspace:u1', pinned: false })
+  await worker.request('workspace.setPinned', { workspaceId: 'folder:f1', pinned: true })
+  assert.deepEqual(asked, [
+    ['worktree.set', { worktree: 'identity:wt2:local:fix', isPinned: true, noParent: false }],
+    ['worktree.set', { worktree: 'id:r2::/ws/notes::workspace:u1', isPinned: false, noParent: false }],
+    ['folderWorkspace.update', { folderWorkspaceId: 'f1', updates: { isPinned: true } }]
+  ])
+  assert.deepEqual(calls, [])
+  await worker.deactivate()
+})
+
+test('a pin of a folder workspace that is gone is refused, though Orca answers without an error', async () => {
+  const { worker, asked } = await mountLists({ 'folderWorkspace.update': { folderWorkspace: null } })
+  await assert.rejects(() => worker.request('workspace.setPinned', { workspaceId: 'folder:gone', pinned: true }), /Orca does not list this workspace/)
+  assert.deepEqual(asked, [['folderWorkspace.update', { folderWorkspaceId: 'gone', updates: { isPinned: true } }]])
+  await worker.deactivate()
+})
+
+test('a mute is set under the id Orca keeps mutes by', async () => {
+  const { worker, asked } = await mountLists({ ...LISTS, 'ui.setWorkspaceNotificationMuted': {} })
+  const mute = 'ui.setWorkspaceNotificationMuted'
+  assert.deepEqual(await worker.request('workspace.setMuted', { workspaceId: 'identity:wt2:local:main', muted: false }), { ok: true })
+  await worker.request('workspace.setMuted', { workspaceId: 'r2::/ws/notes::workspace:u1', muted: true })
+  await worker.request('workspace.setMuted', { workspaceId: 'folder:f1', muted: true })
+  assert.deepEqual(asked, [
+    ['worktree.list', { limit: 10_000 }],
+    [mute, { worktreeId: 'r1::/ws/app', muted: false }],
+    [mute, { worktreeId: 'r2::/ws/notes::workspace:u1', muted: true }],
+    [mute, { worktreeId: 'folder:f1', muted: true }]
+  ])
+  await assert.rejects(() => worker.request('workspace.setMuted', { workspaceId: 'identity:wt2:local:gone', muted: true }), /Orca does not list this workspace/)
+  assert.equal(asked.filter(([method]) => method === mute).length, 3)
+  await worker.deactivate()
+})
+
+test('a refused or timed out pin or mute answers the reason of Orca and is not repeated', async () => {
+  for (const error of [new Error('selector_not_found'), Object.assign(new Error('Orca did not answer in time'), { code: 'runtime_timeout' })]) {
+    const asked: string[] = []
+    const { worker, calls } = await mountLinked(() => '', host(), async (method) => {
+      asked.push(method)
+      throw error
+    })
+    const reason = new RegExp(error.message)
+    await assert.rejects(() => worker.request('workspace.setPinned', { workspaceId: 'identity:wt2:local:fix', pinned: true }), reason)
+    await assert.rejects(() => worker.request('workspace.setPinned', { workspaceId: 'folder:f1', pinned: true }), reason)
+    await assert.rejects(() => worker.request('workspace.setMuted', { workspaceId: 'folder:f1', muted: true }), reason)
+    assert.deepEqual(asked, ['worktree.set', 'folderWorkspace.update', 'ui.setWorkspaceNotificationMuted'])
+    assert.deepEqual(calls, [])
+    await worker.deactivate()
+  }
+})
+
 /** Runs `body` in an empty home folder, so the person's own Orca shortcuts are not read. */
 async function withEmptyHome(body: () => Promise<void>) {
   const before = process.env.HOME

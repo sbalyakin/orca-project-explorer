@@ -1,6 +1,6 @@
 // Made-up projects, tabs and agents for the headless panel (`scripts/panel.mjs`) and the store screenshots (`scripts/screenshots.mjs`).
 // The plugin itself never imports this.
-import type { AgentText, InstalledAgent, ModelCatalog, ProjectTree, TabAgent, WorkspaceTab, WorkspaceTabs } from './types'
+import type { AgentText, InstalledAgent, ModelCatalog, ProjectTree, TabAgent, TreeNode, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -246,6 +246,11 @@ export function demoTree(now: number = Date.now()): ProjectTree {
       }
     ]
   }
+}
+
+/** No demo workspace is pinned or muted. */
+export function demoMenuState(nodes: readonly TreeNode[] = demoTree().nodes): Record<string, WorkspaceMenuState> {
+  return Object.assign({}, ...nodes.map((node) => ({ ...(node.kind === 'workspace' ? { [node.workspaceId]: { pinned: false, muted: false } } : {}), ...demoMenuState(node.children) })))
 }
 
 export function demoTexts(): Record<string, AgentText> {

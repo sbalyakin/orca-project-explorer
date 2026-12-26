@@ -38,6 +38,8 @@ const PANEL_ICONS = {
   sparkles: 'Sparkles',
   bell: 'Bell',
   bellOff: 'BellOff',
+  mute: 'BellMinus',
+  unmute: 'BellRing',
   trash: 'Trash2',
   arrowUp: 'ArrowUp',
   arrowDown: 'ArrowDown',

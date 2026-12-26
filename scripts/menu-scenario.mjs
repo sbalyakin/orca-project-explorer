@@ -24,6 +24,18 @@ const REMOTE_FILE = { ...FILE, id: 'f2', title: 'remote.md', local: undefined }
 const COMBINED = { ...FILE, id: 'f3', title: 'All Changes', diff: true, relativePath: undefined }
 const PINNED = { kind: 'browser', id: 'b1', worktree: 'w', title: 'Docs', pinned: true }
 const REMOTE_TREE = { nodes: [{ kind: 'workspace', key: 'demo:far', workspaceId: 'demo:far', path: '/srv/far', label: 'far', linked: false, attention: 'none', children: [] }] }
+const workspace = (id, label, rest = {}) => ({ kind: 'workspace', key: id, workspaceId: id, path: `/w/${label}`, local: true, label, linked: true, attention: 'none', children: [], ...rest })
+const MAIN = 'demo:notes:main'
+const FOLDER = 'folder:f1'
+const UNSET = { pinned: false, muted: false }
+const FOLDER_TREE = { nodes: [workspace('demo:notes', 'notes', { linked: false, children: [workspace(MAIN, 'notes', { primary: true }), workspace(FOLDER, 'drafts')] })] }
+const NAMED_TREE = { nodes: [workspace('demo:app', 'app', { linked: false, children: [workspace('demo:main', 'app', { name: 'trunk', primary: true }), workspace('demo:linked', 'fix/tax')] })] }
+
+/** What follows the read mark in the menu of a row that opens a workspace, when it is a project's own and when it is linked. */
+const WORKSPACE_ITEMS = ['Mute Notifications', '-', 'Pin', '-', 'Open in Finder', 'Copy Path', 'Copy Name']
+const LINKED_ITEMS = ['New tab', '-', 'Add to Favorites', '-', 'Mark Unread', 'Mute Notifications', '-', 'Edit Details…', 'Pin', '-', 'Open in Finder', 'Copy Path', 'Copy Name', '-', 'Delete']
+/** The items that need no state. */
+const STATELESS_ITEMS = LINKED_ITEMS.filter((item) => item !== 'Mute Notifications' && item !== 'Pin')
 /** `tiny-router` open, with one tab of each sort under it. */
 const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, FILE, REMOTE_FILE, COMBINED, PINNED] }, 'tab.close': { ok: true } }, storage: { collapsed: [`tabs-open:${ROUTER}`] } }
 const tabKey = (tab) => `${ROUTER}/tab:${tab.id}`
@@ -97,7 +109,7 @@ const footer = (page) => page.locator('.footer').evaluate((el) => (el.hidden ? '
 /** Everything the panel asked Orca to do, without what it only reads by itself. */
 const actions = (page) =>
   page.evaluate(() => {
-    const reads = ['tree.load', 'tree.status', 'tabs.load', 'agents.text', 'agents.installed', 'agents.panes', 'theme.get', 'models.get']
+    const reads = ['tree.load', 'tree.status', 'tabs.load', 'agents.text', 'agents.installed', 'agents.panes', 'theme.get', 'models.get', 'workspace.menuState']
     return window.panelTest.calls.filter(([name]) => !reads.includes(name))
   })
 
@@ -126,6 +138,37 @@ const refuse = (page, name, message) =>
     },
     { name, message }
   )
+
+/** What the panel asked the state of workspaces for. */
+const stateReads = (page) => page.evaluate(() => window.panelTest.calls.filter(([name]) => name === 'workspace.menuState').map(([, input]) => input))
+
+/** Stops the panel's clock; from now on the stand-in host answers for the state of a workspace only on `answerState`. The case must end with `clock.resume()`, else its last frames never come. */
+async function holdState(page) {
+  await page.clock.install()
+  await page.clock.pauseAt(Date.now() + 60_000)
+  await page.evaluate(() => {
+    const { panelTest, orca } = window
+    const { request } = orca.plugin
+    panelTest.held = []
+    orca.plugin.request = async (name, input, options) => {
+      const answer = await request(name, input, options)
+      if (name === 'workspace.menuState') await new Promise((done) => panelTest.held.push(done))
+      return answer
+    }
+  })
+}
+
+/** Answers the oldest held request for a state and lets the panel take it. */
+const answerState = (page) =>
+  page.evaluate(async () => {
+    const answer = window.panelTest.held.shift()
+    if (!answer) throw new Error('no request for a state is held')
+    answer()
+    for (let left = 20; left > 0; left--) await null
+  })
+
+/** Keeps the last copied text in `window.copied`. `window` hears the event after the panel's own listener on `document` has filled it. */
+const recordCopies = (page) => page.evaluate(() => window.addEventListener('copy', (event) => (window.copied = event.clipboardData.getData('text/plain'))))
 
 /** Does `cause` in the page and waits until the panel has asked for `name` once more and got the answer. */
 async function reread(page, name, cause) {
@@ -158,25 +201,177 @@ const CASES = [
   // ------------------------------------------------------------ items
   ['the menu of a project', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
     await openMenu(page, GATEWAY)
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', 'Mark Read', '-', 'Copy Path', 'Open in Finder', '-', 'Remove Project from Orca'], 'a project with one checkout')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Mark Read', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'a project with one checkout')
     same(await page.locator('.row.selected.menu-target').evaluateAll((rows) => rows.map((el) => el.dataset.key)), [GATEWAY], 'the row of the menu')
     same(await focused(page), 'New tab', 'the focus')
     await page.keyboard.press('Escape')
     await openMenu(page, 'demo:web-platform')
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Copy Path', 'Open in Finder', '-', 'Remove Project from Orca'], 'a project with worktrees')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Open in Finder', 'Copy Path', '-', 'Remove Project from Orca'], 'a project with worktrees, which only folds')
     await page.keyboard.press('Escape')
     await row(page, DOCS).hover()
     await row(page, DOCS).locator('.more').click()
-    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', 'Mark Unread', '-', 'Copy Path', 'Open in Finder', '-', 'Remove Project from Orca'], 'a project in the only group, by its button')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', '-', 'Mark Unread', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'a project in the only group, by its button')
   }],
 
   ['the menu of a linked worktree', {}, async (page) => {
     await openMenu(page, AUTH)
-    same(await items(page), ['New tab', '-', 'Add to Favorites', 'Mark Unread', '-', 'Copy Path', 'Open in Finder', '-', 'Edit Details…', 'Delete'], 'the items')
+    same(await items(page), LINKED_ITEMS, 'the items')
+  }],
+
+  ['the menu of a main checkout listed first and of a folder workspace', { replies: { 'tree.load': FOLDER_TREE, 'tree.status': FOLDER_TREE, 'workspace.menuState': { [MAIN]: UNSET, [FOLDER]: UNSET } } }, async (page) => {
+    await openMenu(page, MAIN)
+    same(await items(page), ['New tab', '-', 'Add to Favorites', '-', 'Mark Unread', ...WORKSPACE_ITEMS], 'the items of the main checkout')
+    await page.keyboard.press('Escape')
+    await openMenu(page, FOLDER)
+    same(await items(page), LINKED_ITEMS, 'the items of the folder workspace')
+  }],
+
+  ['a pinned and muted workspace with a naming error', { replies: { 'workspace.menuState': { [AUTH]: { pinned: true, muted: true, renameError: 'No model\nwas found' } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    same(
+      await items(page),
+      ['New tab', '-', 'Add to Favorites', '-', 'Mark Unread', 'Unmute Notifications', '-', 'Edit Details…', 'Unpin', '-', 'Open in Finder', 'Copy Path', 'Copy Name', 'Copy Auto-Name Error', '-', 'Delete'],
+      'the items'
+    )
+    await recordCopies(page)
+    await pick(page, 'Copy Auto-Name Error')
+    same(await page.evaluate(() => window.copied), 'No model\nwas found', 'the copied text')
+    await openMenu(page, AUTH)
+    await pick(page, 'Unpin')
+    await openMenu(page, AUTH)
+    await pick(page, 'Unmute Notifications')
+    await asked(page, [['workspace.setPinned', { workspaceId: AUTH, pinned: false }], ['workspace.setMuted', { workspaceId: AUTH, muted: false }]], 'the requests')
+  }],
+
+  ['the state of a workspace is read when its menu opens', { ...TABS, storage: { ...TABS.storage, 'groups:v1': [TEAM] } }, async (page) => {
+    await rereadTree(page)
+    same(await stateReads(page), [], 'the reads before a menu')
+    for (const key of ['demo:web-platform', 'group:team', tabKey(CHAT)]) {
+      await openMenu(page, key)
+      await page.locator('.popover').waitFor()
+      await page.keyboard.press('Escape')
+    }
+    same(await stateReads(page), [], 'the reads for rows that open no workspace')
+    await openMenu(page, AUTH)
+    await page.locator('.popover').waitFor()
+    same(await stateReads(page), [{ workspaceIds: [AUTH] }], 'the reads for a workspace')
+  }],
+
+  ['a part missing from the state removes only its own items', { replies: { 'workspace.menuState': { [AUTH]: { pinned: false }, [GATEWAY]: { muted: true } } } }, async (page) => {
+    await openMenu(page, AUTH)
+    same(await items(page), LINKED_ITEMS.filter((item) => item !== 'Mute Notifications'), 'the items without the mute')
+    await pick(page, 'Pin')
+    await openMenu(page, GATEWAY)
+    same((await items(page)).filter((item) => /pin|mute/i.test(item)), ['Unmute Notifications'], 'the items without the pin')
+    await pick(page, 'Unmute Notifications')
+    await asked(page, [['workspace.setPinned', { workspaceId: AUTH, pinned: true }], ['workspace.setMuted', { workspaceId: GATEWAY, muted: false }]], 'the requests')
+  }],
+
+  ['a menu opens without its state after 150 ms, and a later answer inserts nothing', {}, async (page) => {
+    await holdState(page)
+    await openMenu(page, AUTH)
+    await page.clock.runFor(149)
+    same(await popovers(page), 0, 'open menus after 149 ms')
+    await page.clock.runFor(1)
+    same(await items(page), STATELESS_ITEMS, 'the items after 150 ms')
+    await answerState(page)
+    same(await items(page), STATELESS_ITEMS, 'the items after the answer')
+    await page.clock.resume()
+  }],
+
+  ['a menu opens as soon as its state arrives', {}, async (page) => {
+    await holdState(page)
+    await openMenu(page, AUTH)
+    await page.clock.runFor(100)
+    same(await popovers(page), 0, 'open menus before the answer')
+    await answerState(page)
+    same(await items(page), LINKED_ITEMS, 'the items')
+    await page.clock.runFor(1000)
+    same([await popovers(page), await items(page)], [1, LINKED_ITEMS], 'the menu after the time limit')
+    await page.clock.resume()
+  }],
+
+  ['a failed read of the state opens the menu without it', {}, async (page) => {
+    await refuse(page, 'workspace.menuState', 'Orca is away')
+    await openMenu(page, AUTH)
+    same(await items(page), STATELESS_ITEMS, 'the items')
+    same(await footer(page), '', 'the message')
+  }],
+
+  ['the state of one menu changes nothing in another', TABS, async (page) => {
+    await row(page, tabKey(PINNED)).waitFor()
+    await holdState(page)
+    await openMenu(page, AUTH)
+    await openMenu(page, tabKey(PINNED))
+    const tabItems = ['Open', 'Unpin', '-', 'Copy Tab ID', '-', 'Close']
+    same(await items(page), tabItems, 'the items of the second menu')
+    await answerState(page)
+    await page.clock.runFor(1000)
+    same([await popovers(page), await items(page)], [1, tabItems], 'the second menu after the answer and the time limit')
+    await page.keyboard.press('Escape')
+    // Two workspaces: the answer for the first comes while the second still waits.
+    await openMenu(page, AUTH)
+    await openMenu(page, GATEWAY)
+    await answerState(page)
+    same(await popovers(page), 0, 'open menus after the answer for the first')
+    await answerState(page)
+    same(await page.locator('.menu-target').evaluateAll((rows) => rows.map((el) => el.dataset.key)), [GATEWAY], 'the row of the menu')
+    await page.clock.resume()
+  }],
+
+  ['a press, a key or leaving the panel drops a menu that still waits', {}, async (page) => {
+    await holdState(page)
+    const leave = [
+      () => page.locator('.projects-section .header-title').click(),
+      () => page.keyboard.press('Escape'),
+      () => page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    ]
+    for (const [at, act] of leave.entries()) {
+      await openMenu(page, AUTH)
+      await act()
+      await answerState(page)
+      await page.clock.runFor(1000)
+      same(await popovers(page), 0, `open menus after act ${at}`)
+    }
+    await page.clock.resume()
+  }],
+
+  ['a key that drops a waiting menu does nothing to the tree', TABS, async (page) => {
+    await row(page, tabKey(PINNED)).waitFor()
+    await page.locator('.projects-section .tree').focus()
+    const selected = () => page.locator('.row.selected').evaluateAll((rows) => rows.map((el) => el.dataset.key))
+    await page.keyboard.press('Home')
+    await frames(page, 2)
+    for (let left = 12; left > 0 && (await selected())[0] !== ROUTER; left--) {
+      await page.keyboard.press('ArrowDown')
+      await frames(page, 2)
+    }
+    same(await selected(), [ROUTER], 'the row reached by Down')
+    const shown = await rowKeys(page, 'projects')
+    await holdState(page)
+    // Each of these keys would do something on an unfolded row in the middle of the tree.
+    for (const key of ['Enter', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+      await page.keyboard.press('Shift+F10')
+      await page.keyboard.press(key)
+      await answerState(page)
+      await page.clock.runFor(1000)
+      same([await popovers(page), await actions(page), await selected(), await rowKeys(page, 'projects')], [0, [], [ROUTER], shown], `menus, requests, selection and rows after ${key}`)
+    }
+    await page.clock.resume()
+  }],
+
+  ['the name of a workspace', { replies: { 'tree.load': NAMED_TREE, 'tree.status': NAMED_TREE } }, async (page) => {
+    await recordCopies(page)
+    // A main checkout is labelled with its project's name.
+    for (const [key, name] of [['demo:main', 'trunk'], ['demo:linked', 'fix/tax']]) {
+      await openMenu(page, key)
+      await pick(page, 'Copy Name')
+      same(await page.evaluate(() => window.copied), name, `the copied name of ${key}`)
+    }
   }],
 
   ['the path of a workspace', {}, async (page) => {
-    await page.evaluate(() => window.addEventListener('copy', (event) => (window.copied = event.clipboardData.getData('text/plain'))))
+    await recordCopies(page)
     await openMenu(page, AUTH)
     await pick(page, 'Copy Path')
     same(await page.evaluate(() => window.copied), '/demo/web-platform/auth', 'the copied text')
@@ -187,7 +382,7 @@ const CASES = [
 
   ['the menu of a workspace on another host', { replies: { 'tree.load': REMOTE_TREE, 'tree.status': REMOTE_TREE } }, async (page) => {
     await openMenu(page, 'demo:far')
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Add to Favorites', 'Hide', 'Mark Unread', '-', 'Copy Path'], 'the items')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Add to Favorites', 'Hide', '-', 'Mark Unread', '-', 'Copy Path', 'Copy Name'], 'the items')
   }],
 
   ['the menu of a tab with an agent', TABS, async (page) => {
@@ -214,8 +409,7 @@ const CASES = [
     same(await items(page), ['Open', 'Pin', '-', 'Copy Tab ID', '-', 'Close'], 'the items of a combined diff')
     await page.keyboard.press('Escape')
     await openMenu(page, tabKey(FILE))
-    // `window` hears the event after the panel's own listener on `document` has filled it.
-    await page.evaluate(() => window.addEventListener('copy', (event) => (window.copied = event.clipboardData.getData('text/plain'))))
+    await recordCopies(page)
     await pick(page, 'Copy Tab ID')
     same(await page.evaluate(() => window.copied), 'orcaTabId: f1\ntabKind: editor\nfilePath: /w/docs/notes.md', 'the copied text')
     for (const [name, copied] of [['Copy Path', '/w/docs/notes.md'], ['Copy Relative Path', 'docs/notes.md']]) {
@@ -362,6 +556,33 @@ const CASES = [
     await asked(page, [['tab.setPinned', { tab: CHAT, pinned: true }], ['tab.setPinned', { tab: PINNED, pinned: false }]], 'the request of Unpin')
   }],
 
+  ['pin and mute a workspace', { storage: { 'favorites:v1': [MOBILE] } }, async (page) => {
+    await openMenu(page, GATEWAY)
+    await pick(page, 'Pin')
+    await openMenu(page, GATEWAY)
+    await pick(page, 'Mute Notifications')
+    const requests = [['workspace.setPinned', { workspaceId: GATEWAY, pinned: true }], ['workspace.setMuted', { workspaceId: GATEWAY, muted: true }]]
+    await asked(page, requests, 'the requests')
+    same([await saved(page), await rowKeys(page, 'fav')], [[], [`fav:${MOBILE}`]], 'the saved settings and Favorites after Pin')
+    await openMenu(page, GATEWAY)
+    await pick(page, 'Add to Favorites')
+    await asked(page, requests, 'the requests after Add to Favorites')
+  }],
+
+  ['a refused pin or mute is shown', {}, async (page) => {
+    await refuse(page, 'workspace.setPinned', 'selector_not_found')
+    await openMenu(page, AUTH)
+    await pick(page, 'Pin')
+    await footerIs(page, 'selector_not_found')
+    same(await footer(page), 'error: selector_not_found', 'the message of the pin')
+    await refuse(page, 'workspace.setMuted', 'Orca is read-only')
+    await openMenu(page, AUTH)
+    await pick(page, 'Mute Notifications')
+    await footerIs(page, 'Orca is read-only')
+    same(await footer(page), 'error: Orca is read-only', 'the message of the mute')
+    await asked(page, [['workspace.setPinned', { workspaceId: AUTH, pinned: true }], ['workspace.setMuted', { workspaceId: AUTH, muted: true }]], 'the requests, each made once')
+  }],
+
   ['mark a workspace read', {}, async (page) => {
     await openMenu(page, GATEWAY)
     await pick(page, 'Mark Read')
@@ -412,7 +633,7 @@ const CASES = [
 
   ['unhide', { storage: { 'hidden:v1': [DOCS, MOBILE], collapsed: [] } }, async (page) => {
     await openMenu(page, `hidden:${DOCS}`)
-    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', 'Mark Unread', '-', 'Copy Path', 'Open in Finder', '-', 'Remove Project from Orca'], 'the items of a hidden project')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', '-', 'Mark Unread', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'the items of a hidden project')
     await pick(page, 'Unhide')
     same(await saved(page), [['hidden:v1', [MOBILE]]], 'what Unhide saves')
     same((await rowKeys(page, 'projects')).includes(DOCS), true, 'the project is in Projects again')

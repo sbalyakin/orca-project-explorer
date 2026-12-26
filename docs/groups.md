@@ -17,3 +17,12 @@ Facts keep their original dates. Dragging projects into, out of and inside group
     - A grouped project gets top-level `Remove from group` (Lucide `FolderOutput`; keeps the project in the group's section and deletes the group if no keys are left) and `Move to group` listing only other groups (omitted when no other groups exist), with no `New group from project`.
   - Group row menu has Favorites and Hide/Unhide, `Ungroup all projects` (Lucide `FolderX`; deletes group, leaving projects in `Projects`, `Favorites` at the group's slot, or `Hidden`), and at the end, as a tab's menu, `Rename` and the `Group Color` row (2026-12-24, user request; they replaced the `Edit…` form). `Ungroup` is not first, since the first item has the focus. No New tab / New workspace.
   - Favorites / Hidden / Filter / Reveal: a group moves to `Favorites` or `Hidden` as a whole (shown in `Favorites` and hidden from `Projects`/`Favorites` in every `Group by` mode; shown as one group row in `Hidden`). Favoriting or hiding a single project inside a group removes it from the group. A project inside a favorited group has no star and no `Add to Favorites` item (2026-12-23, user report: it is already in `Favorites`); its worktrees keep both. Filter matches group name (keeps all its projects) or a child project (keeps it inside its group). `resolveReveal` expands a group containing the active workspace in `Projects` or `Favorites`, but not in `Hidden`.
+
+## The `New group` form (2026-12-10)
+
+`buildEditForm` in `src/panel/menu.ts` with `color` set. Not checked live yet. A group's `Rename` is the same form without colours, as a tab's; its colour is picked in the menu.
+
+- Opened by `New group from project` and the create-group drop onto a project row (title `New group`, button `Create`, `None` preselected).
+- Below `Name`: a `Color` label and the swatches of the `Tab Color` row (`TAB_COLORS`, `None` first).
+- A `radiogroup` of `radio` buttons (`aria-checked`, `aria-label` = colour name) with a roving tab stop on the selected swatch. Left/Right move the selection (wrapping). A click only selects; `Create` or Enter (also on a swatch) saves name and colour; Escape closes and changes nothing.
+- Tab / Shift+Tab cycle name field -> selected swatch -> `Create` (skipped while disabled) and never close the form. The forms without `color` close on Tab.

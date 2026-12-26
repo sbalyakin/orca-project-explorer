@@ -18,6 +18,7 @@ import { agentSessionId, closeTab, loadTabs, parseTabAgents, renameTab, setTabCo
 import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
 import { revealFile } from './reveal'
+import { readMenuState, setWorkspaceMuted, setWorkspacePinned } from './workspace-calls'
 import { deleteWorkspace, removeProject, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
 import type { AgentText, ProjectTree } from './types'
@@ -171,6 +172,20 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
   orca.panels.handle('workspace.setUnread', async ({ workspaceId, unread }) => {
     if (typeof unread !== 'boolean') throw invalidParams('unread must be a boolean')
     await setWorkspaceUnread(link, requireId(workspaceId, 'workspaceId'), unread)
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('workspace.menuState', ({ workspaceIds }) => readMenuState(link, workspaceIds))
+
+  orca.panels.handle('workspace.setPinned', async ({ workspaceId, pinned }) => {
+    if (typeof pinned !== 'boolean') throw invalidParams('pinned must be a boolean')
+    await setWorkspacePinned(link, requireId(workspaceId, 'workspaceId'), pinned)
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('workspace.setMuted', async ({ workspaceId, muted }) => {
+    if (typeof muted !== 'boolean') throw invalidParams('muted must be a boolean')
+    await setWorkspaceMuted(link, requireId(workspaceId, 'workspaceId'), muted)
     return { ok: true as const }
   })
 

@@ -1,5 +1,5 @@
 // The panel <-> worker contract, declared once: both sides read it.
-import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, TabAgent, TerminalActivity, WorkspaceTab, WorkspaceTabs } from './types'
+import type { AgentLaunch, AgentText, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, TabAgent, TerminalActivity, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
 
 declare module 'orca' {
   interface PluginRequests {
@@ -13,6 +13,12 @@ declare module 'orca' {
     'workspace.rename': { input: { workspaceId: string; name: string }; output: { name: string } }
     /** Marks a workspace read or unread via `orca worktree set --read|--unread`. */
     'workspace.setUnread': { input: { workspaceId: string; unread: boolean }; output: { ok: true } }
+    /** What the row menu needs to know of these workspaces, by id; read when the menu opens. */
+    'workspace.menuState': { input: { workspaceIds: string[] }; output: Record<string, WorkspaceMenuState> }
+    /** Pins or unpins a workspace in Orca (not the plugin's Favorites). */
+    'workspace.setPinned': { input: { workspaceId: string; pinned: boolean }; output: { ok: true } }
+    /** Mutes or unmutes Orca's notifications of a workspace. */
+    'workspace.setMuted': { input: { workspaceId: string; muted: boolean }; output: { ok: true } }
     /** Deletes a linked worktree or non-root folder workspace via `orca worktree rm`; `force` adds `--force`. */
     'workspace.delete': { input: { workspaceId: string; force?: boolean }; output: { ok: true } }
     /** Makes Orca forget the project of a workspace; everything on disk stays. */

@@ -13,10 +13,11 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/agent-status.md` | Changing how a workspace's agent status is found, read or drawn: monitoring, failed, unread |
 | `docs/timing.md` | Changing how rows are rebuilt or reused, or the cost of `applyMonitoring`/`assignMarks`; before measuring render speed |
 | `docs/tree.md` | Changing rows, the tree's node kinds, status marks, indent or guides, the `Hidden` section |
-| `docs/groups.md` | Changing user-made project groups: storage, look, colour, order, their menu items |
+| `docs/groups.md` | Changing user-made project groups: storage, look, colour, order, their menu items and form |
 | `docs/group-drag.md` | Changing how project rows are dragged: drops into, out of and inside groups, a new group by a drop, the insertion line, the drag chip |
 | `docs/tab-rows.md` | Changing where tab rows stand, how they fold, or their look: the card, the line, size, hover, the active tab |
 | `docs/tab-marks.md` | Changing a tab's icon or marks: pin, colour flag, file icon, git letter, unsaved dot, fork, running terminal |
+| `docs/workspace-calls.md` | Changing how a workspace is pinned or muted, or what its menu reads from Orca; before you pass a workspace id to an internal call |
 | `docs/tab-menu.md` | Changing a tab row's menu, when it has a cross, or whether the filter sees tabs |
 | `docs/tab-close.md` | Changing what is asked before a tab closes |
 | `docs/tabs.md` | Changing where tab rows get their data, `tabs.load` or its polling; the tabs vanished after an Orca update |
@@ -25,7 +26,7 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/details.md` | Changing the text after a workspace's name (`Details`): agent titles and replies, how they are matched and cached |
 | `docs/sorting.md` | Changing the `Sort by` list, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |
-| `docs/menu.md` | Changing the menu, the flyout, the group forms, or comparing with Orca's own menu |
+| `docs/menu.md` | Changing the menu of a row or of `+`, the flyout, or comparing with Orca's own menu |
 | `docs/submenus.md` | Adding a submenu to a row's menu, or changing how one opens, closes or looks |
 | `docs/icons.md` | Adding an icon to the panel, running `build.py`, or after updating the Orca checkout |
 | `docs/launching.md` | Changing agent launch, model probes, the model cache, reasoning levels, or after an agent CLI update |

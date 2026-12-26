@@ -31,6 +31,18 @@ A plugin cannot draw outside its frame. `placeFlyout` in `src/panel/menu.ts` (ar
 
 Menu 288 px + flyout 416 px do not fit side by side in the usual sidebar, so "over it" is the common case (checked live 2026-11-17 at about 630 px). Then (`flyoutCovers`) two things differ from Orca on purpose (user request 2026-11-17): hovering the chevron does not open the flyout, since it would hide the menu under the pointer; and the flyout's search field starts with a back arrow instead of the magnifier, the only way back for a mouse (a click outside closes everything).
 
+## Workspace items from Orca's own menu (user request 2026-12-26)
+
+- Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; read mark, mute; `Edit Details…`, `Pin`; `Open in Finder` and the copies; the red items last.
+- `Pin`/`Unpin` is Orca's pin; the plugin's `Favorites` is separate, and neither changes the other. `Mute Notifications`/`Unmute Notifications` has Orca's icons, unlike those of the read mark. The tree shows neither state. The calls: `workspace-calls.md`.
+- `Copy Name` copies the workspace's own name. A main checkout is labelled with its project's name, so the tree carries the other one as `name`.
+- `Copy Auto-Name Error` stands only on a workspace whose automatic name failed, and copies Orca's text.
+- What the items name is read when the menu opens (`workspace.menuState`), not with the tree, which is read every 5 s.
+  - The menu waits for it at most 150 ms (`STATE_WAIT_MS`). After that, or on a failure, it opens without the items that need it, and with no message.
+  - Nothing is inserted into an open menu: an item would move under the pointer.
+  - A press, a key or leaving the panel meanwhile drops the menu that waits. The key does nothing else: `Enter` meant for the menu must not open the workspace. `Shift+F10` and the Menu key start the menu again.
+  - One request for all parts. A part Orca did not give removes only its own items.
+
 ## `Copy Path` and `Open in Finder` of a workspace (user request 2026-12-25)
 
 - On every project and worktree row, between separators (user request 2026-12-25). A folding project row gives its main checkout's folder.
@@ -44,15 +56,6 @@ Red, last on a project row, also one that only folds. Absent on another host: `r
 - A failed call has no fallback. `orca project setup-delete` also removes a project, but takes a setup id and without `--force` refuses while the project has open terminals or saved workspace details (`--help`, Orca 1.4.323, 2026-12-26; not tried live).
 - After a timeout or a connection lost midway (`mayHaveHappened` in `src/orca-link.ts`) Orca may still be removing it: the call is not repeated, the tree is read again and the message says so.
 - The project's saved settings (favorites, group, order, `Hidden`) stay, as for any project that leaves the tree (`decisions.md`, `Rejected`).
-
-## The `New group` form (2026-12-10)
-
-`buildEditForm` in `menu.ts` with `color` set. Not checked live yet. A group's `Rename` is the same form without colours, as a tab's; its colour is picked in the menu (`groups.md`).
-
-- Opened by `New group from project` and the create-group drop onto a project row (title `New group`, button `Create`, `None` preselected).
-- Below `Name`: a `Color` label and the swatches of the `Tab Color` row (`TAB_COLORS`, `None` first).
-- A `radiogroup` of `radio` buttons (`aria-checked`, `aria-label` = colour name) with a roving tab stop on the selected swatch. Left/Right move the selection (wrapping). A click only selects; `Create` or Enter (also on a swatch) saves name and colour; Escape closes and changes nothing.
-- Tab / Shift+Tab cycle name field -> selected swatch -> `Create` (skipped while disabled) and never close the form. The forms without `color` close on Tab.
 
 ## The `+` menu (2026-11-18)
 

@@ -185,12 +185,20 @@ export type RowMenuOptions = {
   favorite?: { active: boolean; onToggle: () => void }
   /** Present for a project row: adds `Hide` (outside Hidden) or `Unhide` (inside Hidden) below a separator. */
   hidden?: { active: boolean; onToggle: () => void }
-  /** Present for a workspace whose folder is known: adds `Copy Path` below a separator. */
-  onCopyPath?: () => void
-  /** Present for a workspace on this Mac: adds `Open in Finder` after `Copy Path`. */
-  onReveal?: () => void
+  /** Present when Orca answered whether the workspace is muted: adds `Mute Notifications` or `Unmute Notifications` after the read mark. */
+  mute?: { active: boolean; onToggle: () => void }
   /** Present for a row whose name the plugin can show and change (a linked worktree): adds `Edit Details…` below a separator. */
   onEdit?: () => void
+  /** Present when Orca answered whether the workspace is pinned there: adds `Pin` or `Unpin` after `Edit Details…`. */
+  pin?: { active: boolean; onToggle: () => void }
+  /** Present for a workspace on this Mac: adds `Open in Finder` below a separator. */
+  onReveal?: () => void
+  /** Present for a workspace whose folder is known: adds `Copy Path` after `Open in Finder`. */
+  onCopyPath?: () => void
+  /** Present for an openable workspace: adds `Copy Name` after `Copy Path`. */
+  onCopyName?: () => void
+  /** Present when Orca could not name the workspace by itself: adds `Copy Auto-Name Error` after `Copy Name`. */
+  onCopyRenameError?: () => void
   /** Present for a linked worktree or non-root folder workspace: adds a red `Delete` item below a separator. */
   onDelete?: () => void
   /** Present for a project row on this Mac: adds a red `Remove Project from Orca` item below a separator. */
@@ -201,25 +209,31 @@ export type RowMenuOptions = {
 
 /** The menu of a project or worktree row: plain items, laid out like Orca's popup menu. */
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
-  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, markRead, favorite, hidden, onCopyPath, onReveal, onEdit, onDelete, onRemoveProject } = options
+  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, markRead, mute, onEdit, pin, onReveal, onCopyPath, onCopyName, onCopyRenameError, onDelete, onRemoveProject } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
   const top: PlainEntry[] = [['add', labels.tab, onNewTab]]
   if (onNewWorkspace) top.push(['branch', labels.workspace, onNewWorkspace])
-  const bottom: PlainEntry[] = []
-  if (onNewGroup) bottom.push(['folderPlus', 'New group from project', onNewGroup])
-  if (onRemoveFromGroup) bottom.push(['folderOutput', 'Remove from group', onRemoveFromGroup])
-  if (moveToGroup) bottom.push(['folderInput', 'Move to group', moveToGroup])
-  if (favorite) bottom.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', favorite.onToggle])
-  if (hidden) bottom.push([hidden.active ? 'eye' : 'eye-off', hidden.active ? 'Unhide' : 'Hide', hidden.onToggle])
-  if (markRead) bottom.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', markRead.onToggle])
-  const paths: PlainEntry[] = []
-  if (onCopyPath) paths.push(['copy', 'Copy Path', onCopyPath])
-  if (onReveal) paths.push(['open', 'Open in Finder', onReveal])
-  const edit: PlainEntry[] = []
-  if (onEdit) edit.push(['edit', 'Edit Details…', onEdit])
-  if (onDelete) edit.push(['trash', 'Delete', onDelete, true])
-  if (onRemoveProject) edit.push(['trash', 'Remove Project from Orca', onRemoveProject, true])
-  return buildPlainMenu(top, bottom, paths, edit)
+  const place: PlainEntry[] = []
+  if (onNewGroup) place.push(['folderPlus', 'New group from project', onNewGroup])
+  if (onRemoveFromGroup) place.push(['folderOutput', 'Remove from group', onRemoveFromGroup])
+  if (moveToGroup) place.push(['folderInput', 'Move to group', moveToGroup])
+  if (favorite) place.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', favorite.onToggle])
+  if (hidden) place.push([hidden.active ? 'eye' : 'eye-off', hidden.active ? 'Unhide' : 'Hide', hidden.onToggle])
+  const attention: PlainEntry[] = []
+  if (markRead) attention.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', markRead.onToggle])
+  if (mute) attention.push([mute.active ? 'unmute' : 'mute', mute.active ? 'Unmute Notifications' : 'Mute Notifications', mute.onToggle])
+  const details: PlainEntry[] = []
+  if (onEdit) details.push(['edit', 'Edit Details…', onEdit])
+  if (pin) details.push([pin.active ? 'unpin' : 'pin', pin.active ? 'Unpin' : 'Pin', pin.onToggle])
+  const folder: PlainEntry[] = []
+  if (onReveal) folder.push(['open', 'Open in Finder', onReveal])
+  if (onCopyPath) folder.push(['copy', 'Copy Path', onCopyPath])
+  if (onCopyName) folder.push(['copy', 'Copy Name', onCopyName])
+  if (onCopyRenameError) folder.push(['copy', 'Copy Auto-Name Error', onCopyRenameError])
+  const danger: PlainEntry[] = []
+  if (onDelete) danger.push(['trash', 'Delete', onDelete, true])
+  if (onRemoveProject) danger.push(['trash', 'Remove Project from Orca', onRemoveProject, true])
+  return buildPlainMenu(top, place, attention, details, folder, danger)
 }
 
 /** The keys of a plain menu: Up and Down move between `items` and stop at the ends, Left calls `onLeft` if given, Tab closes. */

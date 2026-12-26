@@ -78,14 +78,14 @@ function standInHost({ replies, storage }) {
 }
 
 /**
- * Opens the panel. `replies`: the worker's answer per request name (`src/protocol.ts`), over the demo tree and no tabs;
+ * Opens the panel. `replies`: the worker's answer per request name (`src/protocol.ts`), over the demo tree, its menu states and no tabs;
  * a request without one gets `null`. `storage`: saved settings, for example `{ 'display:v1': { density: 'compact' } }`.
  * Returns Playwright's `page`, `errors` (page errors) and `close()`. In the page, `panelTest` has `calls` ([name, input]),
  * `replies` and `storage` (both can be changed between steps) and `emit(event, payload)` for host events.
  */
 export async function openPanel({ theme = 'dark', width = 360, height = 700, scale = 2, replies = {}, storage = {}, context = {} } = {}) {
   const { chromium } = tools()
-  const { demoTree } = await import(join(ROOT, 'src', 'demo.ts'))
+  const { demoMenuState, demoTree } = await import(join(ROOT, 'src', 'demo.ts'))
   const tree = demoTree()
   const script = await bundle('src', 'panel', 'main.ts')
   const colors = Object.entries(COLORS[theme]).map(([name, value]) => `--orca-${name}:${value}`).join(';')
@@ -102,7 +102,7 @@ export async function openPanel({ theme = 'dark', width = 360, height = 700, sca
         ? route.fulfill({ contentType: 'text/javascript', body: script })
         : route.fulfill({ contentType: 'text/html', body: html })
     )
-    const defaults = { 'tree.load': tree, 'tree.status': tree, 'tabs.load': {}, 'agents.text': { texts: {}, agents: [] }, 'agents.installed': [], 'theme.get': SIDEBAR }
+    const defaults = { 'tree.load': tree, 'tree.status': tree, 'tabs.load': {}, 'agents.text': { texts: {}, agents: [] }, 'agents.installed': [], 'theme.get': SIDEBAR, 'workspace.menuState': demoMenuState() }
     await page.addInitScript(standInHost, { replies: { ...defaults, ...replies }, storage })
     await page.goto(URL_ROOT)
     await page.locator('.row').first().waitFor({ timeout: 10_000 }).catch((error) => {

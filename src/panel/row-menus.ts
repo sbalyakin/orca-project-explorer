@@ -1,7 +1,7 @@
 // Opens the menus and forms of the panel and does what their items say: of a row, a tab, a group, `+`, the two settings
 // windows, and the menu that starts a terminal or an agent. `menu.ts`, `launcher.ts` and `options-menu.ts` draw them.
 import '../protocol'
-import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type TreeNode, type WorkspaceNode } from '../types'
+import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type TreeNode, type WorkspaceMenuState, type WorkspaceNode } from '../types'
 import { agentLabel } from './agents'
 import { needsAgentText, type DisplayOptions } from './display'
 import { copyText } from './dom'
@@ -82,6 +82,12 @@ export type RowMenus = {
 /** Orca took 137 to 163 ms (measured 2026-12-24). */
 const MARK_DELAY_MS = 500
 
+/** How long a workspace's menu waits for the state its items name. */
+const STATE_WAIT_MS = 150
+
+/** The keys the tree acts on, without the ones that open a menu. */
+const TREE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '])
+
 type LastChoice = { model?: string; effort?: string }
 const lastKey = (agent: string): string => `last:${agent}`
 
@@ -116,11 +122,46 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       return
     }
     if (node.kind !== 'workspace') return
-    showRowMenu(node, row.parentKey, x, y)
+    if (isOpenable(node)) void showWorkspaceRowMenu(node, row.parentKey, x, y)
+    else showRowMenu(node, row.parentKey, x, y, {})
+  }
+
+  /** The menu that waits for the state of its workspace; aborted when it opens or is given up. */
+  let waiting: AbortController | null = null
+
+  /** Opens the menu once Orca has told the workspace's state, or without it after `STATE_WAIT_MS`; whatever the person does meanwhile drops it. */
+  async function showWorkspaceRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number): Promise<void> {
+    waiting?.abort()
+    const wait = new AbortController()
+    waiting = wait
+    const { signal } = wait
+    const drop = (): void => wait.abort()
+    window.addEventListener('pointerdown', drop, { capture: true, signal })
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        // Meant for the menu, so the tree must not act on it.
+        if (TREE_KEYS.has(event.key)) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
+        drop()
+      },
+      { capture: true, signal }
+    )
+    window.addEventListener('blur', drop, { signal })
+    // The press that opens the menu must not turn into a drag while it waits.
+    cancelPress()
+    const { workspaceId } = node
+    const states = await Promise.race([
+      orca.plugin.request('workspace.menuState', { workspaceIds: [workspaceId] }).catch(() => null),
+      new Promise<null>((done) => window.setTimeout(done, STATE_WAIT_MS, null))
+    ])
+    if (!signal.aborted) showRowMenu(node, parentKey, x, y, states?.[workspaceId] ?? {})
   }
 
   /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
-  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number): void {
+  function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, { pinned, muted, renameError }: WorkspaceMenuState): void {
     const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
     const groupMenu = canGroup
       ? projectGroupMenu(
@@ -198,6 +239,40 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
                   next ? 'Marking unread…' : 'Marking read…'
                 ).then(reloadSoon)
               }
+            },
+            onCopyName: () => {
+              popover.close()
+              copy(node.name ?? node.label, 'name')
+            }
+          }
+        : {}),
+      ...(muted !== undefined
+        ? {
+            mute: {
+              active: muted,
+              onToggle: () => {
+                popover.close()
+                void run(() => orca.plugin.request('workspace.setMuted', { workspaceId: node.workspaceId, muted: !muted }), muted ? 'Unmuting…' : 'Muting…').then(reloadSoon)
+              }
+            }
+          }
+        : {}),
+      ...(pinned !== undefined
+        ? {
+            pin: {
+              active: pinned,
+              onToggle: () => {
+                popover.close()
+                void run(() => orca.plugin.request('workspace.setPinned', { workspaceId: node.workspaceId, pinned: !pinned }), pinned ? 'Unpinning…' : 'Pinning…').then(reloadSoon)
+              }
+            }
+          }
+        : {}),
+      ...(renameError
+        ? {
+            onCopyRenameError: () => {
+              popover.close()
+              copy(renameError, 'error')
             }
           }
         : {}),
@@ -205,7 +280,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
         ? {
             onCopyPath: () => {
               popover.close()
-              copyPath(path)
+              copy(path, 'path')
             },
             ...(local
               ? {
@@ -249,9 +324,9 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     const popover = openRowMenu(node, x, y, menu)
   }
 
-  function copyPath(path: string): void {
+  function copy(text: string, what: 'path' | 'name' | 'error'): void {
     void run(async () => {
-      if (!copyText(path)) throw new Error('Could not copy the path')
+      if (!copyText(text)) throw new Error(`Could not copy the ${what}`)
     })
   }
 
@@ -322,11 +397,11 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
         ? {
             onCopyPath: () => {
               popover.close()
-              copyPath(filePath)
+              copy(filePath, 'path')
             },
             onCopyRelativePath: () => {
               popover.close()
-              copyPath(relativePath)
+              copy(relativePath, 'path')
             },
             ...(tab.local
               ? {
@@ -702,6 +777,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
    */
   function openRowMenu(node: RowNode | null, x: number, y: number, content: HTMLElement, onClose: () => void = () => {}, select = true): Popover {
     const menuSeq = ++menuCount
+    waiting?.abort()
     // A menu opened while the left button is held (right click, ContextMenu key) must not turn into a drag.
     cancelPress()
     if (node) setState({ ...(select ? { selectedKey: node.key } : {}), menuKey: node.key })

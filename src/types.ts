@@ -42,6 +42,8 @@ export type WorkspaceNode = {
   /** The folder is on this Mac, so Finder can show it. */
   local?: true
   label: string
+  /** The workspace's own name, where the label is another: a main checkout is labelled with its project's name. */
+  name?: string
   /** The branch, shown dimmed after the label. */
   detail?: string
   /** A linked worktree rather than the project's main checkout. */
@@ -84,6 +86,16 @@ export type ProjectTree = {
   nodes: TreeNode[]
   /** The worker has not loaded project icons and colours yet; `tree.changed` follows when it has. */
   looksPending?: true
+}
+
+/** What a row menu shows of a workspace beyond the tree. A field Orca did not answer is absent, and so are its items. */
+export type WorkspaceMenuState = {
+  /** Orca's own pin, not the plugin's Favorites. */
+  pinned?: boolean
+  /** Orca's notifications of the workspace are muted. */
+  muted?: boolean
+  /** Why Orca could not name the workspace by itself; absent also when there is no such error. */
+  renameError?: string
 }
 
 /** One model an agent offers, as its own CLI lists it. */

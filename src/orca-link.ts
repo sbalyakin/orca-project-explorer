@@ -20,9 +20,10 @@ const TIMEOUT_MS = 10_000
  * What `orca <noun> list --json` prints, from the runtime call that command makes itself: about 2-6 ms against 90 ms
  * for starting the CLI. The method is internal, so when it is refused or answers another shape the CLI is asked.
  */
-export async function readList(link: OrcaLink, noun: 'agent' | 'project', fallback: string): Promise<string> {
-  const result = (await link.runtime(`${noun}.list`, {}).catch(() => null)) as Record<string, unknown> | null | undefined
-  return Array.isArray(result?.[`${noun}s`]) ? JSON.stringify({ result }) : link.cli([noun, 'list', '--json'], fallback)
+export async function readList(link: OrcaLink, noun: 'agent' | 'project' | 'worktree', fallback: string, limit?: number): Promise<string> {
+  const result = (await link.runtime(`${noun}.list`, limit ? { limit } : {}).catch(() => null)) as Record<string, unknown> | null | undefined
+  if (Array.isArray(result?.[`${noun}s`])) return JSON.stringify({ result })
+  return link.cli([noun, 'list', ...(limit ? ['--limit', String(limit)] : []), '--json'], fallback)
 }
 
 /** Whether Orca may have made the change of a failed runtime call or still be making it, so it must not be asked for twice. */

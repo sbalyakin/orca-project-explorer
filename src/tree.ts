@@ -62,6 +62,7 @@ function workspaceNode(workspace: WorkspaceRow, label: string, linked: boolean):
     children: []
   }
   // The tree travels as JSON, so an absent detail is a missing key, never `undefined`.
+  if (workspace.name !== label) node.name = workspace.name
   if (workspace.branch && workspace.branch !== label) node.detail = workspace.branch
   if (workspace.hostId === 'local') node.local = true
   if (workspace.status?.unread) node.unread = true
