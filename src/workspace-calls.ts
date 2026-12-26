@@ -1,11 +1,11 @@
 // What the row menu reads and changes of a workspace, through Orca's internal calls and the `orca` CLI. Undocumented calls:
-// docs/workspace-calls.md, docs/sleep.md, docs/board-status.md and docs/windows.md have their shapes and the answers they were checked with.
+// docs/workspace-calls.md, docs/parent-links.md, docs/deletion.md, docs/sleep.md, docs/board-status.md and docs/windows.md have their shapes and the answers they were checked with.
 import { endedError } from './catalog/run'
 import { descendantsOf, parentsFor, type LinkedWorkspace } from './lineage'
 import { readApplications } from './open-in'
 import { callOrCli, mayHaveHappened, readList, type OrcaLink } from './orca-link'
 import { workspaceSuffix } from './titles'
-import { DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type DeleteOutcome, type DeleteTarget, type Deletion, type OpenInApplication, type SleepAnswer, type SleepTarget, type WindowDestination, type WorkspaceMenuState } from './types'
+import { CREATE_UNANSWERED, DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type DeleteOutcome, type DeleteTarget, type Deletion, type OpenInApplication, type SleepAnswer, type SleepTarget, type WindowDestination, type WorkspaceMenuState } from './types'
 import { DELETE_TIMEOUT_MS, tryDelete, worktreeSelector } from './worktree'
 
 type Raw = Record<string, unknown>
@@ -39,6 +39,9 @@ async function readWorktrees(link: OrcaLink): Promise<Raw[]> {
 /** The plugin host names a worktree `identity:<key>`, `worktree.list` has `<repo id>::<path>` as the id and the key beside it. */
 const findWorktree = (worktrees: readonly Raw[], workspaceId: string): Raw | undefined =>
   worktrees.find(({ id, identity }) => id === workspaceId || (isRaw(identity) && `identity:${identity.key}` === workspaceId))
+
+/** The id the plugin host, and so the panel, has for an entry of `worktree.list`. */
+const panelIdOf = ({ id, identity }: Raw): string => (isRaw(identity) ? `identity:${identity.key}` : String(id))
 
 /** Orca's records of parents: `workspaces` by the child's workspace key, for both kinds of parent; `worktrees` by the child's id, the links between two worktrees, which Orca copies to the first. */
 type Links = { workspaces: Raw; worktrees: Raw }
@@ -92,7 +95,8 @@ function linkedWorkspaces({ worktrees, folders, links }: Lists): Listed[] | null
     return parentKeyOf(`worktree:${record.parentWorktreeId}`, record.parentWorktreeInstanceId)
   }
   return [
-    ...worktrees.map(({ id, identity, instanceId, hostId, displayName, parentWorktreeId, isArchived, isMainWorktree, taskFolderMembers }): Listed => {
+    ...worktrees.map((worktree): Listed => {
+      const { id, instanceId, hostId, displayName, parentWorktreeId, isArchived, isMainWorktree, taskFolderMembers } = worktree
       const key = `worktree:${id}`
       return {
         key,
@@ -100,7 +104,7 @@ function linkedWorkspaces({ worktrees, folders, links }: Lists): Listed[] | null
         parentKey: parentWorktreeId ? `worktree:${parentWorktreeId}` : (parentOf(key, instanceId) ?? worktreeParentOf(id, instanceId)),
         hostId: String(hostId ?? 'local'),
         archived: isArchived === true,
-        workspaceId: isRaw(identity) ? `identity:${identity.key}` : String(id),
+        workspaceId: panelIdOf(worktree),
         name: String(displayName ?? id),
         // One Orca says nothing about is not deleted either.
         isMain: isMainWorktree !== false,
@@ -373,6 +377,31 @@ export async function setWorkspaceStatus(link: OrcaLink, workspaceId: string, st
 export async function setWorkspaceParent(link: OrcaLink, workspaceId: string, parentId: string | null): Promise<void> {
   if (parentId === null) await setByCommand(link, workspaceId, ['--no-parent'], 'Could not remove the workspace from its parent')
   else await setByCommand(link, workspaceId, ['--parent-worktree', worktreeSelector(parentId)], 'Could not set the parent')
+}
+
+/** Orca marks this skipped setup in its answer without a text. */
+const SETUP_CHANGED = 'The project setup in orca.yaml was skipped because it changed since it was approved in Orca.'
+
+/** Creates a worktree under this one, from its branch, and answers its id, with what Orca warns about, as a parent it did not record or a setup it skipped. Without `--setup`, so Orca's own setting decides whether the project's setup runs. */
+export async function createChildWorktree(link: OrcaLink, parentId: string, name: string): Promise<{ workspaceId: string; warning?: string }> {
+  const parent = findWorktree(await readWorktrees(link), parentId)
+  if (!parent) throw new Error(NOT_LISTED)
+  // A detached checkout has no branch, and git gives the head of a branch without a commit as zeros.
+  const hasCommit = /[1-9a-f]/.test(String(parent.head ?? ''))
+  // shortcut: Orca reads a local `<remote>/<x>` as the remote's branch, pass the full ref once it is tried live (docs/workspace-calls.md)
+  const branch = hasCommit ? /^refs\/heads\/(.+)$/.exec(String(parent.branch))?.[1] : undefined
+  // The name in one argument, so a leading `--` is not read as an option.
+  const args = ['worktree', 'create', '--repo', `id:${parent.repoId}`, `--name=${name}`, '--parent-worktree', `id:${parent.id}`, ...(branch ? ['--base-branch', branch] : []), '--json']
+  const failure = 'Could not create the worktree'
+  const answer = await link.cli(args, failure, DELETE_REQUEST_TIMEOUT_MS).catch((error: Error) => {
+    if (mayHaveHappened(error)) throw new Error(CREATE_UNANSWERED)
+    const ended = endedError(error, DELETE_REQUEST_TIMEOUT_MS)
+    throw ended === error ? error : new Error(`${failure}: ${ended.message}. The worktree may still appear in the tree.`)
+  })
+  const { result } = JSON.parse(answer) as { result: { worktree: Raw; warning?: string; setupTrustMismatch?: object; warnings?: { message: string }[] } }
+  // Not a failure: the worktree exists, and a rejection would invite a second one.
+  const warning = [result.warning, result.setupTrustMismatch && SETUP_CHANGED, ...(result.warnings ?? []).map(({ message }) => message)].filter(Boolean).join(' ')
+  return { workspaceId: panelIdOf(result.worktree), ...(warning ? { warning } : {}) }
 }
 
 /** `orca worktree set` with these options, run once; a refusal has Orca's reason, any other end of the command starts with `failure` and says that the change may be made. */

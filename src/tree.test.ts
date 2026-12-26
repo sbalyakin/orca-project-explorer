@@ -129,6 +129,15 @@ test('a workspace carries its last activity time; none or zero leaves it out', (
   assert.equal('activeAt' in find(0), false)
 })
 
+test('a main checkout and a linked worktree are marked as git, a folder workspace and a workspace of a folder project are not', () => {
+  const projects = [{ id: 'p1', name: 'app', path: '/app' }, { id: 'p2', name: 'notes', path: '/notes' }]
+  const row = (projectId: string, id: string, path: string) => ({ id, name: id, projectId, path, branch: null })
+  const rows = [row('p1', 'identity:wt2:local:a', '/app'), row('p1', 'identity:wt2:local:b', '/fix'), row('p1', 'folder:f1', '/app'), row('p2', 'r2::/notes', '/notes'), row('p2', 'r2::/notes::workspace:u1', '/notes')]
+  const nodes = buildTree(projects, rows, HOME)[0].children.flatMap(({ children }) => children)
+  const marked = nodes.flatMap((node) => (node.kind === 'workspace' && node.git ? [node.workspaceId] : []))
+  assert.deepEqual([nodes.length, marked], [5, ['identity:wt2:local:a', 'identity:wt2:local:b']])
+})
+
 test('a workspace has its folder, and only one on this Mac is marked local', () => {
   const projects = [{ id: 'p1', name: 'app', path: '/app' }]
   const at = (hostId: string | null) => {

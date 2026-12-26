@@ -46,9 +46,9 @@ Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run
 | List, show, rename or close a tab | No host method (`terminal.list` has terminals only). Internal RPC and CLI, see `tab-calls.md` |
 | Edit Details | Name: `workspace.rename`. Comment and links: CLI `orca worktree set --comment`, `--issue`, `--pr`; tried live 2026-12-26 on Orca 1.4.323 (`edit-details.md`) |
 | Mark read / unread | Internal `worktree.set` `{worktree, isUnread}`, fallback CLI `orca worktree set --read` / `--unread`; a `folder:` workspace by the CLI only |
-| Parent & Children | CLI `--parent-worktree <selector>` / `--no-parent`; tried live (`workspace-calls.md`) |
+| Parent & Children | CLI `worktree set` with `--parent-worktree <selector>` / `--no-parent` (`parent-links.md`), `worktree create` with `--parent-worktree` (`workspace-calls.md`); both tried live |
 | Move to Status | CLI `--workspace-status <id>`, every kind; tried live (`board-status.md`) |
-| Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. Tried live 2026-12-26 on Orca 1.4.323 with a dirty child worktree: refused, then removed with `--force`. The texts of the refusal and the time limits: `workspace-calls.md`, `Deletion` |
+| Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. Tried live 2026-12-26 on Orca 1.4.323 with a dirty child worktree: refused, then removed with `--force`. The texts of the refusal and the time limits: `deletion.md` |
 | Remove Project from Orca | Internal `repo.rm` `{repo: "id:<repoId>"}` → `{removed: true}`; tried live 2026-12-26 on Orca 1.4.323 with a throwaway repository, effects and why not the CLI in `menu.md` |
 | Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide` |
 | Project groups (create, rename, delete, move a project) | No host method, no CLI. Internal `projectGroup.list/create/update/delete/moveProject` † |

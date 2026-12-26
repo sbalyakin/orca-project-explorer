@@ -17,12 +17,14 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/group-drag.md` | Changing how project rows are dragged: drops into, out of and inside groups, a new group by a drop, the insertion line, the drag chip |
 | `docs/tab-rows.md` | Changing where tab rows stand, how they fold, or their look: the card, the line, size, hover, the active tab |
 | `docs/tab-marks.md` | Changing a tab's icon or marks: pin, colour flag, file icon, git letter, unsaved dot, fork, running terminal |
-| `docs/workspace-calls.md` | Changing how a workspace is pinned, muted or deleted, how its parent is set or its descendants are found, or what its menu reads from Orca; before you pass a workspace id to an internal call |
+| `docs/workspace-calls.md` | Changing how a workspace is pinned or muted, how a child worktree is created, or what its menu reads from Orca; before you pass a workspace id to an internal call |
+| `docs/deletion.md` | Changing how a workspace is deleted, when `Force Delete` is offered, or the time limits of a deletion |
+| `docs/parent-links.md` | Changing how a workspace's parent is set, or how its parent, its descendants or its possible parents are found |
 | `docs/sleep.md` | Changing how a workspace is put to sleep |
 | `docs/board-status.md` | Changing how a workspace is moved to a status of Orca's board, or which one its menu marks |
 | `docs/edit-details.md` | Changing the `Edit Details…` form, or how a workspace's name, comment and links are saved |
 | `docs/windows.md` | Changing how a workspace is moved between Orca's windows or its window is shown |
-| `docs/open-in.md` | Changing where the applications of `Open in` are read, how one is found and started, or what its process gets |
+| `docs/open-in.md` | Changing the `Open in` submenu, where the applications of `Open in` are read, how one is found and started, or what its process gets |
 | `docs/tab-menu.md` | Changing a tab row's menu, when it has a cross, or whether the filter sees tabs |
 | `docs/tab-close.md` | Changing what is asked before a tab closes |
 | `docs/tabs.md` | Changing where tab rows get their data, `tabs.load` or its polling; the tabs vanished after an Orca update |

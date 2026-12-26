@@ -1,6 +1,6 @@
 # The right-click menu
 
-What the menu of a row holds and why. The look of the new-tab menu and its flyout, and the Orca sources to compare with, are in `menu-look.md`. Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the form of `Edit Details…` in `edit-details.md`, `Parent & Children` in `parent-menu.md`, the menu of several workspaces in `selection.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
+What the menu of a row holds and why. The look of the new-tab menu and its flyout, and the Orca sources to compare with, are in `menu-look.md`. Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the form of `Edit Details…` in `edit-details.md`, `Open in` in `open-in.md`, `Parent & Children` in `parent-menu.md`, the menu of several workspaces in `selection.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
 
 ## Workspace items from Orca's own menu (user request 2026-12-26)
 
@@ -44,7 +44,7 @@ Red, last on a project row, also one that only folds. Absent on another host: `r
 
 ## `Delete with Descendants…` (user request 2026-12-26)
 
-In place of `Delete` for a workspace with others under it in Orca. Without descendants, on another host, or when the links could not be read the item is `Delete`, which takes only that workspace; after unread links its question says that others may be under it and stay. The calls: `workspace-calls.md`, `Deletion`.
+In place of `Delete` for a workspace with others under it in Orca. Without descendants, on another host, or when the links could not be read the item is `Delete`, which takes only that workspace; after unread links its question says that others may be under it and stay. The calls: `deletion.md`.
 
 - The question names every workspace that goes, and those under it that stay: main checkouts and workspaces on another host, with all under the latter. A linked worktree under a main checkout goes. With only such descendants the item is the same, and the question says that they stay.
 - The worker reads the family again before the first deletion. When it differs, nothing is deleted and the question comes back with the new list: the person agreed to other names.
@@ -53,11 +53,11 @@ In place of `Delete` for a workspace with others under it in Orca. Without desce
 - Known limit: the panel sends the requests, and Orca may close a hidden panel (`platform.md`). A long deletion can then end after the workspace being deleted, without a message. The rest stays and the item can be chosen again. Not saved and resumed: a deletion must not go on without the person seeing it.
 - Changed files: the same message with `Force Delete`, for that one workspace only. The rest stays after it, since the person agreed to force for one; the item can be chosen again. Orca too offers force only for refusals it recognises (`canForceDelete`, bundle `delete-worktree-failure-toast-*.js`, checked 2026-12-09).
 
-## `Open in` (user request 2026-12-26)
+## `New Child Worktree…` (user request 2026-12-26)
 
-A submenu with the applications of Orca's own settings, by label and in Orca's order. Where the list comes from and how their commands are run: `open-in.md`.
+First in `Parent & Children`, on git worktrees and main checkouts on this Mac. A form of the plugin's own with only a name: Orca's window cannot be opened with a parent chosen. The call: `workspace-calls.md`, `Child worktree`.
 
-- After the window items, in the group above `Open in Finder`, which stays a top-level item: the plugin had it there first. Orca keeps Finder inside its submenu, and has `Customize apps...` there, which is out of scope here.
-- Absent without applications, when the list cannot be read, and on another host.
-- The panel gets ids and labels and sends back an id with the workspace. The worker reads the command and the folder itself, so the panel cannot make it run anything else.
-- An application that does not start or fails at once gives a message with its name.
+- It needs no menu state (`git` in the tree), so it stays when the links are unread.
+- The child starts from the parent's branch. It is opened when ready, also if the form was closed meanwhile; a message of another action under the tree then stays.
+- A failure keeps the form and the name; after a timeout only the person tries again.
+- A child Orca created without recording its parent or running the setup is opened too, and Orca's warning is shown under the tree.

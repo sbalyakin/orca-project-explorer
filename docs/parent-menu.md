@@ -1,6 +1,6 @@
 # `Parent & Children` (user request 2026-12-26)
 
-A submenu of a workspace's menu (`menu.md`): `Set Parent Worktree…` or, with a parent, `Change Parent Worktree…`, `Open Parent Worktree` and `Remove from Parent`. The labels are Orca's. The calls and how a link is found: `workspace-calls.md`, `Parent links`.
+A submenu of a workspace's menu: `New Child Worktree…` (`menu.md`); `Set Parent Worktree…` or, with a parent, `Change Parent Worktree…`, `Open Parent Worktree` and `Remove from Parent`. Labels and order are Orca's. How a link is set and found: `parent-links.md`.
 
 - Only on git worktrees and main checkouts, on this Mac. Orca gives no parent to a folder workspace or a workspace of a folder project; both can be a parent.
 - A link to a parent that is gone counts as no parent, as in Orca, but `Remove from Parent` stays, so that the link can be removed.

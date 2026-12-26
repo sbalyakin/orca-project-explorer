@@ -1,11 +1,14 @@
 // Data shared by the worker, which builds the tree, and the panel, which draws it.
 
 export const AGENT_REQUEST_TIMEOUT_MS = 90_000
-/** The most Orca allows a panel request. */
+/** The most Orca allows a panel request; also for the creation of a child worktree. */
 export const DELETE_REQUEST_TIMEOUT_MS = 120_000
 
 /** Marks a `workspace.delete` error the panel may answer with Force Delete; other errors are only shown. */
 export const CHANGED_FILES_NOTE = 'It has changed files. Use Force Delete to delete it anyway.'
+
+/** Why a child worktree was not created when nobody answered in time, in the worker or in the panel. */
+export const CREATE_UNANSWERED = 'Orca did not answer in time. The worktree may still appear in the tree.'
 
 /** How much a row needs the person; later entries win when a collapsed folder sums its rows. */
 export const ATTENTION_LEVELS = ['none', 'monitoring', 'working', 'unread', 'failed', 'permission'] as const
@@ -41,6 +44,8 @@ export type WorkspaceNode = {
   path?: string
   /** The folder is on this Mac, so Finder can show it. */
   local?: true
+  /** A git worktree or a main checkout, so Orca can create a worktree under it; not a folder workspace nor a workspace of a folder project. */
+  git?: true
   label: string
   /** The workspace's own name, where the label is another: a main checkout is labelled with its project's name. */
   name?: string

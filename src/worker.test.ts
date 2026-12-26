@@ -1162,6 +1162,90 @@ test('a refused parent answers the reason of Orca, a timed out one says so, and 
   }
 })
 
+const HEAD = '372c144348513db139030fcf161ee76a3f319e33'
+const branched = (key: string, branch: string, head = HEAD) => ({ id: `r1::/ws/${key}`, repoId: 'r1', identity: { key: `wt2:local:${key}` }, branch, head })
+const BRANCHES = {
+  'worktree.list': { worktrees: [branched('main', 'refs/heads/main'), branched('fix', 'refs/heads/feature/tax'), branched('detached', ''), branched('unborn', 'refs/heads/main', '0'.repeat(40)), { id: 'r2::/ws/notes', repoId: 'r2', branch: '', head: '' }] }
+}
+const CREATED = JSON.stringify({ ok: true, result: { worktree: branched('child', 'refs/heads/me/child') } })
+const childCommand = (parent: string, name: string, ...base: string[]) => [
+  ['worktree', 'create', '--repo', 'id:r1', `--name=${name}`, '--parent-worktree', `id:r1::/ws/${parent}`, ...base, '--json'],
+  120_000
+]
+
+test('a child worktree starts from the branch of its parent, and its name reaches the command as it was typed', async () => {
+  const { worker, calls } = await mountLists(BRANCHES, () => CREATED)
+  const create = (key: string, name: string) => worker.request('worktree.createChild', { workspaceId: `identity:wt2:local:${key}`, name })
+  assert.deepEqual(await create('fix', ' tax tests '), { workspaceId: 'identity:wt2:local:child' })
+  await create('main', '--force')
+  assert.deepEqual(calls, [childCommand('fix', 'tax tests', '--base-branch', 'feature/tax'), childCommand('main', '--force', '--base-branch', 'main')])
+  await worker.deactivate()
+})
+
+test('a parent without a branch or without a commit gives no base, so Orca takes the default one of the project', async () => {
+  const { worker, calls } = await mountLists(BRANCHES, () => CREATED)
+  for (const key of ['detached', 'unborn']) await worker.request('worktree.createChild', { workspaceId: `identity:wt2:local:${key}`, name: 'child' })
+  assert.deepEqual(calls, [childCommand('detached', 'child'), childCommand('unborn', 'child')])
+  await worker.deactivate()
+})
+
+test('a child worktree Orca created without its parent is answered as created, with the warning of Orca', async () => {
+  const message = 'Worktree created, but its lineage is held by a workspace at the same path on another host.'
+  const answer = JSON.stringify({ ok: true, result: { worktree: branched('child', 'refs/heads/me/child'), warnings: [{ code: 'LINEAGE_PARENT_CONTEXT_CONFLICT', message }] } })
+  const { worker, calls } = await mountLists(BRANCHES, () => answer)
+  assert.deepEqual(await worker.request('worktree.createChild', { workspaceId: 'identity:wt2:local:fix', name: 'child' }), { workspaceId: 'identity:wt2:local:child', warning: message })
+  assert.equal(calls.length, 1)
+  await worker.deactivate()
+})
+
+test('a child worktree Orca created without running the setup is answered with the reason of Orca', async () => {
+  const warning = 'orca.yaml setup skipped because it was not approved'
+  const { worker } = await mountLists(BRANCHES, () => JSON.stringify({ ok: true, result: { worktree: branched('child', 'refs/heads/me/child'), warning } }))
+  assert.deepEqual(await worker.request('worktree.createChild', { workspaceId: 'identity:wt2:local:fix', name: 'child' }), { workspaceId: 'identity:wt2:local:child', warning })
+  await worker.deactivate()
+})
+
+test('a setup skipped because it changed since its approval is told beside the other warnings of Orca', async () => {
+  const result = {
+    worktree: branched('child', 'refs/heads/me/child'),
+    warning: 'The base is stale.',
+    setupTrustMismatch: { contentHash: 'c0ffee', scriptContent: 'npm ci' },
+    warnings: [{ code: 'LINEAGE_PARENT_CONTEXT_CONFLICT', message: 'The parent was not recorded.' }]
+  }
+  const { worker } = await mountLists(BRANCHES, () => JSON.stringify({ ok: true, result }))
+  assert.deepEqual(await worker.request('worktree.createChild', { workspaceId: 'identity:wt2:local:fix', name: 'child' }), {
+    workspaceId: 'identity:wt2:local:child',
+    warning: 'The base is stale. The project setup in orca.yaml was skipped because it changed since it was approved in Orca. The parent was not recorded.'
+  })
+  await worker.deactivate()
+})
+
+test('a refused child worktree answers the reason of Orca, a timed out one that it may still appear, and neither is repeated', async () => {
+  const command = 'Command failed: orca worktree create'
+  const late = 'Orca closed the connection before responding. Worktree "child" may still finish being created on the host; check worktree ps or retry with --retry-request 1.'
+  for (const [error, message] of [
+    [new OrcaRefusal('Setup decision required for this repository', 'runtime_error'), 'Setup decision required for this repository'],
+    [new Error(command, { cause: Object.assign(new Error(command), { killed: true }) }), 'Could not create the worktree: timed out after 120 s. The worktree may still appear in the tree.'],
+    [new OrcaRefusal(late, 'runtime_unavailable'), 'Orca did not answer in time. The worktree may still appear in the tree.']
+  ] as const) {
+    const { worker, calls } = await mountLists(BRANCHES, () => {
+      throw error
+    })
+    await assert.rejects(() => worker.request('worktree.createChild', { workspaceId: 'identity:wt2:local:fix', name: 'child' }), (error) => error instanceof Error && error.message === message)
+    assert.equal(calls.length, 1)
+    await worker.deactivate()
+  }
+})
+
+test('no child worktree is created without a name or under a workspace Orca does not list', async () => {
+  const { worker, calls } = await mountLists(BRANCHES, () => CREATED)
+  for (const [key, name, reason] of [['fix', '  ', /name is required/], ['gone', 'child', /Orca does not list this workspace/]] as const) {
+    await assert.rejects(() => worker.request('worktree.createChild', { workspaceId: `identity:wt2:local:${key}`, name }), reason)
+  }
+  assert.deepEqual(calls, [])
+  await worker.deactivate()
+})
+
 const MAIN_WINDOW = { label: 'Main Window', windowKey: 'main', action: 'release', releaseWindowKey: 'win-1' } as const
 const DOCS_WINDOW = { label: 'docs · drafts', windowKey: 'win-2', action: 'claim' } as const
 

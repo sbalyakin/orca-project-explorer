@@ -19,7 +19,7 @@ import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList
 import { openNewWorktreeDialog } from './newworktree'
 import { openIn } from './open-in'
 import { revealFile } from './reveal'
-import { deleteStep, focusWindow, moveToWindow, readMenuState, setWorkspaceMuted, setWorkspaceParent, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
+import { createChildWorktree, deleteStep, focusWindow, moveToWindow, readMenuState, setWorkspaceMuted, setWorkspaceParent, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
 import { deleteWorkspace, removeProject, setWorkspaceDetails, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
 import type { AgentText, ProjectTree } from './types'
@@ -229,6 +229,10 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
     await setWorkspaceParent(link, requireId(workspaceId, 'workspaceId'), parentId === null ? null : requireId(parentId, 'parentId'))
     return { ok: true as const }
   })
+
+  orca.panels.handle('worktree.createChild', async ({ workspaceId, name }) =>
+    createChildWorktree(link, requireId(workspaceId, 'workspaceId'), requireName(name))
+  )
 
   orca.panels.handle('workspace.reveal', async ({ path }) => {
     // The panel offers this only for a workspace on this Mac.

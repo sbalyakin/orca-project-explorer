@@ -227,7 +227,7 @@ export type RowMenuOptions = {
   onCopyName?: () => void
   /** Present when Orca could not name the workspace by itself: adds `Copy Auto-Name Error` after `Copy Name`. */
   onCopyRenameError?: () => void
-  /** Present for a git worktree or a main checkout on this Mac when Orca answered with its links: adds the `Parent & Children` submenu below a separator. */
+  /** Present for a git worktree or a main checkout on this Mac, with the entries about its parent only when Orca answered with its links: adds the `Parent & Children` submenu below a separator. */
   parentAndChildren?: readonly SubmenuEntry[]
   /** Present for a linked worktree or non-root folder workspace: adds a red `Delete` item below a separator. */
   onDelete?: () => void
@@ -724,6 +724,18 @@ function saveButton(text: string): HTMLButtonElement {
   return save
 }
 
+/** Where a form that stays open says why it was not saved. */
+function problemLine(): { problem: HTMLElement; showProblem: (text: string) => void } {
+  const problem = el('div', 'confirm-text confirm-failure edit-problem')
+  problem.setAttribute('role', 'alert')
+  const showProblem = (text: string): void => {
+    problem.textContent = text
+    // In a low panel the form scrolls.
+    problem.scrollIntoView({ block: 'nearest' })
+  }
+  return { problem, showProblem }
+}
+
 /** Tab in a form: goes to the next of its `stops`, and from the last to the first. */
 function moveFocus(event: KeyboardEvent, stops: readonly (HTMLElement | null)[]): void {
   event.preventDefault()
@@ -759,13 +771,7 @@ export function buildDetailsForm({ values, onSave }: DetailsFormOptions): HTMLEl
   const links = [...link('issue', 'GitHub issue'), ...link('pullRequest', 'GitHub pull request')]
   const controls = [name, comment, ...links.map(({ input }) => input)].filter((control) => control !== null)
   controls[0].dataset.autofocus = ''
-  const problem = el('div', 'confirm-text confirm-failure edit-problem')
-  problem.setAttribute('role', 'alert')
-  const showProblem = (text: string): void => {
-    problem.textContent = text
-    // In a low panel the form scrolls.
-    problem.scrollIntoView({ block: 'nearest' })
-  }
+  const { problem, showProblem } = problemLine()
 
   // The fields change some texts: a name loses its outer spaces, a comment gets one sort of line ends.
   let present: DetailsValues = { ...values, name: name?.value.trim(), comment: comment?.value }
@@ -812,6 +818,34 @@ export function buildDetailsForm({ values, onSave }: DetailsFormOptions): HTMLEl
   if (name) form.append(formField('Name', name))
   if (comment) form.append(formField('Comment', comment))
   form.append(...links.map(({ text, input }) => formField(text, input)), problem, save)
+  return form
+}
+
+/** The form of `New Child Worktree…`. `onCreate` gets the trimmed name once, however often Enter is pressed, and closes the form or answers why it failed. Tab moves between the name and Create, Escape cancels. */
+export function buildChildForm(onCreate: (name: string) => Promise<string | null>): HTMLElement {
+  const form = el('form', 'edit-form details-form')
+  const create = saveButton('Create')
+  const input = nameInput('', create)
+  const { problem, showProblem } = problemLine()
+  const submit = async (): Promise<void> => {
+    const name = input.value.trim()
+    if (name === '' || input.readOnly) return
+    problem.textContent = ''
+    input.readOnly = true
+    create.textContent = 'Creating…'
+    const reason = await onCreate(name)
+    input.readOnly = false
+    create.textContent = 'Create'
+    if (reason !== null) showProblem(reason)
+  }
+  form.addEventListener('submit', (event) => {
+    event.preventDefault()
+    void submit()
+  })
+  form.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') moveFocus(event, [input, create])
+  })
+  form.append(el('div', 'options-title', 'New child worktree'), formField('Name', input), problem, create)
   return form
 }
 

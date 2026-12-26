@@ -34,6 +34,8 @@ declare module 'orca' {
     'window.focus': { input: { windowKey: string }; output: { ok: true } }
     /** Hangs a git worktree or a main checkout under another workspace via `orca worktree set --parent-worktree`; null removes it from its parent. */
     'workspace.setParent': { input: { workspaceId: string; parentId: string | null }; output: { ok: true } }
+    /** Creates a worktree under a git worktree or a main checkout, from its branch, via `orca worktree create`; answers the id of the new one, and `warning` when Orca created it but warns, as about a parent it did not record or a setup it skipped. */
+    'worktree.createChild': { input: { workspaceId: string; name: string }; output: { workspaceId: string; warning?: string } }
     /** Deletes a linked worktree or non-root folder workspace via `orca worktree rm`; `force` adds `--force`. */
     'workspace.delete': { input: { workspaceId: string; force?: boolean }; output: { ok: true } }
     /**

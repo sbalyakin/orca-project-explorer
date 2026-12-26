@@ -23,8 +23,8 @@ const FILE = { kind: 'file', id: 'f1', worktree: 'w', title: 'notes.md', filePat
 const REMOTE_FILE = { ...FILE, id: 'f2', title: 'remote.md', local: undefined }
 const COMBINED = { ...FILE, id: 'f3', title: 'All Changes', diff: true, relativePath: undefined }
 const PINNED = { kind: 'browser', id: 'b1', worktree: 'w', title: 'Docs', pinned: true }
-const REMOTE_TREE = { nodes: [{ kind: 'workspace', key: 'demo:far', workspaceId: 'demo:far', path: '/srv/far', label: 'far', linked: false, attention: 'none', children: [] }] }
-const workspace = (id, label, rest = {}) => ({ kind: 'workspace', key: id, workspaceId: id, path: `/w/${label}`, local: true, label, linked: true, attention: 'none', children: [], ...rest })
+const REMOTE_TREE = { nodes: [{ kind: 'workspace', key: 'demo:far', workspaceId: 'demo:far', path: '/srv/far', git: true, label: 'far', linked: false, attention: 'none', children: [] }] }
+const workspace = (id, label, rest = {}) => ({ kind: 'workspace', key: id, workspaceId: id, path: `/w/${label}`, local: true, git: true, label, linked: true, attention: 'none', children: [], ...rest })
 const MAIN = 'demo:notes:main'
 const FOLDER = 'folder:f1'
 const LINKED = 'demo:notes:tax'
@@ -32,12 +32,12 @@ const LINKED = 'demo:notes:tax'
 const BOARD = [{ id: 'todo', label: 'Todo' }, { id: 'blocked', label: 'Waiting for Bob' }, { id: 'completed', label: 'Done' }]
 const STATUS = { board: BOARD, current: 'blocked' }
 const UNSET = { pinned: false, muted: false, comment: '', issue: null, pullRequest: null, status: STATUS }
-const FOLDER_TREE = { nodes: [workspace('demo:notes', 'notes', { linked: false, children: [workspace(MAIN, 'notes', { primary: true }), workspace(FOLDER, 'drafts'), workspace(LINKED, 'fix/tax')] })] }
+const FOLDER_TREE = { nodes: [workspace('demo:notes', 'notes', { linked: false, children: [workspace(MAIN, 'notes', { primary: true }), workspace(FOLDER, 'drafts', { git: undefined }), workspace(LINKED, 'fix/tax')] })] }
 const NAMED_TREE = { nodes: [workspace('demo:app', 'app', { linked: false, children: [workspace('demo:main', 'app', { name: 'trunk', primary: true }), workspace('demo:linked', 'fix/tax')] })] }
 
 /** What follows the read mark in the menu of a row that opens a workspace, when it is a project's own and when it is linked. */
-const WORKSPACE_ITEMS = ['Mute Notifications', '-', 'Edit Details…', 'Pin', 'Move to Status', '-', 'Open in Finder', 'Copy Path', 'Copy Name']
-const LINKED_ITEMS = ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', 'Mute Notifications', '-', 'Edit Details…', 'Pin', 'Move to Status', '-', 'Open in Finder', 'Copy Path', 'Copy Name', '-', 'Delete']
+const WORKSPACE_ITEMS = ['Mute Notifications', '-', 'Edit Details…', 'Pin', 'Move to Status', '-', 'Open in Finder', 'Copy Path', 'Copy Name', '-', 'Parent & Children']
+const LINKED_ITEMS = ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', ...WORKSPACE_ITEMS, '-', 'Delete']
 /** The items that need no state. */
 const STATELESS_ITEMS = LINKED_ITEMS.filter((item) => !['Mute Notifications', 'Pin', 'Move to Status'].includes(item))
 /** Where Orca lets a workspace move: out of `win-1`, to an open window, and to one that is off now. */
@@ -74,6 +74,8 @@ const PARENTS = [{ workspaceId: demo('web-platform'), name: 'main' }, { workspac
 const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, FILE, REMOTE_FILE, COMBINED, PINNED] }, 'tab.close': { ok: true } }, storage: { collapsed: [`tabs-open:${ROUTER}`] } }
 /** The linked worktree with every detail set. */
 const DETAILS = { replies: { 'workspace.menuState': { [AUTH]: { comment: 'half\ndone', issue: 12, pullRequest: 7 } } } }
+/** Orca creates every child worktree asked for. */
+const CHILD = { replies: { 'worktree.createChild': { workspaceId: 'demo:child' } } }
 const tabKey = (tab) => `${ROUTER}/tab:${tab.id}`
 
 const row = (page, key) => page.locator(`.row[data-key="${key}"]`)
@@ -149,6 +151,16 @@ async function openDetails(page, key) {
   await page.locator('.popover .edit-input').first().waitFor()
 }
 
+/** Opens the form of `New Child Worktree…` of the linked worktree. */
+async function openChildForm(page) {
+  await openMenu(page, AUTH)
+  await pick(page, 'Parent & Children')
+  await pick(page, 'New Child Worktree…')
+  await page.locator('.popover .edit-input').waitFor()
+}
+
+const childButton = (page) => page.locator('.popover .edit-save').textContent()
+
 /** A settings window: its titles, and its choices with `*` before the ones that are on. */
 const settings = (page) =>
   page.locator('.popover .options').evaluate((el) =>
@@ -199,23 +211,23 @@ async function asked(page, expected, what) {
   same(await actions(page), expected, what)
 }
 
-/** From now on the stand-in host records the request and then refuses it, until `message` is null. */
-const refuse = (page, name, message) =>
+/** From now on the stand-in host records the request and then refuses it, with Orca's error `code` if given, until `message` is null. */
+const refuse = (page, name, message, code) =>
   page.evaluate(
-    ({ name, message }) => {
+    ({ name, message, code }) => {
       const { panelTest, orca } = window
       if (!panelTest.refused) {
         const { request } = orca.plugin
         panelTest.refused = {}
         orca.plugin.request = async (asked, input, options) => {
           const answer = await request(asked, input, options)
-          if (panelTest.refused[asked]) throw new Error(panelTest.refused[asked])
+          if (panelTest.refused[asked]) throw panelTest.refused[asked]
           return answer
         }
       }
-      panelTest.refused[name] = message
+      panelTest.refused[name] = message === null ? null : Object.assign(new Error(message), { code })
     },
-    { name, message }
+    { name, message, code }
   )
 
 /** What the panel asked the state of workspaces for. */
@@ -354,14 +366,14 @@ const CASES = [
     same(await items(page), ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', ...WORKSPACE_ITEMS], 'the items of the main checkout')
     await page.keyboard.press('Escape')
     await openMenu(page, FOLDER)
-    same(await items(page), LINKED_ITEMS, 'the items of the folder workspace')
+    same(await items(page), [...LINKED_ITEMS.slice(0, LINKED_ITEMS.indexOf('Parent & Children')), 'Delete'], 'the items of the folder workspace')
   }],
 
   ['a pinned and muted workspace with a naming error', { replies: { 'workspace.menuState': { [AUTH]: { pinned: true, muted: true, renameError: 'No model\nwas found' } } } }, async (page) => {
     await openMenu(page, AUTH)
     same(
       await items(page),
-      ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', 'Unmute Notifications', '-', 'Edit Details…', 'Unpin', '-', 'Open in Finder', 'Copy Path', 'Copy Name', 'Copy Auto-Name Error', '-', 'Delete'],
+      ['New tab', '-', 'Add to Favorites', '-', 'Sleep', 'Mark Unread', 'Unmute Notifications', '-', 'Edit Details…', 'Unpin', '-', 'Open in Finder', 'Copy Path', 'Copy Name', 'Copy Auto-Name Error', '-', 'Parent & Children', '-', 'Delete'],
       'the items'
     )
     await recordCopies(page)
@@ -1335,9 +1347,9 @@ const CASES = [
   // Wide enough for the list to open beside the menu.
   ['Parent & Children of a workspace without a parent', { width: 1200, replies: { 'workspace.menuState': { [AUTH]: { ...UNSET, parents: { allowed: PARENTS } } } } }, async (page) => {
     await openMenu(page, AUTH)
-    same(await items(page), LINKED_ITEMS.flatMap((item) => (item === 'Delete' ? ['Parent & Children', '-', item] : [item])), 'the items')
+    same(await items(page), LINKED_ITEMS, 'the items')
     await page.getByRole('menuitem', { name: 'Parent & Children' }).hover()
-    same(await submenu(page), ['Set Parent Worktree…'], 'the submenu')
+    same(await submenu(page), ['New Child Worktree…', 'Set Parent Worktree…'], 'the submenu')
     await pick(page, 'Set Parent Worktree…')
     same(await listed(page), ['docs-site', 'drafts', 'web-platform', 'web-platform / fix/invoice-tax'], 'the list')
     same(await page.locator('.picker .cmd-check svg').count(), 0, 'marked parents')
@@ -1353,7 +1365,7 @@ const CASES = [
     const open = async (name) => {
       await openMenu(page, AUTH)
       await pick(page, 'Parent & Children')
-      same(await submenu(page), ['Change Parent Worktree…', 'Open Parent Worktree', 'Remove from Parent'], 'the submenu')
+      same(await submenu(page), ['New Child Worktree…', 'Change Parent Worktree…', 'Open Parent Worktree', 'Remove from Parent'], 'the submenu')
       await pick(page, name)
     }
     const requests = [['workspace.open', { workspaceId: DOCS }], ['workspace.setParent', { workspaceId: AUTH, parentId: null }]]
@@ -1374,7 +1386,7 @@ const CASES = [
   ['a link to a parent that is gone can only be removed or replaced', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { current: null, allowed: PARENTS } } } } }, async (page) => {
     await openMenu(page, AUTH)
     await pick(page, 'Parent & Children')
-    same(await submenu(page), ['Set Parent Worktree…', 'Remove from Parent'], 'the submenu')
+    same(await submenu(page), ['New Child Worktree…', 'Set Parent Worktree…', 'Remove from Parent'], 'the submenu')
     await pick(page, 'Remove from Parent')
     await asked(page, [['workspace.setParent', { workspaceId: AUTH, parentId: null }]], 'the request')
   }],
@@ -1382,7 +1394,7 @@ const CASES = [
   ['a parent cannot be set when no workspace can be one', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { allowed: [] } } } } }, async (page) => {
     await openMenu(page, AUTH)
     await pick(page, 'Parent & Children')
-    same(await page.locator('.submenu button').evaluateAll((all) => all.map((el) => [el.textContent, el.disabled])), [['Set Parent Worktree…', true]], 'the choices')
+    same(await page.locator('.submenu button').evaluateAll((all) => all.map((el) => [el.textContent, el.disabled])), [['New Child Worktree…', false], ['Set Parent Worktree…', true]], 'the choices')
   }],
 
   ['a parent cannot be changed when no other workspace can be one', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { current: DOCS, allowed: PARENTS.filter(({ workspaceId }) => workspaceId === DOCS) } } } } }, async (page) => {
@@ -1390,7 +1402,7 @@ const CASES = [
     await pick(page, 'Parent & Children')
     same(
       await page.locator('.submenu button').evaluateAll((all) => all.map((el) => [el.textContent, el.disabled])),
-      [['Change Parent Worktree…', true], ['Open Parent Worktree', false], ['Remove from Parent', false]],
+      [['New Child Worktree…', false], ['Change Parent Worktree…', true], ['Open Parent Worktree', false], ['Remove from Parent', false]],
       'the choices'
     )
   }],
@@ -1401,7 +1413,8 @@ const CASES = [
     await openMenu(page, AUTH)
     await keyTo(page, 'Parent & Children')
     await page.keyboard.press('ArrowRight')
-    same(await focused(page), 'Set Parent Worktree…', 'the focus in the submenu')
+    same(await focused(page), 'New Child Worktree…', 'the focus in the submenu')
+    await page.keyboard.press('ArrowDown')
     await page.keyboard.down('Enter')
     same([await focused(page), await active()], ['Search workspaces', ['docs-site']], 'the focus and the highlight in the list')
     // The second `down` without an `up` is a repeat, as of a key held too long.
@@ -1412,6 +1425,7 @@ const CASES = [
       await page.keyboard.press(key)
       same([await popovers(page), await focused(page)], [1, 'Parent & Children'], `the menus and the focus after ${key}`)
       await page.keyboard.press('ArrowRight')
+      await page.keyboard.press('ArrowDown')
       await page.keyboard.press('Enter')
     }
     await page.keyboard.press('ArrowDown')
@@ -1451,6 +1465,137 @@ const CASES = [
     await footerIs(page, reason)
     same(await footer(page), `error: ${reason}`, 'the message')
     await asked(page, [['workspace.setParent', { workspaceId: AUTH, parentId: DOCS }]], 'the request, made once')
+  }],
+
+  ['New Child Worktree… creates a worktree with the typed name, shows that it takes time, and opens the new one', CHILD, async (page) => {
+    await page.evaluate(() => {
+      const { request } = window.orca.plugin
+      window.limits = []
+      window.orca.plugin.request = (name, input, options) => {
+        if (name === 'worktree.createChild') window.limits.push(options?.timeoutMs)
+        return request(name, input, options)
+      }
+    })
+    await hold(page, 'worktree.createChild')
+    await openChildForm(page)
+    same([await page.locator('.popover .options-title').textContent(), await fields(page), await focusedField(page)], ['New child worktree', [['Name', '']], 'Name'], 'the title, the fields and the focus')
+    for (const blank of ['', '   ']) {
+      await field(page, 'Name').fill(blank)
+      await page.keyboard.press('Enter')
+      same([await popovers(page), await page.locator('.popover .edit-save').isDisabled()], [1, true], `the form with the name ${JSON.stringify(blank)}`)
+    }
+    same(await page.evaluate(() => window.panelTest.waiting.length), 0, 'the requests with an empty name')
+    await field(page, 'Name').fill(' --tax tests ')
+    await endReloads(page)
+    await page.keyboard.press('Enter')
+    await isHeld(page)
+    same([await childButton(page), await footer(page)], ['Creating…', 'Creating worktree…'], 'the button and the message while it is created')
+    // A second Enter must not create another one, nor may a name typed now differ from the one sent.
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('x')
+    same([await fields(page), await page.evaluate(() => window.panelTest.waiting.length)], [[['Name', ' --tax tests ']], 1], 'the name and the requests under way')
+    const reads = await treeReads(page)
+    await release(page)
+    await asked(page, [['worktree.createChild', { workspaceId: AUTH, name: '--tax tests' }], ['workspace.open', { workspaceId: 'demo:child' }]], 'the requests')
+    await readAgain(page, reads)
+    same([await popovers(page), await footer(page), await page.evaluate(() => window.limits)], [0, '', [120_000]], 'open forms, the message and the time limit')
+  }],
+
+  ['a child worktree that was not created leaves the form with the name and the reason, and nothing is repeated by itself', CHILD, async (page) => {
+    const request = ['worktree.createChild', { workspaceId: AUTH, name: 'tax' }]
+    const failures = [
+      ['A branch with this name exists', undefined, 'A branch with this name exists'],
+      // What the panel gets when the worker did not answer within the time limit.
+      ['timeout', 'timeout', 'Orca did not answer in time. The worktree may still appear in the tree.']
+    ]
+    await openChildForm(page)
+    await field(page, 'Name').fill('tax')
+    await endReloads(page)
+    for (const [at, [message, code, reason]] of failures.entries()) {
+      await refuse(page, 'worktree.createChild', message, code)
+      const reads = await treeReads(page)
+      await press(page, 'Create')
+      await page.waitForFunction((reason) => document.querySelector('.popover [role="alert"]')?.textContent === reason, reason, WAIT)
+      await readAgain(page, reads)
+      same([await fields(page), await childButton(page), await footer(page)], [[['Name', 'tax']], 'Create', ''], `the form and the message after ${message}`)
+      await asked(page, Array(at + 1).fill(request), `the requests after ${message}`)
+    }
+    await refuse(page, 'worktree.createChild', null)
+    await field(page, 'Name').fill('vat')
+    await press(page, 'Create')
+    await asked(page, [request, request, ['worktree.createChild', { workspaceId: AUTH, name: 'vat' }], ['workspace.open', { workspaceId: 'demo:child' }]], 'the requests after another name')
+    same(await popovers(page), 0, 'open forms after it')
+  }],
+
+  ['the form of a child worktree closed while it is created gives the reason under the tree', CHILD, async (page) => {
+    await refuse(page, 'worktree.createChild', 'A branch with this name exists')
+    await hold(page, 'worktree.createChild')
+    await openChildForm(page)
+    await field(page, 'Name').fill('tax')
+    await page.keyboard.press('Enter')
+    await isHeld(page)
+    await page.keyboard.press('Escape')
+    same([await popovers(page), await footer(page)], [0, 'Creating worktree…'], 'open forms and the message after Escape')
+    await release(page)
+    await footerIs(page, 'A branch with this name exists')
+    same(await footer(page), 'error: A branch with this name exists', 'the message')
+  }],
+
+  ['a child worktree opened after its form was closed leaves the reason of a refused deletion under the tree', CHILD, async (page) => {
+    await refuse(page, 'workspace.delete', 'The worktree is locked')
+    await hold(page, 'worktree.createChild')
+    await openChildForm(page)
+    await field(page, 'Name').fill('tax')
+    await page.keyboard.press('Enter')
+    await isHeld(page)
+    await page.keyboard.press('Escape')
+    await openMenu(page, BILLING)
+    await pick(page, 'Delete')
+    await press(page, 'Delete')
+    await footerIs(page, 'The worktree is locked')
+    await release(page)
+    await asked(page, [['workspace.delete', { workspaceId: BILLING, force: false }], ['worktree.createChild', { workspaceId: AUTH, name: 'tax' }], ['workspace.open', { workspaceId: 'demo:child' }]], 'the requests')
+    same(await footer(page), 'error: The worktree is locked', 'the message after the opening')
+  }],
+
+  ['a child worktree created without its parent is opened, and the warning of Orca stays under the tree', { replies: { 'worktree.createChild': { workspaceId: 'demo:child', warning: 'Worktree created, but without its parent.' } } }, async (page) => {
+    await openChildForm(page)
+    await field(page, 'Name').fill('tax')
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await page.keyboard.press('Enter')
+    await footerIs(page, 'Worktree created, but without its parent.')
+    await readAgain(page, reads)
+    same([await popovers(page), await footer(page)], [0, 'error: Worktree created, but without its parent.'], 'open forms and the message')
+    await asked(page, [['worktree.createChild', { workspaceId: AUTH, name: 'tax' }], ['workspace.open', { workspaceId: 'demo:child' }]], 'the requests')
+  }],
+
+  ['a child worktree created without its parent that cannot be opened gives both reasons', { replies: { 'worktree.createChild': { workspaceId: 'demo:child', warning: 'Worktree created, but without its parent.' } } }, async (page) => {
+    await refuse(page, 'workspace.open', 'Orca is away')
+    await openChildForm(page)
+    await field(page, 'Name').fill('tax')
+    await page.keyboard.press('Enter')
+    await asked(page, [['worktree.createChild', { workspaceId: AUTH, name: 'tax' }], ['workspace.open', { workspaceId: 'demo:child' }]], 'the requests')
+    same([await popovers(page), await footer(page)], [0, 'error: Worktree created, but without its parent. Could not open it: Orca is away'], 'open forms and the message')
+  }],
+
+  ['New Child Worktree… by keys, and its form stays when the person leaves the panel', CHILD, async (page) => {
+    await openMenu(page, AUTH)
+    await keyTo(page, 'Parent & Children')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('tax')
+    for (const [keys, expected] of [['Tab', 'Create'], ['Tab', 'Name'], ['Shift+Tab', 'Create']]) {
+      await page.keyboard.press(keys)
+      same(await focusedField(page), expected, `the focus after ${keys}`)
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    same([await popovers(page), await fields(page)], [1, [['Name', 'tax']]], 'the form after leaving')
+    await page.keyboard.press('Enter')
+    await asked(page, [['worktree.createChild', { workspaceId: AUTH, name: 'tax' }], ['workspace.open', { workspaceId: 'demo:child' }]], 'the requests')
+    await openChildForm(page)
+    await page.keyboard.press('Escape')
+    same(await popovers(page), 0, 'open forms after Escape')
   }],
 
   ['mark a workspace read', {}, async (page) => {

@@ -65,6 +65,8 @@ function workspaceNode(workspace: WorkspaceRow, label: string, linked: boolean):
   if (workspace.name !== label) node.name = workspace.name
   if (workspace.branch && workspace.branch !== label) node.detail = workspace.branch
   if (workspace.hostId === 'local') node.local = true
+  // Only these have an identity (docs/workspace-calls.md, `Ids`).
+  if (workspace.id.startsWith('identity:')) node.git = true
   if (workspace.status?.unread) node.unread = true
   const activeAt = workspace.status?.lastActivityAt
   if (activeAt) node.activeAt = activeAt

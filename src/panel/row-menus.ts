@@ -1,7 +1,7 @@
 // Opens the menus and forms of the panel and does what their items say: of a row, a tab, a group, `+`, the two settings
 // windows, and the menu that starts a terminal or an agent. `menu.ts`, `launcher.ts` and `options-menu.ts` draw them.
 import '../protocol'
-import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type Deletion, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SleepAnswer, type SleepTarget, type TreeNode, type WindowDestination, type WorkspaceMenuState, type WorkspaceNode, type WorkspaceTabs } from '../types'
+import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, CREATE_UNANSWERED, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type Deletion, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SleepAnswer, type SleepTarget, type TreeNode, type WindowDestination, type WorkspaceMenuState, type WorkspaceNode, type WorkspaceTabs } from '../types'
 import { agentLabel } from './agents'
 import { needsAgentText, type DisplayOptions } from './display'
 import { copyText } from './dom'
@@ -27,7 +27,7 @@ import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, icon, projectIcon } from './icons'
 import { buildLauncher, type LauncherChoice } from './launcher'
 import { manualOrderBucket } from './manual-order'
-import { buildCloseConfirm, buildDeleteConfirm, buildDeletionConfirm, buildDetailsForm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildSeveralMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
+import { buildChildForm, buildCloseConfirm, buildDeleteConfirm, buildDeletionConfirm, buildDetailsForm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildSeveralMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { retry } from './retry'
@@ -52,6 +52,8 @@ export type RowMenusPanel = {
   cancelPress: () => void
   toggleFavoriteKey: (key: string) => void
   openWorkspace: (workspaceId: string) => Promise<void>
+  /** As `openWorkspace`, but leaves the message under the tree as it is and rejects when Orca refuses. */
+  openSilently: (workspaceId: string) => Promise<void>
   openTab: (node: TabNode) => Promise<void>
   /** Runs a host request, showing `pending` under the tree while it takes, and its error if it fails. */
   run: (action: () => Promise<unknown>, pending?: string) => Promise<void>
@@ -115,7 +117,7 @@ async function loadLast(agent: string): Promise<LastChoice | null> {
 }
 
 export function rowMenus(panel: RowMenusPanel): RowMenus {
-  const { treeEl, state, setState, saveSettings, projectsNodes, rowFor, cancelPress, toggleFavoriteKey, openWorkspace, openTab } = panel
+  const { treeEl, state, setState, saveSettings, projectsNodes, rowFor, cancelPress, toggleFavoriteKey, openWorkspace, openSilently, openTab } = panel
   const { run, showFooter, clearFooter, showSleep, flash, showDeleteError, reloadSoon, knownTabs, loadTabs, loadTitles, forgetTabs } = panel
 
   /** Counts menus opened, so closing an older one (when a new one replaces it) does not unmark the new row. */
@@ -307,6 +309,16 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       }
       return items
     }
+    const family: SubmenuEntry[] = parents && local ? parentItems(parents) : []
+    if (isOpenable(node) && local && node.git) {
+      family.unshift({
+        label: 'New Child Worktree…',
+        onPick: () => {
+          popover.close()
+          showChildForm(node, x, y)
+        }
+      })
+    }
     const menu = buildRowMenu({
       onNewTab: () => {
         popover.close()
@@ -456,7 +468,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }))
           }
         : {}),
-      ...(parents && local ? { parentAndChildren: parentItems(parents) } : {}),
+      ...(family.length > 0 ? { parentAndChildren: family } : {}),
       ...(renameError
         ? {
             onCopyRenameError: () => {
@@ -846,6 +858,37 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       }
     })
     // The person may leave the panel to copy a number: the typed text must stay.
+    const popover = openRowMenu(node, x, y, form, () => (open = false), true, true)
+  }
+
+  /** `New Child Worktree…`: a form with the name; the new worktree is opened, also when the form was closed meanwhile. */
+  function showChildForm(node: WorkspaceNode, x: number, y: number): void {
+    let open = true
+    const form = buildChildForm(async (name) => {
+      const owner = showFooter('Creating worktree…', false)
+      try {
+        const { workspaceId, warning } = await orca.plugin.request('worktree.createChild', { workspaceId: node.workspaceId, name }, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS })
+        popover.close()
+        clearFooter(owner)
+        // The form may have been closed long ago: the message under the tree can be of another action by now.
+        openSilently(workspaceId).then(
+          () => {
+            if (warning) showDeleteError(warning)
+          },
+          ({ message }: Error) => showDeleteError(warning ? `${warning} Could not open it: ${message}` : message)
+        )
+        return null
+      } catch (error: unknown) {
+        const { code, message } = error as { code?: unknown; message: string }
+        const reason = code === 'timeout' ? CREATE_UNANSWERED : message
+        if (open) clearFooter(owner)
+        else showDeleteError(reason)
+        return reason
+      } finally {
+        // Read again after a failure too: a creation that ran out of time may still have happened.
+        reloadSoon()
+      }
+    })
     const popover = openRowMenu(node, x, y, form, () => (open = false), true, true)
   }
 

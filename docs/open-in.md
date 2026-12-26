@@ -1,6 +1,15 @@
 # The applications of `Open in`
 
-No host method, command or internal call opens a folder in an outside application, so the worker runs the application's command itself (`src/open-in.ts`). Tried live with VS Code and a folder with spaces in its name on 2026-12-26, Orca 1.4.323; Orca's settings were not changed. The menu item: `menu.md`.
+No host method, command or internal call opens a folder in an outside application, so the worker runs the application's command itself (`src/open-in.ts`). Tried live with VS Code and a folder with spaces in its name on 2026-12-26, Orca 1.4.323; Orca's settings were not changed. The other menu items: `menu.md`.
+
+## The submenu (user request 2026-12-26)
+
+The applications of Orca's own settings, by label and in Orca's order.
+
+- After the window items, in the group above `Open in Finder`, which stays a top-level item: the plugin had it there first. Orca keeps Finder inside its submenu, and has `Customize apps...` there, which is out of scope here.
+- Absent without applications, when the list cannot be read, and on another host.
+- The panel gets ids and labels and sends back an id with the workspace. The worker reads the command and the folder itself, so the panel cannot make it run anything else.
+- An application that does not start or fails at once gives a message with its name.
 
 ## Where the list comes from
 

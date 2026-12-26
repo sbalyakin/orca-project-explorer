@@ -705,11 +705,14 @@ function rowFor(key: string | null | undefined): Row | undefined {
   return key ? rows.find((row) => row.node.key === key) : undefined
 }
 
-async function openWorkspace(workspaceId: string): Promise<void> {
+/** Opens a workspace without touching the message under the tree; the caller tells a failure. */
+async function openSilently(workspaceId: string): Promise<void> {
   pendingReveal = null
   setState({ currentWorkspaceId: workspaceId })
-  await run(() => orca.plugin.request('workspace.open', { workspaceId }))
+  await orca.plugin.request('workspace.open', { workspaceId })
 }
+
+const openWorkspace = (workspaceId: string): Promise<void> => run(() => openSilently(workspaceId))
 
 /** Shows the tab's workspace, then the tab; when the tab cannot be shown, the workspace stays open and the reason goes under the tree. */
 async function openTab({ workspaceId, tab }: TabNode): Promise<void> {
@@ -761,6 +764,7 @@ const menus = rowMenus({
   cancelPress: () => drag.cancelPress(),
   toggleFavoriteKey,
   openWorkspace,
+  openSilently,
   openTab,
   run,
   showFooter,
