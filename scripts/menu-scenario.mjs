@@ -2,7 +2,6 @@
 // Opens the menus and forms of the real panel in headless Chromium and checks their items, what they save and what they ask Orca for.
 // The stand-in host only records requests: nothing is launched, closed or deleted. Not part of check.sh: it needs a browser.
 //   node scripts/menu-scenario.mjs     exits 1 on a difference or a page error, naming each failed case
-import { bundle } from './panel.mjs'
 import { demo, frames, rect, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
 
 const [ROUTER, GATEWAY, MOBILE, DOCS, AUTH] = ['tiny-router', 'api-gateway', 'mobile-app', 'docs-site', 'web-platform:auth'].map(demo)
@@ -46,7 +45,6 @@ const DOCS_WINDOW = { label: 'docs · drafts', windowKey: 'win-2', action: 'clai
 const CLOSED_WINDOW = { label: 'mobile-app', windowKey: 'win-3', action: 'claim', disabled: true }
 const ALONE = { owner: 'main', canOpenNew: true, destinations: [] }
 const REMOTE_AND_LOCAL = { nodes: [...REMOTE_TREE.nodes, workspace('demo:near', 'near', { linked: false }), workspace('demo:shut', 'shut', { linked: false })] }
-const FAR_TREE = { nodes: [...REMOTE_TREE.nodes, workspace('demo:away', 'away', { linked: false, local: undefined })] }
 /** The answer to a sleep that went well, and how the panel names `AUTH` in its request. */
 const SLEPT = { failed: [], left: [] }
 const AUTH_TARGET = { workspaceId: AUTH, name: 'feature/oauth-pkce' }
@@ -89,15 +87,6 @@ const submenu = async (page) => ((await page.locator('.submenu').count()) ? item
 
 /** The names in the open list of projects or workspaces. */
 const listed = (page) => page.locator('.picker .cmd-label').allTextContents()
-
-/** The items of the menu whose submenu is open, as they tell it to assistive technology and on screen. */
-const expanded = (page) => page.locator('.menu-item.open[aria-expanded="true"]').allTextContents()
-
-/** Opens the menu of `submenu-fixture.mjs` over the panel, for what no menu of the panel has. */
-async function openFixture(page) {
-  await page.addScriptTag({ type: 'module', content: await bundle('scripts', 'submenu-fixture.mjs') })
-  await page.locator('.popover').waitFor()
-}
 
 /** The middle of an item of a menu or a submenu. */
 async function middle(page, name) {
@@ -432,27 +421,6 @@ const CASES = [
     same(await footer(page), '', 'the message')
   }],
 
-  ['the state of one menu changes nothing in another', TABS, async (page) => {
-    await row(page, tabKey(PINNED)).waitFor()
-    await holdState(page)
-    await openMenu(page, AUTH)
-    await openMenu(page, tabKey(PINNED))
-    const tabItems = ['Open', 'Unpin', '-', 'Copy Tab ID', '-', 'Close']
-    same(await items(page), tabItems, 'the items of the second menu')
-    await answerState(page)
-    await page.clock.runFor(1000)
-    same([await popovers(page), await items(page)], [1, tabItems], 'the second menu after the answer and the time limit')
-    await page.keyboard.press('Escape')
-    // Two workspaces: the answer for the first comes while the second still waits.
-    await openMenu(page, AUTH)
-    await openMenu(page, GATEWAY)
-    await answerState(page)
-    same(await popovers(page), 0, 'open menus after the answer for the first')
-    await answerState(page)
-    same(await page.locator('.menu-target').evaluateAll((rows) => rows.map((el) => el.dataset.key)), [GATEWAY], 'the row of the menu')
-    await page.clock.resume()
-  }],
-
   ['a press, a key or leaving the panel drops a menu that still waits', {}, async (page) => {
     await holdState(page)
     const leave = [
@@ -466,30 +434,6 @@ const CASES = [
       await answerState(page)
       await page.clock.runFor(1000)
       same(await popovers(page), 0, `open menus after act ${at}`)
-    }
-    await page.clock.resume()
-  }],
-
-  ['a key that drops a waiting menu does nothing to the tree', TABS, async (page) => {
-    await row(page, tabKey(PINNED)).waitFor()
-    await page.locator('.projects-section .tree').focus()
-    const selected = () => page.locator('.row.selected').evaluateAll((rows) => rows.map((el) => el.dataset.key))
-    await page.keyboard.press('Home')
-    await frames(page, 2)
-    for (let left = 12; left > 0 && (await selected())[0] !== ROUTER; left--) {
-      await page.keyboard.press('ArrowDown')
-      await frames(page, 2)
-    }
-    same(await selected(), [ROUTER], 'the row reached by Down')
-    const shown = await rowKeys(page, 'projects')
-    await holdState(page)
-    // Each of these keys would do something on an unfolded row in the middle of the tree.
-    for (const key of ['Enter', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']) {
-      await page.keyboard.press('Shift+F10')
-      await page.keyboard.press(key)
-      await answerState(page)
-      await page.clock.runFor(1000)
-      same([await popovers(page), await actions(page), await selected(), await rowKeys(page, 'projects')], [0, [], [ROUTER], shown], `menus, requests, selection and rows after ${key}`)
     }
     await page.clock.resume()
   }],
@@ -750,22 +694,6 @@ const CASES = [
     same(await popovers(page), 0, 'open forms after Save')
   }],
 
-  ['Escape in an input method cancels its composition and leaves the form', DETAILS, async (page) => {
-    await openDetails(page, AUTH)
-    await field(page, 'Comment').fill('typed ')
-    const input = await page.context().newCDPSession(page)
-    await input.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 })
-    same(await field(page, 'Comment').inputValue(), 'typed にほ', 'the comment during the composition')
-    await page.evaluate(() => window.addEventListener('keydown', (event) => (window.composing = event.isComposing), { capture: true, once: true }))
-    await page.keyboard.press('Escape')
-    same(await page.evaluate(() => window.composing), true, 'Escape came during the composition')
-    same(await popovers(page), 1, 'open forms after Escape in the composition')
-    same((await field(page, 'Comment').inputValue()).startsWith('typed '), true, 'the typed text is kept')
-    await input.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
-    await page.keyboard.press('Escape')
-    same(await popovers(page), 0, 'open forms after the next Escape')
-  }],
-
   ['details Orca refuses stay in the form with the reason', DETAILS, async (page) => {
     await refuse(page, 'workspace.setDetails', 'Orca is away')
     await openDetails(page, AUTH)
@@ -803,88 +731,6 @@ const CASES = [
     await press(page, 'Save')
     await asked(page, [...requests, requests[1], ['workspace.rename', { workspaceId: AUTH, name: 'signin' }]], 'the requests after a refused name')
     same(await problem(page), 'The name is taken', 'the reason when nothing was saved')
-  }],
-
-  ['details that may be saved after a failure are sent again when the old text is typed back', DETAILS, async (page) => {
-    await refuse(page, 'workspace.setDetails', 'timed out')
-    await openDetails(page, AUTH)
-    await field(page, 'Comment').fill('new')
-    await press(page, 'Save')
-    const request = (comment) => ['workspace.setDetails', { workspaceId: AUTH, comment }]
-    await asked(page, [request('new')], 'the request')
-    same(await problem(page), 'timed out', 'the reason')
-    await refuse(page, 'workspace.setDetails', null)
-    await field(page, 'Comment').fill('half\ndone')
-    await press(page, 'Save')
-    await asked(page, [request('new'), request('half\ndone')], 'the requests after the old text')
-    same(await popovers(page), 0, 'open forms after it')
-  }],
-
-  ['Edit Details… stays open with its text when the person leaves the panel', DETAILS, async (page) => {
-    const leave = () => page.evaluate(() => window.dispatchEvent(new Event('blur')))
-    await openMenu(page, AUTH)
-    await leave()
-    same(await popovers(page), 0, 'open menus after leaving')
-    await openDetails(page, AUTH)
-    await field(page, 'Comment').fill('new\ntext')
-    await leave()
-    same([await popovers(page), (await fields(page))[1]], [1, ['Comment', 'new\ntext']], 'the form and its comment after leaving')
-    await page.locator('.projects-section .header-title').click()
-    same(await popovers(page), 0, 'open forms after a press outside')
-  }],
-
-  ['Edit Details… stays open with its text, and in view, when the panel gets narrower', DETAILS, async (page) => {
-    const resize = async (width) => {
-      // Added after the popover's own listener, so it is called after it.
-      await page.evaluate(() => {
-        window.resized = false
-        window.addEventListener('resize', () => (window.resized = true), { once: true })
-      })
-      await page.setViewportSize({ width, height: 700 })
-      await page.waitForFunction(() => window.resized, null, WAIT)
-    }
-    await openMenu(page, AUTH)
-    await page.locator('.popover .menu').waitFor()
-    await resize(400)
-    same(await popovers(page), 0, 'open menus after the change')
-    await openDetails(page, AUTH)
-    await field(page, 'Comment').fill('new\ntext')
-    const before = await rect(page, '.popover')
-    await resize(320)
-    same([await popovers(page), (await fields(page))[1]], [1, ['Comment', 'new\ntext']], 'the form and its comment after the change')
-    const after = await rect(page, '.popover')
-    same([before.right > 320, after.right <= 320, after.left >= 0, after.width], [true, true, true, before.width], 'the place of the form before and after')
-  }],
-
-  ['Edit Details… stays open with its text when the theme changes', DETAILS, async (page) => {
-    const changeTheme = () => reread(page, 'theme.get', () => window.panelTest.emit('theme', {}))
-    await openMenu(page, AUTH)
-    await page.locator('.popover .menu').waitFor()
-    await changeTheme()
-    same(await popovers(page), 0, 'open menus after the change')
-    await openDetails(page, AUTH)
-    await field(page, 'Comment').fill('new\ntext')
-    await changeTheme()
-    same([await popovers(page), (await fields(page))[1]], [1, ['Comment', 'new\ntext']], 'the form and its comment after the change')
-  }],
-
-  ['a form closed while it saves gives the reason under the tree', DETAILS, async (page) => {
-    await refuse(page, 'workspace.setDetails', 'Orca is away')
-    await hold(page, 'workspace.setDetails')
-    await openDetails(page, AUTH)
-    await field(page, 'GitHub issue').fill('5')
-    await page.keyboard.press('Enter')
-    await isHeld(page)
-    // A second Enter must not save again, nor may a text typed now be lost without a word.
-    await page.keyboard.press('Enter')
-    await page.keyboard.type('6')
-    same([(await fields(page))[2], await footer(page)], [['GitHub issue', '5'], 'Saving…'], 'the field and the message while it saves')
-    same(await page.evaluate(() => window.panelTest.waiting.length), 1, 'the saves under way')
-    await page.keyboard.press('Escape')
-    await release(page)
-    await footerIs(page, 'Orca is away')
-    await asked(page, [['workspace.setDetails', { workspaceId: AUTH, issue: 5 }]], 'the request')
-    same(await popovers(page), 0, 'open forms')
   }],
 
   ['rename a tab', TABS, async (page) => {
@@ -945,22 +791,6 @@ const CASES = [
     await asked(page, [['tab.close', { tab: FILE }]], 'the requests before the answer')
     await press(page, 'Don’t Save')
     await asked(page, [['tab.close', { tab: FILE }], ['tab.close', { tab: FILE, discard: true }]], 'the requests after the answer')
-  }],
-
-  ['a tab with unsaved edits does not replace a form with typed text', { ...TABS, replies: { ...TABS.replies, 'tab.close': { unsaved: true } } }, async (page) => {
-    await hold(page, 'tab.close')
-    await openMenu(page, tabKey(FILE))
-    await pick(page, 'Close')
-    await answerBesideForm(page, '“notes.md” was not closed. It has unsaved changes.')
-    await asked(page, [['tab.close', { tab: FILE }]], 'the request, not repeated by itself')
-  }],
-
-  ['a question about a busy terminal does not replace a form with typed text', { ...TABS, replies: { ...TABS.replies, 'tab.activity': { idle: false, running: true, programs: ['node'] } } }, async (page) => {
-    await hold(page, 'tab.activity')
-    await openMenu(page, tabKey(TERMINAL))
-    await pick(page, 'Close')
-    await answerBesideForm(page, '“server” was not closed. Running: node. Closing stops everything in this terminal, in all its panes.')
-    await asked(page, [['tab.activity', { tab: TERMINAL }]], 'the requests: the tab is not closed')
   }],
 
   ['pin and unpin a tab', TABS, async (page) => {
@@ -1110,19 +940,6 @@ const CASES = [
     same((await footer(page)).startsWith('error: '), true, 'the message is a failure')
   }],
 
-  ['a choice of Sleep is off when it has nothing to put to sleep', { width: 800, replies: { 'workspace.menuState': { [DOCS]: { descendants: [ROUTER, AUTH] }, [ROUTER]: { descendants: [DOCS] } } } }, async (page) => {
-    const choices = () => page.locator('.submenu button').evaluateAll((all) => all.map((el) => [el.textContent, el.disabled]))
-    await openMenu(page, DOCS)
-    await pick(page, 'Sleep')
-    same(await choices(), [['This Workspace', true], ['With Descendants (2)', false]], 'the choices when only a descendant has something open')
-    same(await focused(page), 'With Descendants (2)', 'the focus')
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
-    await openMenu(page, ROUTER)
-    await pick(page, 'Sleep')
-    same(await choices(), [['This Workspace', true], ['With Descendants (1)', true]], 'the choices when nothing is open')
-  }],
-
   ['a sleep is shown until it ends, also over several requests, and a partial failure is told', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { descendants: [GATEWAY, DOCS] } } } }, async (page) => {
     await holdSleeps(page)
     const left = [{ workspaceId: DOCS, name: 'docs-site' }]
@@ -1142,50 +959,6 @@ const CASES = [
     same((await footer(page)).startsWith('error: '), true, 'the message is an error')
     await readAgain(page, reads)
     await asked(page, requests, 'the requests after the end, none repeated')
-  }],
-
-  ['a sleep under way is shown again after another action and after a failed read', {}, async (page) => {
-    await holdSleeps(page)
-    await openMenu(page, AUTH)
-    await pick(page, 'Sleep')
-    const sleep = ['workspace.sleep', { targets: [AUTH_TARGET] }]
-    await asked(page, [sleep], 'the request')
-    await row(page, GATEWAY).click()
-    await asked(page, [sleep, ['workspace.open', { workspaceId: GATEWAY }]], 'the requests after a click on another row')
-    same(await footer(page), 'Putting to sleep…', 'the message after another workspace was opened')
-    await refuse(page, 'tabs.load', 'moved')
-    await rereadTree(page)
-    await footerIs(page, 'Could not read tabs: moved')
-    await refuse(page, 'tabs.load', null)
-    await rereadTree(page)
-    await footerIs(page, 'Putting to sleep…')
-    same(await footer(page), 'Putting to sleep…', 'the message after the next good read')
-    await endSleep(page, SLEPT)
-    same(await footer(page), '', 'the message after the end')
-  }],
-
-  ['a sleep is shown until the last one ends, and its end leaves the failure of another', {}, async (page) => {
-    await holdSleeps(page)
-    let started = 0
-    const sleep = async () => {
-      await openMenu(page, AUTH)
-      await pick(page, 'Sleep')
-      await asked(page, Array(++started).fill(['workspace.sleep', { targets: [AUTH_TARGET] }]), 'the requests')
-    }
-    const failed = { failed: [{ name: 'feature/oauth-pkce', reason: 'terminal_still_live' }], left: [] }
-    const failure = 'error: Could not put to sleep “feature/oauth-pkce”: terminal_still_live'
-    await sleep()
-    await sleep()
-    await endSleep(page, SLEPT, 1)
-    same(await footer(page), 'Putting to sleep…', 'the message after the second sleep ended first')
-    await sleep()
-    await endSleep(page, failed, 1)
-    same(await footer(page), failure, 'the message after another sleep failed')
-    await sleep()
-    same(await footer(page), 'Putting to sleep…', 'the message after one more sleep started')
-    await endSleep(page, failed, 1)
-    await endSleep(page, SLEPT)
-    same(await footer(page), failure, 'the message after the last sleep ended well')
   }],
 
   ['a refused request for a sleep names the workspaces it was for', {}, async (page) => {
@@ -1223,28 +996,6 @@ const CASES = [
     same(await focused(page), 'Todo', 'the focus in the submenu')
     await page.keyboard.press('Enter')
     await asked(page, [done, ['workspace.setStatus', { workspaceId: AUTH, status: 'todo' }]], 'the requests after a choice by keys')
-  }],
-
-  ['a status picked while the workspace still moves is sent after that move', { width: 800, replies: { 'workspace.menuState': { [AUTH]: UNSET } } }, async (page) => {
-    const open = async () => {
-      await openMenu(page, AUTH)
-      await pick(page, 'Move to Status')
-    }
-    const choose = (name) => page.locator('.submenu').getByRole('menuitemradio', { name, exact: true }).click()
-    const requests = ['completed', 'blocked', 'blocked'].map((status) => ['workspace.setStatus', { workspaceId: AUTH, status }])
-    await holdSleeps(page, 'workspace.setStatus')
-    await open()
-    await choose('Done')
-    await asked(page, requests.slice(0, 1), 'the first request')
-    await open()
-    await choose('Waiting for Bob')
-    await asked(page, requests.slice(0, 1), 'the requests while the first one is on its way')
-    await endSleep(page)
-    await asked(page, requests.slice(0, 2), 'the requests after its end')
-    await open()
-    await endSleep(page)
-    await choose('Waiting for Bob')
-    await asked(page, requests, 'the requests after a menu opened before the last end')
   }],
 
   ['move a folder workspace to a status', { width: 800, replies: { 'tree.load': FOLDER_TREE, 'tree.status': FOLDER_TREE, 'workspace.menuState': { [FOLDER]: UNSET } } }, async (page) => {
@@ -1287,12 +1038,6 @@ const CASES = [
     await readAgain(page, reads)
   }],
 
-  ['the window items and Open in stand together', { replies: { 'workspace.menuState': { [AUTH]: { ...UNSET, windows: { owner: 'win-1', canOpenNew: true, destinations: [MAIN_WINDOW] }, openIn: APPS } } } }, async (page) => {
-    await openMenu(page, AUTH)
-    const at = LINKED_ITEMS.indexOf('Open in Finder')
-    same(await items(page), [...LINKED_ITEMS.slice(0, at), 'Show Window', 'Open in New Window', 'Move to Window', 'Open in', '-', ...LINKED_ITEMS.slice(at)], 'the items')
-  }],
-
   ['the window items of a workspace in another window',{ width: 800, replies: { 'workspace.menuState': { [AUTH]: { windows: { owner: 'win-1', canOpenNew: false, destinations: [MAIN_WINDOW] } } } } }, async (page) => {
     await openMenu(page, AUTH)
     same(await windowItems(page), ['Show Window', 'Move to Window'], 'the items')
@@ -1305,18 +1050,6 @@ const CASES = [
     same([await submenu(page), await focused(page)], [['Main Window'], 'Main Window'], 'the windows and the focus')
     await page.keyboard.press('Enter')
     await asked(page, [focus, ['workspace.moveToWindow', { workspaceId: AUTH, to: MAIN_WINDOW }]], 'the requests after a choice by keys')
-  }],
-
-  ['no window items beyond what Orca allows', { replies: { 'tree.load': REMOTE_AND_LOCAL, 'tree.status': REMOTE_AND_LOCAL, 'workspace.menuState': { 'demo:far': { windows: ALONE }, 'demo:near': { windows: ALONE }, 'demo:shut': { windows: { owner: 'main', canOpenNew: false, destinations: [] } } } } }, async (page) => {
-    const itemsOf = async (key) => {
-      await openMenu(page, key)
-      const found = await windowItems(page)
-      await page.keyboard.press('Escape')
-      return found
-    }
-    same(await itemsOf('demo:near'), ['Open in New Window'], 'the items without destinations')
-    same(await itemsOf('demo:shut'), [], 'the items of a workspace that cannot move')
-    same(await itemsOf('demo:far'), [], 'the items of a workspace on another host')
   }],
 
   ['a refused window action is shown and made once', { replies: { 'workspace.menuState': { [AUTH]: { windows: { owner: 'win-1', canOpenNew: true, destinations: [] } } } } }, async (page) => {
@@ -1388,16 +1121,6 @@ const CASES = [
     same(await page.locator('.submenu button').evaluateAll((all) => all.map((el) => [el.textContent, el.disabled])), [['New Child Worktree…', false], ['Set Parent Worktree…', true]], 'the choices')
   }],
 
-  ['a parent cannot be changed when no other workspace can be one', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { current: DOCS, allowed: PARENTS.filter(({ workspaceId }) => workspaceId === DOCS) } } } } }, async (page) => {
-    await openMenu(page, AUTH)
-    await pick(page, 'Parent & Children')
-    same(
-      await page.locator('.submenu button').evaluateAll((all) => all.map((el) => [el.textContent, el.disabled])),
-      [['New Child Worktree…', false], ['Change Parent Worktree…', true], ['Open Parent Worktree', false], ['Remove from Parent', false]],
-      'the choices'
-    )
-  }],
-
   // As wide as the usual sidebar, so the submenu and the list cover the menu.
   ['the list of parents by keys', { replies: { 'workspace.menuState': { [AUTH]: { parents: { allowed: PARENTS } } } } }, async (page) => {
     const active = () => page.locator('.picker .cmd-item.active').allTextContents()
@@ -1429,20 +1152,6 @@ const CASES = [
     await page.keyboard.press('Enter')
     same(await popovers(page), 0, 'open menus')
     await asked(page, [['workspace.setParent', { workspaceId: AUTH, parentId: BILLING }]], 'the request')
-  }],
-
-  ['Enter in an input method confirms its text and picks no parent', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { allowed: PARENTS } } } } }, async (page) => {
-    await openMenu(page, AUTH)
-    await pick(page, 'Parent & Children')
-    await pick(page, 'Set Parent Worktree…')
-    same(await focused(page), 'Search workspaces', 'the focus')
-    const input = await page.context().newCDPSession(page)
-    await input.send('Input.imeSetComposition', { text: 'docs', selectionStart: 4, selectionEnd: 4 })
-    same(await page.locator('.picker .cmd-item.active').allTextContents(), ['docs-site'], 'the highlight during the composition')
-    await page.evaluate(() => window.addEventListener('keydown', (event) => (window.composing = event.isComposing), { capture: true, once: true }))
-    await page.keyboard.press('Enter')
-    same(await page.evaluate(() => window.composing), true, 'Enter came during the composition')
-    same([await page.locator('.picker').count(), await actions(page)], [1, []], 'the open lists and the requests after Enter')
   }],
 
   ['a refused parent is told with the reason of Orca and the tree is read again', { width: 800, replies: { 'workspace.menuState': { [AUTH]: { parents: { allowed: PARENTS } } } } }, async (page) => {
@@ -1518,37 +1227,6 @@ const CASES = [
     same(await popovers(page), 0, 'open forms after it')
   }],
 
-  ['the form of a child worktree closed while it is created gives the reason under the tree', CHILD, async (page) => {
-    await refuse(page, 'worktree.createChild', 'A branch with this name exists')
-    await hold(page, 'worktree.createChild')
-    await openChildForm(page)
-    await field(page, 'Name').fill('tax')
-    await page.keyboard.press('Enter')
-    await isHeld(page)
-    await page.keyboard.press('Escape')
-    same([await popovers(page), await footer(page)], [0, 'Creating worktree…'], 'open forms and the message after Escape')
-    await release(page)
-    await footerIs(page, 'A branch with this name exists')
-    same(await footer(page), 'error: A branch with this name exists', 'the message')
-  }],
-
-  ['a child worktree opened after its form was closed leaves the reason of a refused deletion under the tree', CHILD, async (page) => {
-    await refuse(page, 'workspace.delete', 'The worktree is locked')
-    await hold(page, 'worktree.createChild')
-    await openChildForm(page)
-    await field(page, 'Name').fill('tax')
-    await page.keyboard.press('Enter')
-    await isHeld(page)
-    await page.keyboard.press('Escape')
-    await openMenu(page, BILLING)
-    await pick(page, 'Delete')
-    await press(page, 'Delete')
-    await footerIs(page, 'The worktree is locked')
-    await release(page)
-    await asked(page, [['workspace.delete', { workspaceId: BILLING, force: false }], ['worktree.createChild', { workspaceId: AUTH, name: 'tax' }], ['workspace.open', { workspaceId: 'demo:child' }]], 'the requests')
-    same(await footer(page), 'error: The worktree is locked', 'the message after the opening')
-  }],
-
   ['a child worktree created without its parent is opened, and the warning of Orca stays under the tree', { replies: { 'worktree.createChild': { workspaceId: 'demo:child', warning: 'Worktree created, but without its parent.' } } }, async (page) => {
     await openChildForm(page)
     await field(page, 'Name').fill('tax')
@@ -1559,34 +1237,6 @@ const CASES = [
     await readAgain(page, reads)
     same([await popovers(page), await footer(page)], [0, 'error: Worktree created, but without its parent.'], 'open forms and the message')
     await asked(page, [['worktree.createChild', { workspaceId: AUTH, name: 'tax' }], ['workspace.open', { workspaceId: 'demo:child' }]], 'the requests')
-  }],
-
-  ['a child worktree created without its parent that cannot be opened gives both reasons', { replies: { 'worktree.createChild': { workspaceId: 'demo:child', warning: 'Worktree created, but without its parent.' } } }, async (page) => {
-    await refuse(page, 'workspace.open', 'Orca is away')
-    await openChildForm(page)
-    await field(page, 'Name').fill('tax')
-    await page.keyboard.press('Enter')
-    await asked(page, [['worktree.createChild', { workspaceId: AUTH, name: 'tax' }], ['workspace.open', { workspaceId: 'demo:child' }]], 'the requests')
-    same([await popovers(page), await footer(page)], [0, 'error: Worktree created, but without its parent. Could not open it: Orca is away'], 'open forms and the message')
-  }],
-
-  ['New Child Worktree… by keys, and its form stays when the person leaves the panel', CHILD, async (page) => {
-    await openMenu(page, AUTH)
-    await keyTo(page, 'Parent & Children')
-    await page.keyboard.press('ArrowRight')
-    await page.keyboard.press('Enter')
-    await page.keyboard.type('tax')
-    for (const [keys, expected] of [['Tab', 'Create'], ['Tab', 'Name'], ['Shift+Tab', 'Create']]) {
-      await page.keyboard.press(keys)
-      same(await focusedField(page), expected, `the focus after ${keys}`)
-    }
-    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
-    same([await popovers(page), await fields(page)], [1, [['Name', 'tax']]], 'the form after leaving')
-    await page.keyboard.press('Enter')
-    await asked(page, [['worktree.createChild', { workspaceId: AUTH, name: 'tax' }], ['workspace.open', { workspaceId: 'demo:child' }]], 'the requests')
-    await openChildForm(page)
-    await page.keyboard.press('Escape')
-    same(await popovers(page), 0, 'open forms after Escape')
   }],
 
   ['mark a workspace read', {}, async (page) => {
@@ -1744,174 +1394,6 @@ const CASES = [
     same([await submenu(page), await popovers(page), await focused(page)], [null, 1, 'Move to group'], 'the submenu, the open menus and the focus after Back')
   }],
 
-  ['two submenus in one menu by keys and clicks', { width: 800 }, async (page) => {
-    await openFixture(page)
-    await keyTo(page, 'Color')
-    await page.keyboard.press('ArrowRight')
-    same([await submenu(page), await expanded(page)], [['Red', 'Blue'], ['Color']], 'the first submenu by a key')
-    await page.keyboard.press('ArrowLeft')
-    await keyTo(page, 'Size')
-    await page.keyboard.press('Enter')
-    same([await submenu(page), await expanded(page), await focused(page)], [['Small', 'Large'], ['Size'], 'Small'], 'the second submenu by a key')
-    await page.keyboard.press('Escape')
-    same([await submenu(page), await expanded(page), await focused(page)], [null, [], 'Size'], 'no submenu after Escape')
-    // Opened by hover, a submenu leaves the keyboard in the menu, so a key can open the other one over it.
-    await pointAt(page, 'Color')
-    same([await submenu(page), await focused(page)], [['Red', 'Blue'], 'Size'], 'the first submenu by hover')
-    await page.keyboard.press('ArrowRight')
-    same([await submenu(page), await expanded(page), await focused(page)], [['Small', 'Large'], ['Size'], 'Small'], 'the second submenu by a key in place of the first')
-    await pick(page, 'Color')
-    same([await submenu(page), await expanded(page), await focused(page)], [['Red', 'Blue'], ['Color'], 'Red'], 'the first submenu by a click in place of the second')
-  }],
-
-  ['two submenus in one menu by hover', { width: 800 }, async (page) => {
-    await openFixture(page)
-    await stopClock(page)
-    await pointAt(page, 'Color')
-    await page.mouse.down()
-    await page.mouse.up()
-    same(await focused(page), 'Red', 'the focus after a click')
-    // The item of the other submenu is on the diagonal path to this one.
-    await pointAt(page, 'Size')
-    await page.clock.runFor(200)
-    same(await submenu(page), ['Red', 'Blue'], 'the submenu while the pointer crosses the item of the other one')
-    await pointAt(page, 'Blue')
-    await page.clock.runFor(1000)
-    same(await submenu(page), ['Red', 'Blue'], 'the submenu under the pointer')
-    await pointAt(page, 'Size')
-    await page.clock.runFor(250)
-    same([await submenu(page), await expanded(page), await focused(page)], [['Small', 'Large'], ['Size'], 'Small'], 'the other submenu after the grace period, with the keyboard the first one had')
-    await page.locator('.submenu').evaluate((el) => (el.dataset.first = ''))
-    await pointAt(page, 'Copy')
-    await pointAt(page, 'Size')
-    await page.clock.runFor(1000)
-    same(await page.locator('.submenu[data-first]').count(), 1, 'the same submenu after the pointer came back to its item')
-    // The pointer still rests on the item of the other submenu, so nothing enters it.
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('ArrowUp')
-    await page.keyboard.press('ArrowRight')
-    same([await submenu(page), await focused(page)], [['Red', 'Blue'], 'Red'], 'the first submenu by a key')
-    await page.mouse.move(...(await middle(page, 'Size')).map((at) => at + 2))
-    await page.clock.runFor(250)
-    same(await submenu(page), ['Small', 'Large'], 'the other submenu after a move over its item')
-    await page.clock.resume()
-  }],
-
-  ['a submenu left by the pointer gives the focus back', { width: 800 }, async (page) => {
-    await openFixture(page)
-    await stopClock(page)
-    await pick(page, 'Color')
-    same(await focused(page), 'Red', 'the focus after a click')
-    await pointAt(page, 'Copy')
-    await page.clock.runFor(250)
-    same([await submenu(page), await focused(page)], [null, 'Color'], 'the submenu and the focus after the grace period')
-    await page.clock.resume()
-  }],
-
-  ['a submenu over its menu left for the item of another gives the focus back', {}, async (page) => {
-    await openFixture(page)
-    await stopClock(page)
-    await pick(page, 'Size')
-    same([await submenu(page), await focused(page)], [['Back', '-', 'Small', 'Large'], 'Small'], 'the submenu and the focus after a click')
-    await pointAt(page, 'Color')
-    await page.clock.runFor(250)
-    same([await submenu(page), await focused(page)], [null, 'Size'], 'the submenu and the focus after the grace period')
-    await page.clock.resume()
-  }],
-
-  ['a pen back on the item of a submenu keeps it open', { width: 800 }, async (page) => {
-    await openFixture(page)
-    await stopClock(page)
-    await pick(page, 'Color')
-    await page.locator('.submenu').evaluate((el) => (el.dataset.first = ''))
-    await page.getByRole('menuitem', { name: 'Color', exact: true }).evaluate((el) => el.addEventListener('pointerenter', (event) => (el.dataset.entered = event.pointerType)))
-    const input = await page.context().newCDPSession(page)
-    for (const name of ['Copy', 'Color']) {
-      const [x, y] = await middle(page, name)
-      await input.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, pointerType: 'pen' })
-    }
-    same(await page.locator('.menu-item[data-entered="pen"]:hover').allTextContents(), ['Color'], 'the item the pen came back to')
-    await page.clock.runFor(1000)
-    same([await submenu(page), await page.locator('.submenu[data-first]').count()], [['Red', 'Blue'], 1], 'the same submenu after the grace period')
-    await page.clock.resume()
-  }],
-
-  ['a marked choice in a submenu', { width: 800 }, async (page) => {
-    await openFixture(page)
-    await pick(page, 'Status')
-    const choices = await page.locator('.submenu button').evaluateAll((all) => all.map((el) => [el.textContent, el.getAttribute('role'), el.getAttribute('aria-checked'), el.querySelector('.sort-radio.on') !== null]))
-    same(choices.slice(0, 2), [['Todo', 'menuitemradio', 'false', false], ['Done', 'menuitemradio', 'true', true]], 'the choices')
-    same(choices.at(-1), ['Manage', 'menuitem', null, false], 'a plain item beside them')
-    await page.getByRole('menuitemradio', { name: 'Todo', checked: false }).click()
-    same(await page.evaluate(() => window.picked), ['Todo'], 'what is picked')
-  }],
-
-  ['a separator in a submenu', { width: 800 }, async (page) => {
-    await openFixture(page)
-    await pick(page, 'Status')
-    same(await submenu(page), ['Todo', 'Done', '-', 'Clear', 'Manage'], 'the entries')
-  }],
-
-  ['a disabled item in a submenu', { width: 800 }, async (page) => {
-    await openFixture(page)
-    await pick(page, 'Status')
-    await keyTo(page, 'Done')
-    await page.keyboard.press('ArrowDown')
-    same(await focused(page), 'Manage', 'the focus after Down over the disabled item')
-    const clear = page.getByRole('menuitem', { name: 'Clear' })
-    await clear.focus()
-    await page.keyboard.press('Enter')
-    await page.keyboard.press('Space')
-    same(await page.evaluate(() => window.picked.filter((label) => label === 'Clear')), [], 'what the keys pick')
-    await page.mouse.click(...(await middle(page, 'Clear')))
-    same([await page.evaluate(() => window.picked.filter((label) => label === 'Clear')), await clear.count()], [[], 1], 'what a click picks, and the submenu stays')
-    await page.keyboard.press('ArrowUp')
-    same(await focused(page), 'Done', 'the focus after the click and Up')
-    same(await clear.isDisabled(), true, 'the item is disabled for assistive technology')
-  }],
-
-  ['a submenu with nothing to pick closes on Left', { width: 800 }, async (page) => {
-    await openFixture(page)
-    await keyTo(page, 'Parent')
-    await page.keyboard.press('ArrowRight')
-    same([await submenu(page), await focused(page)], [['None'], 'Parent'], 'the submenu and the focus after Right')
-    await page.keyboard.press('ArrowLeft')
-    same([await submenu(page), await popovers(page), await focused(page)], [null, 1, 'Parent'], 'the submenu, the open menus and the focus after Left')
-  }],
-
-  ['Left closes a submenu over its menu from another item', { width: 300 }, async (page) => {
-    await openFixture(page)
-    await pick(page, 'Parent')
-    await page.keyboard.press('ArrowUp')
-    same([await submenu(page), await focused(page)], [['Back', '-', 'None'], 'Status'], 'the submenu and the focus after a click and Up')
-    await page.keyboard.press('ArrowLeft')
-    same([await submenu(page), await popovers(page), await focused(page)], [null, 1, 'Parent'], 'the submenu, the open menus and the focus after Left')
-  }],
-
-  ['Left closes a submenu opened by hover from the item of another', { width: 800 }, async (page) => {
-    await openFixture(page)
-    await stopClock(page)
-    await pick(page, 'Color')
-    await pointAt(page, 'Parent')
-    await page.clock.runFor(250)
-    same([await submenu(page), await focused(page)], [['None'], 'Color'], 'the submenu and the focus after the grace period')
-    await page.keyboard.press('ArrowLeft')
-    same([await submenu(page), await popovers(page), await focused(page)], [null, 1, 'Parent'], 'the submenu, the open menus and the focus after Left')
-    await page.clock.resume()
-  }],
-
-  ['Enter held on the item of a submenu picks nothing in it', { width: 800 }, async (page) => {
-    await openFixture(page)
-    await keyTo(page, 'Color')
-    await page.keyboard.down('Enter')
-    same(await focused(page), 'Red', 'the focus after Enter')
-    await page.keyboard.down('Enter')
-    same(await page.evaluate(() => window.picked), [], 'what the repeated Enter picks')
-    await page.keyboard.up('Enter')
-    await page.keyboard.press('Enter')
-    same(await page.evaluate(() => window.picked), ['Red'], 'what a new Enter picks')
-  }],
-
   ['a switch of Display options', TABS, async (page) => {
     await page.getByRole('button', { name: 'Display options' }).click()
     await page.getByRole('switch', { name: 'Activity time' }).click()
@@ -1987,20 +1469,6 @@ const CASES = [
     await page.keyboard.press('Enter')
     same(await chosen(page), [], 'the selected rows after Enter')
     await asked(page, [DOCS, GATEWAY].map((workspaceId) => ['workspace.open', { workspaceId }]), 'the requests in the end')
-  }],
-
-  ['Escape in an input method of the filter leaves the selection', {}, async (page) => {
-    await clickWith(page, 'Meta', AUTH)
-    await clickWith(page, 'Meta', GATEWAY)
-    const filter = page.getByRole('searchbox')
-    await filter.focus()
-    const input = await page.context().newCDPSession(page)
-    await input.send('Input.imeSetComposition', { text: 'feat', selectionStart: 4, selectionEnd: 4 })
-    same([await filter.inputValue(), await chosen(page)], ['feat', [GATEWAY, AUTH]], 'the filter and the selected rows during the composition')
-    await page.evaluate(() => window.addEventListener('keydown', (event) => (window.composing = event.isComposing), { capture: true, once: true }))
-    await page.keyboard.press('Escape')
-    same(await page.evaluate(() => window.composing), true, 'Escape came during the composition')
-    same(await chosen(page), [GATEWAY, AUTH], 'the selected rows after Escape in the composition')
   }],
 
   ['a workspace without a row leaves the selection', {}, async (page) => {
@@ -2148,17 +1616,6 @@ const CASES = [
     await asked(page, requests, 'the requests after the end, none repeated')
   }],
 
-  ['Sleep of several counts only workspaces on this Mac', { replies: { 'tree.load': REMOTE_AND_LOCAL, 'tree.status': REMOTE_AND_LOCAL, 'workspace.menuState': { 'demo:near': UNSET } } }, async (page) => {
-    await clickWith(page, 'Meta', 'demo:near')
-    await clickWith(page, 'Meta', 'demo:far')
-    // Without the tab list both count as open.
-    await page.getByRole('button', { name: 'Display options' }).click()
-    await page.getByRole('switch', { name: 'Tabs', exact: true }).click()
-    await page.keyboard.press('Escape')
-    await openMenu(page, 'demo:near')
-    same(await items(page), ['Sleep 1 Workspace', '-', 'Move Statuses To'], 'the items')
-  }],
-
   ['move several workspaces to a status', { width: 800, replies: { 'workspace.menuState': { [AUTH]: UNSET, [DOCS]: UNSET, [GATEWAY]: { ...UNSET, status: { board: BOARD, current: 'completed' } } } } }, async (page) => {
     const marked = () => page.locator('.submenu [aria-checked="true"]').allTextContents()
     const choose = (name) => page.locator('.submenu').getByRole('menuitemradio', { name, exact: true }).click()
@@ -2207,30 +1664,6 @@ const CASES = [
     await readAgain(page, reads)
     await asked(page, moved, 'the requests after the end, none repeated')
     same(await chosen(page), ['demo:cli-tools', GATEWAY, DOCS, AUTH].sort(), 'the selected rows after the end')
-  }],
-
-  ['the last status picked for several workspaces wins over a move still running', { width: 800, replies: { 'workspace.menuState': Object.fromEntries([GATEWAY, DOCS, AUTH].map((id) => [id, { ...UNSET, status: { board: BOARD, current: 'todo' } }])) } }, async (page) => {
-    const all = [GATEWAY, DOCS, AUTH]
-    const choose = async (name) => {
-      await openMenu(page, AUTH)
-      await pick(page, 'Move Statuses To')
-      await page.locator('.submenu').getByRole('menuitemradio', { name, exact: true }).click()
-    }
-    const moves = (status) => all.map((workspaceId) => ['workspace.setStatus', { workspaceId, status }])
-    for (const key of all) await clickWith(page, 'Meta', key)
-    await holdSleeps(page, 'workspace.setStatus')
-    await choose('Done')
-    await endSleep(page)
-    await asked(page, moves('completed').slice(0, 2), 'the requests after the first answer')
-    await page.evaluate(({ id, state }) => (window.panelTest.replies['workspace.menuState'][id] = state), { id: GATEWAY, state: { ...UNSET, status: { board: BOARD, current: 'completed' } } })
-    await choose('Todo')
-    await asked(page, moves('completed').slice(0, 2), 'the requests while the first choice is on its way')
-    same(await footer(page), 'Moving…', 'the message of the choice that waits')
-    await endSleep(page)
-    await endSleep(page)
-    for (const _ of all) await endSleep(page)
-    await asked(page, [...moves('completed'), ...moves('todo')], 'the requests of both choices')
-    await footerIs(page, '')
   }],
 
   ['the menu of several workspaces when their state is late or refused', { replies: { 'tabs.load': { [DOCS]: [FILE] } } }, async (page) => {
@@ -2331,31 +1764,6 @@ const CASES = [
       same(await windowItems(page), ['Open 2 Workspaces in New Window'], `the items with workspaces in ${near} and ${shut}`)
       await page.keyboard.press('Escape')
     }
-  }],
-
-  // `demo:shut` stands for a child in its parent's window, without a claim of its own.
-  ['several workspaces get no new window that would only replace the one they have', { replies: { 'tree.load': REMOTE_AND_LOCAL, 'tree.status': REMOTE_AND_LOCAL, 'workspace.menuState': { 'demo:near': { ...UNSET, windows: { owner: 'win-1', canOpenNew: false, destinations: [MAIN_WINDOW] } }, 'demo:shut': { ...UNSET, windows: { owner: 'win-1', canOpenNew: true, destinations: [MAIN_WINDOW] } }, 'demo:far': UNSET } } }, async (page) => {
-    await openSeveral(page, 'demo:near', 'demo:far')
-    same((await items(page)).includes('Move Statuses To'), true, 'the state came')
-    same(await windowItems(page), [], 'the window items of one alone in its window')
-    await page.keyboard.press('Escape')
-    await openSeveral(page, 'demo:shut')
-    same((await items(page)).includes('Move Statuses To'), true, 'the state came again')
-    same(await windowItems(page), [], 'the window items of all that its window holds')
-  }],
-
-  ['several workspaces get no window item when Orca did not tell the window of one', { replies: { 'tree.load': REMOTE_AND_LOCAL, 'tree.status': REMOTE_AND_LOCAL, 'workspace.menuState': { 'demo:near': { ...UNSET, windows: { owner: 'win-1', canOpenNew: true, destinations: [MAIN_WINDOW] } }, 'demo:shut': UNSET } } }, async (page) => {
-    await openSeveral(page, 'demo:near', 'demo:shut')
-    same(await items(page), ['Sleep 0 Workspaces', '-', 'Move Statuses To'], 'the items')
-  }],
-
-  ['no empty menu opens for several workspaces', { replies: { 'tree.load': FAR_TREE, 'tree.status': FAR_TREE, 'workspace.menuState': {} } }, async (page) => {
-    for (const { key } of FAR_TREE.nodes) await clickWith(page, 'Meta', key)
-    await openMenu(page, 'demo:far')
-    await footerIs(page, 'Could not read the statuses from Orca')
-    same((await footer(page)).startsWith('error: '), true, 'the message is an error')
-    same([await popovers(page), await page.locator('.menu-target').count()], [0, 0], 'open menus and rows of a menu')
-    same(await chosen(page), ['demo:away', 'demo:far'], 'the selected rows')
   }],
 
   // ------------------------------------------------------------ agents

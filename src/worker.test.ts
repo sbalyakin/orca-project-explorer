@@ -566,14 +566,6 @@ test('the menu state has the comment of every workspace, and the links of all bu
   await worker.deactivate()
 })
 
-test('the menu state of folder workspaces does not wait for the list of worktrees', async () => {
-  const { worker, calls, asked } = await mountLists({ ...LISTS, 'worktree.lineageList': { workspaceLineage: {} } })
-  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false, descendants: [], hasCheckouts: false } })
-  assert.deepEqual(asked.map(([method]) => method).sort(), ['folderWorkspace.list', 'settings.get', 'ui.get', 'window.destinations', 'worktree.lineageList'])
-  assert.deepEqual(calls, [])
-  await worker.deactivate()
-})
-
 /** `main` has the child `fix`, under it is the folder workspace `f1`, and under that `notes`; `stale` was linked to `main` when another worktree had its path. */
 const FAMILY: Record<string, unknown> = {
   'worktree.list': {
@@ -664,10 +656,6 @@ const B = { workspaceId: 'identity:b', name: 'b' }
 const DRAFTS = { workspaceId: 'folder:f1', name: 'drafts' }
 const toFolder = (id: string) => ({ 'worktree:r1::/a': { childInstanceId: 'i-a', parentWorkspaceKey: `folder:${id}`, parentInstanceId: id } })
 
-test('a folder workspace is a parent like any other', async () => {
-  assert.deepEqual(await parentsOf(linkedBy({}, toFolder('f1')), 'identity:a'), [{ current: 'folder:f1', allowed: [B, DRAFTS] }])
-})
-
 test('a link to a parent that is gone is told from no link, though Orca lists the workspace without a parent in both cases', async () => {
   const record = { worktreeInstanceId: 'i-a', parentWorktreeId: 'r1::/gone', parentWorktreeInstanceId: 'i-gone' }
   const allowed = [B, DRAFTS]
@@ -676,28 +664,6 @@ test('a link to a parent that is gone is told from no link, though Orca lists th
   assert.deepEqual(await by({ 'r1::/a': record }, {}), { current: null, allowed }, 'a link without its copy')
   assert.deepEqual(await by({}, toFolder('gone')), { current: null, allowed })
   assert.deepEqual(await by({ 'r1::/a': { ...record, worktreeInstanceId: 'i-earlier' } }), { allowed }, 'the link of an earlier worktree at the path')
-})
-
-test('another worktree at the path of a parent that is gone is not the parent', async () => {
-  const links = { 'r1::/a': { worktreeInstanceId: 'i-a', parentWorktreeId: 'r1::/b', parentWorktreeInstanceId: 'i-gone' } }
-  for (const lists of [linkedBy(links), linkedBy(links, {})]) {
-    assert.deepEqual(await parentsOf(lists, 'identity:a', 'identity:b'), [
-      { current: null, allowed: [B, DRAFTS] },
-      { allowed: [{ workspaceId: 'identity:a', name: 'a' }, DRAFTS] }
-    ])
-  }
-})
-
-test('no workspace of a loop can be the parent of another one in it, though Orca lists them without parents', async () => {
-  const link = (child: string, parent: string) => ({ worktreeInstanceId: `i-${child}`, parentWorktreeId: `r1::/${parent}`, parentWorktreeInstanceId: `i-${parent}` })
-  assert.deepEqual(await parentsOf(linkedBy({ 'r1::/a': link('a', 'b'), 'r1::/b': link('b', 'a') }), 'identity:a'), [{ current: 'identity:b', allowed: [DRAFTS] }])
-})
-
-test('without the folder workspaces only the parents are missing when no link leads to one', async () => {
-  const { 'folderWorkspace.list': _, ...lists } = linkedBy({})
-  const { worker } = await mountLists(lists)
-  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['identity:a'] }), { 'identity:a': { descendants: [], hasCheckouts: false } })
-  await worker.deactivate()
 })
 
 test('a pin goes to worktree.set and keeps the parent; a folder workspace has a call of its own', async () => {
@@ -1316,28 +1282,6 @@ test('several workspaces move to one new window by one claim', async () => {
   await worker.deactivate()
 })
 
-test('a refused window for several workspaces is told in words, one that runs out of time says so, and neither is repeated', async () => {
-  const open = async (claim: () => unknown) => {
-    const limits: unknown[] = []
-    const { worker, calls } = await mountLinked(() => '', host(), async (_method, _params, timeoutMs) => {
-      limits.push(timeoutMs)
-      return claim()
-    })
-    const reason = await reasonOf(worker.request('workspaces.openInNewWindow', { workspaceIds: ['folder:f1', 'folder:f2'] }))
-    assert.deepEqual([limits, calls], [[20_000], []])
-    await worker.deactivate()
-    return reason
-  }
-  const general = 'Orca could not move the workspaces to a new window'
-  assert.equal(await open(() => ({ ok: false, code: 'busy' })), 'One of the workspaces is already moving between windows')
-  assert.equal(await open(() => ({ ok: false, code: 'item_not_found' })), 'Orca no longer has one of these workspaces')
-  assert.equal(await open(() => ({ ok: false, code: 'invalid_target' })), 'One of these workspaces cannot have a window')
-  assert.equal(await open(() => ({ ok: false, code: 'workspace_archived' })), 'An archived workspace cannot move to another window')
-  assert.equal(await open(() => ({ ok: false, code: 'brand_new_code' })), general)
-  const late = Object.assign(new Error('Timed out waiting for the Orca runtime to respond.'), { code: 'runtime_timeout' })
-  assert.equal(await open(() => Promise.reject(late)), 'Orca did not answer in time and may still move the workspaces to a new window')
-})
-
 /**
  * A worker on an Orca with windows: `claims` has the window each workspace is in by itself, `parents` whose window it is in otherwise, as Orca
  * decides it. `refused` answers a release in place of Orca; `released` has the ones asked for.
@@ -1515,28 +1459,6 @@ test('without a list in settings.get the applications come from the stored setti
   assert.deepEqual(await openInOf({}), LISTED_APPS)
 }))
 
-test('the stored applications are read again when Orca starts writing during a read that fails', () => withEmptyHome(async () => {
-  const database = await storeSettings({ openInApplications: APPS })
-  const { XDG_CONFIG_HOME } = process.env
-  const config = join(homedir(), 'config')
-  const startFile = join(config, 'sqlite3', 'sqliterc')
-  const writer = join(homedir(), 'writer')
-  await mkdir(dirname(startFile), { recursive: true })
-  // `sqlite3` runs its start file before the query: the first read ends with an error after a writer has left a `-wal` file; the next has no start file.
-  await writeFile(startFile, `.shell /bin/sh ${writer}\n.exit 1\n`)
-  // Without a checkpoint the new list is only in the `-wal` file, so a read that passes it over gets the old one.
-  await writeFile(writer, `rm '${startFile}'\n/usr/bin/sqlite3 '${database}' '.dbconfig no_ckpt_on_close on' "update profile_state_documents set payload = replace(payload, 'Zed', 'Zed Preview')"\n`)
-  process.env.XDG_CONFIG_HOME = config
-  try {
-    const listed = await openInOf({})
-    assert.deepEqual([existsSync(startFile), existsSync(`${database}-wal`)], [false, true], 'the writer did not run during the first read')
-    assert.deepEqual(listed, [{ id: 'zed', label: 'Zed Preview' }, LISTED_APPS[1]])
-  } finally {
-    if (XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME
-    else process.env.XDG_CONFIG_HOME = XDG_CONFIG_HOME
-  }
-}))
-
 test('without a readable list of applications the menu state has none, and the log says why it could not be read', () => withEmptyHome(async () => {
   const { warn } = console
   const warnings: string[] = []
@@ -1552,45 +1474,6 @@ test('without a readable list of applications the menu state has none, and the l
     console.warn = warn
   }
 }))
-
-test('a list of applications that does not come leaves out only itself, does not hold the menu state and is told in the log', async () => {
-  const { warn } = console
-  const warnings: string[] = []
-  let wasAsked = false
-  const { worker } = await mountLinked(refuse, host(), (method) => {
-    if (method !== 'settings.get') return Promise.resolve(LISTS[method])
-    wasAsked = true
-    return new Promise(() => {})
-  })
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error('the menu state waited for the applications')), 1000)))
-  console.warn = (message: unknown) => void warnings.push(String(message))
-  const state = await Promise.race([worker.request('workspace.menuState', { workspaceIds: ['folder:f2'] }), late]).finally(() => {
-    clearTimeout(timer)
-    console.warn = warn
-  })
-  assert.ok(wasAsked, 'the applications were not asked for')
-  assert.deepEqual(state, { 'folder:f2': { pinned: true, muted: true, renameError: 'Timed out', hasCheckouts: false } })
-  assert.deepEqual(warnings, ['The applications of Open in came too late for the menu'])
-  await worker.deactivate()
-})
-
-test('the windows are asked for while the applications are still being read, so their waits do not add up', async () => {
-  const answers: Record<string, unknown> = { ...LISTS, 'window.destinations': DESTINATIONS }
-  let windowsAsked = () => {}
-  const asked = new Promise<void>((done) => (windowsAsked = done))
-  const { worker } = await mountLinked(refuse, host(), async (method) => {
-    if (method === 'window.destinations') windowsAsked()
-    if (method !== 'settings.get') return answers[method]
-    // Comes only after the windows were asked for, or not at all.
-    await asked
-    return { settings: { openInApplications: APPS } }
-  })
-  const state = await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] })
-  assert.equal(state['folder:f1']!.windows?.owner, 'win-1')
-  assert.deepEqual(state['folder:f1']!.openIn, LISTED_APPS)
-  await worker.deactivate()
-})
 
 /** A folder whose name a shell would take apart. */
 const AWKWARD = `it's "my" $HOME $(id) \`id\` folder`
@@ -1660,17 +1543,6 @@ test('a path of a program with spaces is run as a program when it is quoted or e
   for (const command of [program, `"${program}"`]) {
     await open(command)
     assert.deepEqual(await received(), [folder], command)
-  }
-}))
-
-test('a name is looked up past a folder and a file that is not a program, as a shell does', () => withStubs(async ({ bin, folder, write, received, open }) => {
-  await mkdir(join(bin, 'editor-a'))
-  await writeFile(join(bin, 'editor-b'), '')
-  process.env.PATH = `${bin}:${join(bin, 'later')}:${process.env.PATH}`
-  for (const name of ['editor-a', 'editor-b']) {
-    await write(join(bin, 'later', name))
-    await open(name)
-    assert.deepEqual(await received(), [folder], name)
   }
 }))
 

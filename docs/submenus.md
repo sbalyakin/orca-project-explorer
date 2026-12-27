@@ -10,7 +10,7 @@ Menu 288 px + flyout 416 px do not fit side by side in the usual sidebar, so "ov
 
 ## How a submenu works
 
-Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-10). Not checked live yet. One function serves every submenu, `addSubmenus` in `src/panel/menu.ts` (2026-12-26): an item of `buildPlainMenu` with a list in place of its action gets one. No product submenu has a line between its entries yet; `scripts/submenu-fixture.mjs` shows one to `scripts/menu-scenario.mjs`, together with marked and disabled entries and two submenus side by side.
+Copies Orca's own project-menu submenu (user request with a screenshot, 2026-12-10). Not checked live yet. One function serves every submenu, `addSubmenus` in `src/panel/menu.ts` (2026-12-26): an item of `buildPlainMenu` with a list in place of its action gets one. No product submenu has a line between its entries yet.
 
 - Opens on mouse hover over its item (`pointermove`, as the agent chevron), on click, `Enter` and `Right`. `Left` and `Escape` close it and return focus to its item, also when the focus is on another item of the menu. Opened by hover it takes no focus; a click or key then moves focus into it. `Enter` held down opens it and picks nothing: only a new press picks.
 - Width: its content (`.popover.submenu`, `max-content`; `fitFlyoutWidth`), not the agent flyout's 416 px, so it usually fits right of the menu. Same `placeFlyout` rules and top as the agent flyout.
