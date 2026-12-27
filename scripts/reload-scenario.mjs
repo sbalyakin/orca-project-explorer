@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Sends host events to the real panel in headless Chromium and checks what it reads and when. Not part of check.sh: it needs a browser.
+// Sends host events to the real panel in headless Chromium and checks what it reads and when.
 //   node scripts/reload-scenario.mjs     exits 1 on a difference or a page error, naming each failed case
 import { demo, runCases, same, WAIT } from './scenario.mjs'
 

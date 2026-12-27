@@ -26,8 +26,14 @@ export function findChromium() {
   throw new Error('chrome-headless-shell not found in ~/Library/Caches/ms-playwright')
 }
 
+let found
 /** esbuild and playwright-core from npx's cache: the plugin itself has no dependencies. Pinned, like TypeScript in check.sh. */
 function tools() {
+  // Once per process: the synchronous npx call stalls the scenario cases that run at the same time.
+  return (found ??= findTools())
+}
+
+function findTools() {
   const bin = execFileSync('npx', ['--yes', '-p', 'esbuild@0.25.12', '-p', 'playwright-core@1.57.0', '-c', 'command -v esbuild'], { encoding: 'utf8' })
   const require = createRequire(join(bin.trim(), '..', '..', 'x.js'))
   return { esbuild: require('esbuild'), chromium: require('playwright-core').chromium }

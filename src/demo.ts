@@ -11,7 +11,7 @@ export function demoTree(now: number = Date.now()): ProjectTree {
     nodes: [
       {
         kind: 'group',
-        key: 'group:~/work',
+        key: 'g/~/work',
         label: '~/work',
         children: [
           {
@@ -78,7 +78,7 @@ export function demoTree(now: number = Date.now()): ProjectTree {
           },
           {
             kind: 'group',
-            key: 'group:~/work/backend',
+            key: 'g/~/work/backend',
             label: 'backend',
             children: [
               {
@@ -119,7 +119,7 @@ export function demoTree(now: number = Date.now()): ProjectTree {
           },
           {
             kind: 'group',
-            key: 'group:~/work/clients',
+            key: 'g/~/work/clients',
             label: 'clients',
             children: [
               {
@@ -161,7 +161,7 @@ export function demoTree(now: number = Date.now()): ProjectTree {
       },
       {
         kind: 'group',
-        key: 'group:~/oss',
+        key: 'g/~/oss',
         label: '~/oss',
         children: [
           {
@@ -218,7 +218,7 @@ export function demoTree(now: number = Date.now()): ProjectTree {
       },
       {
         kind: 'group',
-        key: 'group:~/labs',
+        key: 'g/~/labs',
         label: '~/labs',
         children: [
           {

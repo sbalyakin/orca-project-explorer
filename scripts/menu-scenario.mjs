@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Opens the menus and forms of the real panel in headless Chromium and checks their items, what they save and what they ask Orca for.
-// The stand-in host only records requests: nothing is launched, closed or deleted. Not part of check.sh: it needs a browser.
+// The stand-in host only records requests: nothing is launched, closed or deleted.
 //   node scripts/menu-scenario.mjs     exits 1 on a difference or a page error, naming each failed case
 import { demo, frames, rect, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
 
@@ -1352,6 +1352,18 @@ const CASES = [
   }],
 
   // ------------------------------------------------------------ submenus
+  ['Move to group offers no group that is hidden or has none of its projects in the tree', { width: 800, storage: { 'groups:v1': [OTHERS, { id: 'away', name: 'Away', projects: ['demo:gone'] }, { id: 'shy', name: 'Shy', projects: [ROUTER] }], 'hidden:v1': ['group:shy'] } }, async (page) => {
+    await openMenu(page, DOCS)
+    await pick(page, 'Move to group')
+    same(await submenu(page), ['Others'], 'the groups')
+  }],
+
+  ['ungroup puts the projects where the group was, also one with an older place of its own', { storage: { 'display:v1': { sort: 'manual' }, 'groups:v1': [TEAM], 'manualOrder:v1': { folder: [], flat: [ROUTER, GATEWAY, 'group:team', MOBILE] } } }, async (page) => {
+    await openMenu(page, 'group:team')
+    await pick(page, 'Ungroup all projects')
+    same((await saved(page)).find(([key]) => key === 'manualOrder:v1')[1].flat, [GATEWAY, DOCS, ROUTER, MOBILE], 'the saved order')
+  }],
+
   ['Move to group by keys', { width: 800, storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
     await openMenu(page, DOCS)
     await keyTo(page, 'Move to group')

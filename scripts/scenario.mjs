@@ -1,4 +1,4 @@
-// What `drag-scenario.mjs`, `menu-scenario.mjs` and `reload-scenario.mjs` share: running cases on the real panel in headless Chromium, and reading it.
+// What `tree-scenario.mjs`, `drag-scenario.mjs`, `menu-scenario.mjs` and `reload-scenario.mjs` share: running cases on the real panel in headless Chromium, and reading it.
 import { deepStrictEqual } from 'node:assert'
 import { openPanel } from './panel.mjs'
 

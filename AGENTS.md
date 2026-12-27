@@ -60,11 +60,12 @@ A doc is a starting point, not proof. Every fact has a date or a version; check 
 ## Commands
 
 ```sh
-scripts/check.sh                      # tsc + `orca plugin test .` + the icon generator's tests (`build_test.py`); run before every commit
+scripts/check.sh                      # tsc + `orca plugin test .` + the icon generator's tests (`build_test.py`) + the four scenarios below; run before every commit
 node scripts/panel.mjs shot.png light  # the real panel in headless Chromium on demo data; import `openPanel` from it for clicks and drags
-node scripts/drag-scenario.mjs         # drags rows of the headless panel and checks what is drawn and saved; run after a change to dragging or rendering (check.sh does not)
-node scripts/menu-scenario.mjs         # opens the menus and forms of the headless panel and checks their items, what they save and request; run after a change to a menu, a form or an action behind them (check.sh does not)
-node scripts/reload-scenario.mjs       # sends host events to the headless panel and checks what it reads and when; run after a change to reloading (check.sh does not)
+node scripts/tree-scenario.mjs         # uses the tree of the headless panel: grouping, sorting, filter, folding, keys, sections, tab rows, marks
+node scripts/drag-scenario.mjs         # drags rows of the headless panel and checks what is drawn and saved
+node scripts/menu-scenario.mjs         # opens the menus and forms of the headless panel and checks their items, what they save and request
+node scripts/reload-scenario.mjs       # sends host events to the headless panel and checks what it reads and when
 node scripts/screenshots.mjs [scene]    # redraws the store images in `images/` from the headless panel; run after a visible change to a scene it shows
 scripts/orca-grep.sh <pattern>         # search the installed Orca's code (app.asar and app.asar.unpacked/out); prints each match with its file
 scripts/orca-call.cjs <method> [json]  # call an internal method of the running Orca, print its result as JSON; read-only methods only, it is the user's live app
@@ -76,7 +77,8 @@ Orca reloads the plugin when its files change, so no manual reload is needed. `p
 
 ## Rules
 
-- New non-trivial logic gets a node test beside it. The panel is covered only where it is pure (`rows.ts`, `grouping.ts`, `display.ts`, `layout.ts`, `tab-rows.ts`, `tree-reader.ts`, `selection.ts`, `row-items.ts`); put new arithmetic or decisions there, not in `view.ts`, and check the rest with `scripts/panel.mjs` (do not write another harness) and on the live panel.
+- Test the panel by use cases: a new behaviour gets a case in one of `scripts/*-scenario.mjs`, written as what a person does and then sees or has saved. Add a node test only for what a case cannot reach: broken saved settings, timing and races, row reuse, arithmetic. Do not test the same rule in both. The worker gets node tests, since the scenarios replace it with a stand-in.
+- Put new arithmetic or decisions of the panel in its pure modules (`rows.ts`, `grouping.ts`, `drag-drop.ts` and the like), not in `view.ts`. Do not write another harness; check the look with `scripts/panel.mjs` and on the live panel.
 - After a change to how the panel looks or to dragging, take a screenshot with `scripts/panel.mjs`, with the changed state reproduced in it (`openPanel` for clicks, hover and drags), and open the image and look at it before you report.
 - A change to a menu or a setting updates `README.md` in the same edit.
 - Never put secrets in code or docs. Never close or delete a user's tabs, sessions or data except test tabs you opened.
