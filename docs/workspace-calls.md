@@ -1,6 +1,6 @@
 # Calls behind the items of a workspace's menu
 
-Orca's internal calls that read or change one workspace (`src/workspace-calls.ts`). What the host API and the CLI offer: `host-api.md`. The menu itself: `menu.md`; parents, deletion, sleep, the board's status, details and windows: `parent-links.md`, `deletion.md`, `sleep.md`, `board-status.md`, `edit-details.md`, `windows.md`. Everything here was tried on the live Orca 1.4.323 on 2026-12-26 with throwaway workspaces, unless a line says otherwise.
+Orca's internal calls that read or change workspaces (`src/workspace-calls.ts`). What the host API and the CLI offer: `host-api.md`. The menu itself: `menu.md`; what it reads when it opens: `menu-state.md`; parents, deletion, sleep, the board's status, details and windows: `parent-links.md`, `deletion.md`, `sleep.md`, `board-status.md`, `edit-details.md`, `windows.md`. Everything here was tried on the live Orca 1.4.323 on 2026-12-26 with throwaway workspaces, unless a line says otherwise.
 
 ## Ids
 
@@ -16,18 +16,15 @@ One workspace has up to three names, and each call takes its own:
 - Folder workspaces come from `folderWorkspace.list` → `folderWorkspaces`, where `id` is the bare uuid.
 - `worktree.list` gives 200 rows unless asked for more (read in the bundle), so the worker sends a `limit`.
 
-## State for the menu (`workspace.menuState`)
+## Several workspaces
 
-- Pin: `isPinned` in both lists.
-- Mute: `ui.get` → `ui.notificationsMutedByWorktree`, `{<key>: true}`. An unmuted workspace is absent, so an absent key means "not muted" only when the map itself came.
-- Details: `comment` in both lists, an empty text without one. `linkedIssue` and `linkedPR` only in `worktree.list`, a number or null. The worker leaves the links out for a `::workspace:` one too: the form offers no folder workspace any. The form and how it saves: `edit-details.md`.
-- Naming error: `firstAgentMessageRenameError` in both lists, null or absent without one. None was seen on a live workspace: the field and its type are read from the bundle.
-- Status: the board is `ui.get` → `ui.workspaceStatuses`, the workspace's own is `workspaceStatus` in both lists; see `board-status.md`.
-- Windows: `window.destinations`, see `windows.md`. It is asked after the lists, since it needs their ids, and gets what they left of 130 ms, so a late answer costs only the window items.
-- Applications of `Open in`: `open-in.md`.
-- Descendants: from the parent links (`parent-links.md`). They need the links and every list the links lead to; without one of these the field is absent.
-- Parents, the present and the possible: only for an `identity:` workspace. They need the links and both lists.
-- The two lists and `ui.get` took 1 to 6 ms each with 29 worktrees (`ui.get` answers 60 KB). The calls run side by side, and a failed one leaves out only its own fields. A list is read only when it holds an asked workspace, its possible parents or, by the links, something under it. Only `worktree.list` has a command to fall back on (`orca worktree list`).
+What the actions on a selection call (Orca 1.4.323, tried live 2026-12-26). The items: `menu.md`.
+
+- One new window for all: one `window.claim` `{items: [<item>, …], target: "new-window"}` → `{ok: true, windowKey}`. The live try made one window. The item and the codes of a refusal: `windows.md`.
+  - A child claimed together with its parent got no claim of its own: the window had a claim for the parent only, and the child follows it.
+  - No fallback: `orca open --new-window` opens a window for each workspace.
+- Back to the main window: `window.release` `{items, sourceWindowKey}` was refused with `invalid_target` when one of the items had no claim. So the worker releases one `item` per call (`moveToMainWindow`), asks `window.destinations` before each, and asks about a workspace that cannot leave once more after another has left.
+- `Remove from Parent`: `orca worktree set --no-parent`, one command per workspace (`parent-links.md`). `Delete`: `orca worktree rm`, one request per workspace (`deletion.md`). Neither has a call for several.
 
 ## Child worktree
 

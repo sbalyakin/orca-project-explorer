@@ -11,5 +11,5 @@ The item in every call: `{kind: "workspace", hostId: "local", workspaceKey}`, th
 - `window.focus` `{windowKey}` → `{focused: boolean}`.
 - Focus afterwards: `window.list` still reported the main window as focused after a claim and after a release. Both were sent without `cause` and `select`: the plugin then counts as `agent`, so the window is shown without focus and an open one does not switch to the workspace.
 - So a claim now has `cause: "user", select: true` and a release `select: true` (it takes no `cause`, so no focus). Read in the bundle, not tried live.
-- A child belongs to its parent's window without a claim of its own: claiming both made one window with a claim for the parent only. `window.release` `{items, sourceWindowKey}` answered `invalid_target` when one item had no claim, so the plugin releases one `item`.
+- A child belongs to its parent's window without a claim of its own: claiming both made one window with a claim for the parent only. `window.release` `{items, sourceWindowKey}` answered `invalid_target` when one item had no claim, so the plugin releases one `item`. How several are moved: `workspace-calls.md`, `Several workspaces`.
 - Commands as fallback (`--help` only, not run): `orca open --new-window --worktree <selector>`, `orca window focus --window <key>`. None moves to an open window or back.

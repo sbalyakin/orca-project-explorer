@@ -1,15 +1,16 @@
 // What the row menu reads and changes of a workspace, through Orca's internal calls and the `orca` CLI. Undocumented calls:
-// docs/workspace-calls.md, docs/parent-links.md, docs/deletion.md, docs/sleep.md, docs/board-status.md and docs/windows.md have their shapes and the answers they were checked with.
+// docs/workspace-calls.md, docs/menu-state.md, docs/parent-links.md, docs/deletion.md, docs/sleep.md, docs/board-status.md and docs/windows.md have their shapes and the answers they were checked with.
 import { endedError } from './catalog/run'
 import { descendantsOf, parentsFor, type LinkedWorkspace } from './lineage'
 import { readApplications } from './open-in'
 import { callOrCli, mayHaveHappened, readList, type OrcaLink } from './orca-link'
 import { workspaceSuffix } from './titles'
-import { CREATE_UNANSWERED, DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type DeleteOutcome, type DeleteTarget, type Deletion, type OpenInApplication, type SleepAnswer, type SleepTarget, type WindowDestination, type WorkspaceMenuState } from './types'
+import { CREATE_UNANSWERED, DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type DeleteOutcome, type DeleteTarget, type Deletion, type Failure, type OpenInApplication, type SleepAnswer, type SleepTarget, type WindowDestination, type WorkspaceMenuState } from './types'
 import { DELETE_TIMEOUT_MS, tryDelete, worktreeSelector } from './worktree'
 
 type Raw = Record<string, unknown>
 
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 const isRaw = (value: unknown): value is Raw => typeof value === 'object' && value !== null
 const rows = (value: unknown): Raw[] => (Array.isArray(value) ? value.filter(isRaw) : [])
 const isLink = (value: unknown): value is number | null => value === null || typeof value === 'number'
@@ -71,6 +72,9 @@ async function readLists(link: OrcaLink, workspaceIds: readonly string[]): Promi
   return { worktrees, folders, links: await links }
 }
 
+/** Whether an entry of a folder project has Git checkouts of its own, by its `taskFolderMembers`. */
+const hasGitMember = (members: unknown): boolean => rows(members).some(({ kind }) => kind === 'git')
+
 /** A workspace of Orca's lists with the id the panel has for it. */
 type Listed = LinkedWorkspace & DeleteTarget & { isMain: boolean }
 
@@ -108,7 +112,7 @@ function linkedWorkspaces({ worktrees, folders, links }: Lists): Listed[] | null
         name: String(displayName ?? id),
         // One Orca says nothing about is not deleted either.
         isMain: isMainWorktree !== false,
-        ...(rows(taskFolderMembers).some(({ kind }) => kind === 'git') ? { hasCheckouts: true as const } : {})
+        ...(hasGitMember(taskFolderMembers) ? { hasCheckouts: true as const } : {})
       }
     }),
     ...folders.map(({ id, connectionId, name, isArchived }): Listed => {
@@ -234,6 +238,7 @@ export async function readMenuState(link: OrcaLink, workspaceIds: readonly strin
       ...(hasLinks && isLink(entry?.linkedPR) ? { pullRequest: entry.linkedPR } : {}),
       ...(descendants ? { descendants: descendants.map((workspace) => workspace.workspaceId) } : {}),
       ...(deletion && deletion.goes.length + deletion.stays.length > 1 ? { deletion } : {}),
+      ...(hasGitMember(entry?.taskFolderMembers) ? { hasCheckouts: true as const } : {}),
       ...(windows ? { windows } : {}),
       ...(parents ? { parents } : {}),
       ...(openIn.length > 0 ? { openIn } : {})
@@ -266,10 +271,10 @@ export async function sleepWorkspaces(link: OrcaLink, targets: readonly SleepTar
       left.push(...descendants.map(({ workspaceId, name }) => ({ workspaceId, name })))
     }
   }
-  const failed: SleepAnswer['failed'] = []
+  const failed: Failure[] = []
   while (left.length > 0 && Date.now() - startedAt < START_WINDOW_MS) {
     const { workspaceId, name } = left.shift()!
-    await sleepWorkspace(link, workspaceId).catch((error: unknown) => failed.push({ name, reason: error instanceof Error ? error.message : String(error) }))
+    await sleepWorkspace(link, workspaceId).catch((error: unknown) => failed.push({ name, reason: messageOf(error) }))
   }
   return { failed, left }
 }
@@ -304,10 +309,18 @@ export async function setWorkspacePinned(link: OrcaLink, workspaceId: string, is
   if (isRaw(answer) && answer.folderWorkspace === null) throw new Error(NOT_LISTED)
 }
 
-/** The key Orca keeps a workspace's mutes and windows by; an `identity:` id is first looked up. */
+/** The keys Orca keeps the mutes and windows of workspaces by; an `identity:` id is first looked up, and one Orca does not list has none. */
+async function orcaKeysOf(link: OrcaLink, workspaceIds: readonly string[]): Promise<(string | undefined)[]> {
+  const worktrees = workspaceIds.some(isIdentity) ? await readWorktrees(link) : []
+  return workspaceIds.map((id) => {
+    const key = isIdentity(id) ? findWorktree(worktrees, id)?.id : id
+    return typeof key === 'string' ? key : undefined
+  })
+}
+
 async function orcaKeyOf(link: OrcaLink, workspaceId: string): Promise<string> {
-  const key = isIdentity(workspaceId) ? findWorktree(await readWorktrees(link), workspaceId)?.id : workspaceId
-  if (typeof key !== 'string') throw new Error(NOT_LISTED)
+  const [key] = await orcaKeysOf(link, [workspaceId])
+  if (key === undefined) throw new Error(NOT_LISTED)
   return key
 }
 
@@ -324,23 +337,31 @@ const WINDOW_REFUSALS: Record<string, string> = {
   invalid_target: 'That window is closed or cannot hold this workspace'
 }
 
+/** The same when Orca does not say which of several workspaces it refused. */
+const TOGETHER_REFUSALS: Record<string, string> = {
+  ...WINDOW_REFUSALS,
+  busy: 'One of the workspaces is already moving between windows',
+  item_not_found: 'Orca no longer has one of these workspaces',
+  invalid_target: 'One of these workspaces cannot have a window'
+}
+
 /** Why Orca refused a window call, in words: ours for a known code, else its message unless that only repeats the code. */
-function windowRefusal(refusal: unknown, general: string): string {
+function windowRefusal(refusal: unknown, general: string, known: Record<string, string>): string {
   const { code, message } = (refusal ?? {}) as { code?: unknown; message?: unknown }
   const isWords = typeof message === 'string' && /\s/.test(message) && !(typeof code === 'string' && message.includes(code))
-  return WINDOW_REFUSALS[String(code)] ?? (isWords ? message : general)
+  return known[String(code)] ?? (isWords ? message : general)
 }
 
 /** Waits for a window call and tells its failure in words; `action` completes "Orca could not …". */
-async function windowChange(call: Promise<unknown>, isDone: (answer: Raw) => boolean, action: string): Promise<void> {
+async function windowChange(call: Promise<unknown>, isDone: (answer: Raw) => boolean, action: string, known = WINDOW_REFUSALS): Promise<void> {
   const general = `Orca could not ${action}`
   const answer = await call.catch((error: Error) => {
     const ended = endedError(error, WINDOW_TIMEOUT_MS)
     if (ended !== error) throw new Error(`${general}: ${ended.message}`)
-    throw new Error(mayHaveHappened(error) ? `Orca did not answer in time and may still ${action}` : windowRefusal(error, general))
+    throw new Error(mayHaveHappened(error) ? `Orca did not answer in time and may still ${action}` : windowRefusal(error, general, known))
   })
   // Null: the `orca` command did it.
-  if (answer !== null && !(isRaw(answer) && isDone(answer))) throw new Error(windowRefusal(answer, general))
+  if (answer !== null && !(isRaw(answer) && isDone(answer))) throw new Error(windowRefusal(answer, general, known))
 }
 
 /** Brings a window of Orca to the front. */
@@ -349,11 +370,22 @@ export async function focusWindow(link: OrcaLink, windowKey: string): Promise<vo
   await windowChange(callOrCli(link, 'window.focus', { windowKey }, args, 'Could not show the window', WINDOW_TIMEOUT_MS), ({ focused }) => focused === true, 'show the window')
 }
 
+/** Sent with a claim, as by Orca's own menu: else Orca takes the caller for an agent, shows the window without focus and does not select the workspace in an open one. */
+const byUser = { cause: 'user', select: true }
+
+/** One claim for all, so that they get one window. No fallback: the `orca` command opens a window for each workspace. */
+export async function openInNewWindow(link: OrcaLink, workspaceIds: readonly string[]): Promise<void> {
+  const items = (await orcaKeysOf(link, workspaceIds)).map((key) => {
+    if (key === undefined) throw new Error(TOGETHER_REFUSALS.item_not_found)
+    return windowItem(key)
+  })
+  const claim = link.runtime('window.claim', { items, target: 'new-window', ...byUser }, WINDOW_TIMEOUT_MS)
+  await windowChange(claim, ({ ok }) => ok === true, 'move the workspaces to a new window', TOGETHER_REFUSALS)
+}
+
 /** Gives a workspace to a new window or an open one, or releases it from its window, as the destination says. Only the first has an `orca` command. */
 export async function moveToWindow(link: OrcaLink, workspaceId: string, to: 'new-window' | WindowDestination): Promise<void> {
   const item = windowItem(await orcaKeyOf(link, workspaceId))
-  // As Orca's own menu asks: else Orca takes the caller for an agent, shows the window without focus and does not select the workspace in an open one.
-  const byUser = { cause: 'user', select: true }
   const move = (): Promise<unknown> => {
     if (to === 'new-window') {
       const args = ['open', '--new-window', '--worktree', worktreeSelector(workspaceId), '--json']
@@ -364,6 +396,52 @@ export async function moveToWindow(link: OrcaLink, workspaceId: string, to: 'new
     return link.runtime('window.release', { windowKey: to.releaseWindowKey, item, select: true }, WINDOW_TIMEOUT_MS)
   }
   await windowChange(move(), ({ ok }) => ok === true, 'move the workspace to the window')
+}
+
+/** As `START_WINDOW_MS`, for a move out of a window: the question which window it is and the release. */
+const RELEASE_START_WINDOW_MS = DELETE_REQUEST_TIMEOUT_MS - 2 * WINDOW_TIMEOUT_MS - 5000
+
+/**
+ * Releases workspaces from their windows one after another; a failed one does not stop the rest. A child mostly has no claim of its own and
+ * cannot be released: it follows its parent. So one that cannot leave yet is asked about again once another has left.
+ */
+export async function moveToMainWindow(link: OrcaLink, targets: readonly SleepTarget[]): Promise<Failure[]> {
+  const startedAt = Date.now()
+  const failed: Failure[] = []
+  const keys = await orcaKeysOf(link, targets.map(({ workspaceId }) => workspaceId))
+  let left = targets.flatMap(({ name }, index) => {
+    const key = keys[index]
+    if (key === undefined) failed.push({ name, reason: NOT_LISTED })
+    return key === undefined ? [] : [{ name, key }]
+  })
+  for (let moved = true; moved && left.length > 0; ) {
+    moved = false
+    const kept: typeof left = []
+    for (const target of left) {
+      const { name, key } = target
+      if (Date.now() - startedAt >= RELEASE_START_WINDOW_MS) {
+        failed.push({ name, reason: 'Orca took too long to move the others, so it was not moved' })
+        continue
+      }
+      const windows = await readWindows(link, key, WINDOW_TIMEOUT_MS)
+      if (!windows) {
+        failed.push({ name, reason: 'Orca did not say which window holds it' })
+        continue
+      }
+      if (windows.owner === 'main') continue
+      const toMain = windows.destinations.find(({ action, windowKey }) => action === 'release' && windowKey === 'main')
+      if (!toMain) {
+        kept.push(target)
+        continue
+      }
+      await moveToWindow(link, key, toMain).then(
+        () => (moved = true),
+        (error: unknown) => failed.push({ name, reason: messageOf(error) })
+      )
+    }
+    left = kept
+  }
+  return [...failed, ...left.map(({ name }) => ({ name, reason: 'Orca keeps it in the window of its parent or project' }))]
 }
 
 /** Orca stores any status it is given and exits with 0, so one that is not on the board is refused here. */

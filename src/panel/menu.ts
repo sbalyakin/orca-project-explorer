@@ -283,13 +283,29 @@ export type SeveralMenuOptions = {
   sleep?: { count: number; onPick?: () => void }
   /** Present when Orca answered with its board: the `Move Statuses To` submenu with the board's statuses. */
   moveStatuses?: readonly SubmenuEntry[]
+  /** Present when Orca lets a selected workspace have a window: how many go to one new window together. */
+  openInNewWindow?: { count: number; onPick: () => void }
+  /** In place of `openInNewWindow` when the same window, not the main one, holds all: `Show Window` and `Move to Main Window`. */
+  sharedWindow?: { onShow: () => void; onLeave: () => void }
+  /** Present when a selected workspace has a parent. */
+  onRemoveFromParent?: () => void
+  /** Present when the order of the deletion is known: how many the red `Delete` takes; without `onPick` it is off. */
+  deletion?: { count: number; onPick?: () => void }
 }
 
+const workspaceCount = (count: number): string => `${count} ${count === 1 ? 'Workspace' : 'Workspaces'}`
+
 /** The menu of several selected workspaces, in the order of a row's own menu and with Orca's words. */
-export function buildSeveralMenu({ sleep, moveStatuses }: SeveralMenuOptions): HTMLElement {
+export function buildSeveralMenu({ sleep, moveStatuses, openInNewWindow, sharedWindow, onRemoveFromParent, deletion }: SeveralMenuOptions): HTMLElement {
+  const windows: PlainEntry[] = []
+  if (sharedWindow) windows.push(['showWindow', 'Show Window', sharedWindow.onShow], ['appWindow', 'Move to Main Window', sharedWindow.onLeave])
+  else if (openInNewWindow) windows.push(['open', `Open ${workspaceCount(openInNewWindow.count)} in New Window`, openInNewWindow.onPick])
   return buildPlainMenu(
-    sleep ? [['sleep', `Sleep ${sleep.count} ${sleep.count === 1 ? 'Workspace' : 'Workspaces'}`, sleep.onPick ?? null]] : [],
-    moveStatuses ? [['board', 'Move Statuses To', moveStatuses]] : []
+    sleep ? [['sleep', `Sleep ${workspaceCount(sleep.count)}`, sleep.onPick ?? null]] : [],
+    moveStatuses ? [['board', 'Move Statuses To', moveStatuses]] : [],
+    windows,
+    onRemoveFromParent ? [['fork', 'Remove from Parent', onRemoveFromParent]] : [],
+    deletion ? [['trash', `Delete ${workspaceCount(deletion.count)}`, deletion.onPick ?? null, true]] : []
   )
 }
 
@@ -446,7 +462,7 @@ export function buildPlainMenu(...groups: (readonly PlainEntry[])[]): HTMLElemen
   const items: HTMLButtonElement[] = []
   for (const group of groups) {
     if (group.length === 0) continue
-    if (items.length > 0) {
+    if (menu.childElementCount > 0) {
       const separator = el('div', 'menu-separator')
       separator.setAttribute('role', 'separator')
       menu.append(separator)
@@ -869,16 +885,17 @@ export function buildDeleteConfirm({ name, failure, familyUnknown, onConfirm, on
   })
 }
 
-export type DeletionConfirmOptions = { name: string; goes: readonly string[]; withCheckouts: readonly string[]; stays: readonly string[]; changed: boolean; onConfirm: () => void; onCancel: () => void }
+export type DeletionConfirmOptions = { name?: string; goes: readonly string[]; withCheckouts: readonly string[]; stays: readonly string[]; changed: boolean; onConfirm: () => void; onCancel: () => void }
 
 /**
- * Confirmation popover before deleting a workspace with its descendants: names what goes and what stays. `withCheckouts`: those whose own
- * Git checkouts go from disk. `changed`: it is asked again, about another list.
+ * Confirmation popover before deleting a workspace with its descendants, or, without `name`, the selected ones: names what goes and what
+ * stays. `withCheckouts`: those whose own Git checkouts go from disk. `changed`: it is asked again, about another list.
  */
 export function buildDeletionConfirm({ name, goes, withCheckouts, stays, changed, onConfirm, onCancel }: DeletionConfirmOptions): HTMLElement {
+  const selected = `Delete ${workspaceCount(goes.length)}`
   const root = buildConfirm({
-    ariaLabel: `Delete ${name} with its descendants`,
-    title: `Delete “${name}”?`,
+    ariaLabel: name === undefined ? selected : `Delete ${name} with its descendants`,
+    title: name === undefined ? `${selected}?` : `Delete “${name}”?`,
     note: `${changed ? 'The descendants have changed, so nothing was deleted. Check the new list. ' : ''}Removes each Git worktree below from git and disk (branch kept) and each folder workspace from Orca, and stops their sessions.`,
     noteClass: 'confirm-text',
     confirmLabel: 'Delete',
@@ -908,7 +925,13 @@ export function buildDeletionConfirm({ name, goes, withCheckouts, stays, changed
   }
   const checkouts = withCheckouts.map((text) => `“${text}”`).join(', ')
   addList('Will be deleted', goes, checkouts ? `Orca also deletes the Git checkouts of these from disk, files Git ignores included: ${checkouts}.` : undefined)
-  addList('Will stay', stays, 'Main checkouts and workspaces on another host are never deleted.')
+  addList(
+    'Will stay',
+    stays,
+    name === undefined
+      ? 'They are under workspaces to delete. Only selected ones are deleted, and never main checkouts.'
+      : 'Main checkouts and workspaces on another host are never deleted.'
+  )
   return root
 }
 

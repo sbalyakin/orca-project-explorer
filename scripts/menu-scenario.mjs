@@ -65,10 +65,21 @@ const LONG_PLAN = { goes: [...NINE, AUTH_TARGET], stays: NINE }
 const FIRST_STEP = ['workspace.deleteStep', { workspaceId: 'demo:spike', confirmed: PLAN }]
 const DELETED = { state: 'deleted' }
 const REFUSED = { state: 'refused', reason: 'The worktree is locked' }
+/** `BILLING` with `AUTH` and a main checkout under it, and a folder workspace under `AUTH`. */
+const BILLING = demo('web-platform:billing')
+const BILLING_TARGET = { workspaceId: BILLING, name: 'fix/invoice-tax' }
+const DRAFTS = { workspaceId: FOLDER, name: 'drafts' }
+const KIN = {
+  [AUTH]: { descendants: [FOLDER], deletion: { goes: [DRAFTS, AUTH_TARGET], stays: [] } },
+  [BILLING]: { descendants: [AUTH, FOLDER, 'demo:web-platform'], deletion: { goes: [DRAFTS, AUTH_TARGET, BILLING_TARGET], stays: [{ workspaceId: 'demo:web-platform', name: 'web-platform' }] } },
+  [GATEWAY]: { comment: '' }
+}
+const SELECTED_KIN = { replies: { 'workspace.menuState': KIN } }
+/** The requests that delete both, the child first. */
+const KIN_STEPS = [AUTH, BILLING].map((workspaceId) => ['workspace.deleteStep', { workspaceId }])
 /** The applications of Orca's settings. */
 const APPS = [{ id: 'zed', label: 'Zed' }, { id: 'a1', label: 'Nimble Commander' }, { id: 'cursor', label: 'Cursor' }]
 /** Possible parents of `AUTH` as the worker names them, one of them not in the tree. */
-const BILLING = demo('web-platform:billing')
 const PARENTS = [{ workspaceId: demo('web-platform'), name: 'main' }, { workspaceId: BILLING, name: 'fix/invoice-tax' }, { workspaceId: DOCS, name: 'main' }, { workspaceId: FOLDER, name: 'drafts' }]
 /** `tiny-router` open, with one tab of each sort under it. */
 const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, FILE, REMOTE_FILE, COMBINED, PINNED] }, 'tab.close': { ok: true } }, storage: { collapsed: [`tabs-open:${ROUTER}`] } }
@@ -83,6 +94,11 @@ const clickWith = (page, key, rowKey) => row(page, rowKey).click({ modifiers: [k
 /** The rows told as selected to assistive technology. */
 const chosen = (page) => page.locator('.row[aria-selected="true"]').evaluateAll((rows) => rows.map((el) => el.dataset.key))
 const openMenu = (page, key) => row(page, key).click({ button: 'right' })
+/** Selects these rows and opens their menu on the first. */
+async function openSeveral(page, ...keys) {
+  for (const key of keys) await clickWith(page, 'Meta', key)
+  await openMenu(page, keys[0])
+}
 const pick = (page, name) => page.locator('.popover').getByRole('menuitem', { name, exact: true }).click()
 const press = (page, name) => page.locator('.popover').getByRole('button', { name, exact: true }).click()
 const popovers = (page) => page.locator('.popover').count()
@@ -276,6 +292,19 @@ async function endSleep(page, answer, index = 0) {
   await page.evaluate(({ answer, index }) => window.panelTest.sleeps.splice(index, 1)[0](answer), { answer, index })
   await frames(page, 2)
 }
+
+/** From now on `panelTest.limit` is the time limit of the last request `name`. */
+const watchLimit = (page, name) =>
+  page.evaluate((name) => {
+    const { panelTest, orca } = window
+    const { request } = orca.plugin
+    orca.plugin.request = (asked, input, options) => {
+      if (asked === name) panelTest.limit = options?.timeoutMs
+      return request(asked, input, options)
+    }
+  }, name)
+
+const limit = (page) => page.evaluate(() => window.panelTest.limit)
 
 /** From now on a request `name` waits, before the host records it, until `release`. */
 const hold = (page, name) =>
@@ -2084,7 +2113,7 @@ const CASES = [
     await page.keyboard.press('Escape')
     await clickWith(page, 'Meta', twice[1])
     await clickWith(page, 'Meta', GATEWAY)
-    const several = ['Sleep 2 Workspaces', '-', 'Move Statuses To']
+    const several = ['Sleep 2 Workspaces', '-', 'Move Statuses To', '-', 'Delete 0 Workspaces']
     await openMenu(page, twice[1])
     same(await items(page), several, 'the items by a right click')
     same(await focused(page), 'Sleep 2 Workspaces', 'the focus')
@@ -2144,7 +2173,7 @@ const CASES = [
     await page.getByRole('switch', { name: 'Tabs', exact: true }).click()
     await page.keyboard.press('Escape')
     await openMenu(page, 'demo:near')
-    same(await items(page), ['Sleep 1 Workspace', '-', 'Move Statuses To'], 'the items')
+    same(await items(page), ['Sleep 1 Workspace', '-', 'Move Statuses To', '-', 'Delete 0 Workspaces'], 'the items')
   }],
 
   ['move several workspaces to a status', { width: 800, replies: { 'workspace.menuState': { [AUTH]: UNSET, [DOCS]: UNSET, [GATEWAY]: { ...UNSET, status: { board: BOARD, current: 'completed' } } } } }, async (page) => {
@@ -2231,12 +2260,187 @@ const CASES = [
     same([await popovers(page), await chosen(page)], [0, [DOCS, ROUTER]], 'open menus and the selected rows after Escape before the menu')
     await openMenu(page, DOCS)
     await page.clock.runFor(150)
-    same(await items(page), ['Sleep 0 Workspaces'], 'the items without the state')
+    same(await items(page), ['Sleep 0 Workspaces', '-', 'Delete 0 Workspaces'], 'the items without the state')
     await page.keyboard.press('Enter')
     await page.keyboard.press('ArrowDown')
     same([await popovers(page), await chosen(page)], [1, [DOCS, ROUTER]], 'open menus and the selected rows after keys in a menu with nothing to pick')
     await page.clock.resume()
     await asked(page, [], 'the requests')
+  }],
+
+  // `null`: a link to a parent that is gone.
+  ['remove several workspaces from their parents', { replies: { 'workspace.menuState': { [AUTH]: { parents: { current: DOCS, allowed: PARENTS } }, [BILLING]: { parents: { current: null, allowed: PARENTS } }, [GATEWAY]: { parents: { allowed: PARENTS } } } } }, async (page) => {
+    await holdSleeps(page, 'workspace.setParent')
+    await openSeveral(page, AUTH, BILLING, GATEWAY)
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await pick(page, 'Remove from Parent')
+    const requests = [AUTH, BILLING].map((workspaceId) => ['workspace.setParent', { workspaceId, parentId: null }])
+    await asked(page, requests.slice(0, 1), 'the first request')
+    same([await popovers(page), await footer(page)], [0, 'Removing from the parent…'], 'open menus and the message')
+    await endSleep(page)
+    await asked(page, requests, 'the requests')
+    await endSleep(page)
+    await readAgain(page, reads)
+    same(await footer(page), '', 'the message after the end')
+    await refuse(page, 'workspace.setParent', 'selector_not_found')
+    await openMenu(page, AUTH)
+    await pick(page, 'Remove from Parent')
+    await endSleep(page)
+    await endSleep(page)
+    await footerIs(page, 'Could not remove from the parent “feature/oauth-pkce”: selector_not_found; “fix/invoice-tax”: selector_not_found')
+    await asked(page, [...requests, ...requests], 'the requests after a failure of the first')
+    await page.keyboard.press('Escape')
+    await openSeveral(page, GATEWAY, DOCS)
+    same((await items(page)).includes('Remove from Parent'), false, 'the item without a parent')
+  }],
+
+  ['several workspaces move to one new window together', { replies: { 'workspace.menuState': { [AUTH]: { ...UNSET, descendants: [], windows: ALONE, parents: { current: DOCS, allowed: PARENTS } }, [DOCS]: { ...UNSET, windows: { owner: 'win-1', canOpenNew: false, destinations: [MAIN_WINDOW] } }, [GATEWAY]: { ...UNSET, windows: { ...ALONE, canOpenNew: false } } } } }, async (page) => {
+    await openSeveral(page, AUTH, DOCS, GATEWAY)
+    same(await items(page), ['Sleep 2 Workspaces', '-', 'Move Statuses To', '-', 'Open 2 Workspaces in New Window', '-', 'Remove from Parent', '-', 'Delete 1 Workspace'], 'the items, without the workspace Orca gives no window')
+    await endReloads(page)
+    let reads = await treeReads(page)
+    await watchLimit(page, 'workspaces.openInNewWindow')
+    await pick(page, 'Open 2 Workspaces in New Window')
+    const request = ['workspaces.openInNewWindow', { workspaceIds: [DOCS, AUTH] }]
+    await asked(page, [request], 'the request')
+    same([await popovers(page), await footer(page), await limit(page)], [0, '', 120_000], 'open menus, the message and the time limit')
+    await readAgain(page, reads)
+    await refuse(page, 'workspaces.openInNewWindow', 'One of the workspaces is already moving between windows')
+    await openMenu(page, AUTH)
+    reads = await treeReads(page)
+    await pick(page, 'Open 2 Workspaces in New Window')
+    await footerIs(page, 'One of the workspaces is already moving between windows')
+    same((await footer(page)).startsWith('error: '), true, 'the message is an error')
+    await readAgain(page, reads)
+    await asked(page, [request, request], 'the requests, none repeated by itself')
+  }],
+
+  ['several workspaces in the same window are shown there or moved to the main one', { replies: { 'tree.load': REMOTE_AND_LOCAL, 'tree.status': REMOTE_AND_LOCAL, 'workspaces.moveToMainWindow': { failed: [] }, 'workspace.menuState': Object.fromEntries(['demo:near', 'demo:shut', 'demo:far'].map((id) => [id, { windows: { owner: 'win-1', canOpenNew: true, destinations: [MAIN_WINDOW] } }])) } }, async (page) => {
+    await openSeveral(page, 'demo:near', 'demo:shut')
+    same(await windowItems(page), ['Show Window', 'Move to Main Window'], 'the items')
+    await pick(page, 'Show Window')
+    const focus = ['window.focus', { windowKey: 'win-1' }]
+    await asked(page, [focus], 'the request to show the window')
+    await watchLimit(page, 'workspaces.moveToMainWindow')
+    await openMenu(page, 'demo:near')
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await pick(page, 'Move to Main Window')
+    const move = ['workspaces.moveToMainWindow', { targets: [{ workspaceId: 'demo:near', name: 'near' }, { workspaceId: 'demo:shut', name: 'shut' }] }]
+    await asked(page, [focus, move], 'the request to move them')
+    same([await footer(page), await limit(page)], ['', 120_000], 'the message and the time limit')
+    await readAgain(page, reads)
+    await page.evaluate(() => (window.panelTest.replies['workspaces.moveToMainWindow'] = { failed: [{ name: 'shut', reason: 'The workspace is already moving between windows' }] }))
+    await openMenu(page, 'demo:near')
+    await pick(page, 'Move to Main Window')
+    await footerIs(page, 'Could not move to the main window “shut”: The workspace is already moving between windows')
+    await openSeveral(page, 'demo:far')
+    same(await windowItems(page), ['Open 2 Workspaces in New Window'], 'the items with a workspace on another host')
+    await page.keyboard.press('Escape')
+    await clickWith(page, 'Meta', 'demo:far')
+    for (const [near, shut] of [['win-1', 'win-2'], ['main', 'main']]) {
+      await page.evaluate((owners) => {
+        const states = window.panelTest.replies['workspace.menuState']
+        for (const [id, owner] of Object.entries(owners)) states[id] = { windows: { ...states[id].windows, owner } }
+      }, { 'demo:near': near, 'demo:shut': shut })
+      await openMenu(page, 'demo:near')
+      same(await windowItems(page), ['Open 2 Workspaces in New Window'], `the items with workspaces in ${near} and ${shut}`)
+      await page.keyboard.press('Escape')
+    }
+  }],
+
+  // `demo:shut` stands for a child in its parent's window, without a claim of its own.
+  ['several workspaces get no new window that would only replace the one they have', { replies: { 'tree.load': REMOTE_AND_LOCAL, 'tree.status': REMOTE_AND_LOCAL, 'workspace.menuState': { 'demo:near': { ...UNSET, windows: { owner: 'win-1', canOpenNew: false, destinations: [MAIN_WINDOW] } }, 'demo:shut': { ...UNSET, windows: { owner: 'win-1', canOpenNew: true, destinations: [MAIN_WINDOW] } }, 'demo:far': UNSET } } }, async (page) => {
+    await openSeveral(page, 'demo:near', 'demo:far')
+    same((await items(page)).includes('Move Statuses To'), true, 'the state came')
+    same(await windowItems(page), [], 'the window items of one alone in its window')
+    await page.keyboard.press('Escape')
+    await openSeveral(page, 'demo:shut')
+    same((await items(page)).includes('Move Statuses To'), true, 'the state came again')
+    same(await windowItems(page), [], 'the window items of all that its window holds')
+  }],
+
+  ['several workspaces get no window item when Orca did not tell the window of one', { replies: { 'tree.load': REMOTE_AND_LOCAL, 'tree.status': REMOTE_AND_LOCAL, 'workspace.menuState': { 'demo:near': { ...UNSET, windows: { owner: 'win-1', canOpenNew: true, destinations: [MAIN_WINDOW] } }, 'demo:shut': UNSET } } }, async (page) => {
+    await openSeveral(page, 'demo:near', 'demo:shut')
+    same((await items(page)).slice(0, 4), ['Sleep 0 Workspaces', '-', 'Move Statuses To', '-'], 'the other items')
+    same(await windowItems(page), [], 'the window items')
+  }],
+
+  ['a question before several workspaces are deleted, without the main checkouts', SELECTED_KIN, async (page) => {
+    await openSeveral(page, AUTH, BILLING, DOCS)
+    same(await page.locator('.popover .menu-item.destructive').allTextContents(), ['Delete 2 Workspaces'], 'the red items')
+    same((await items(page)).at(-1), 'Delete 2 Workspaces', 'the last item')
+    await pick(page, 'Delete 2 Workspaces')
+    const [title, , staying, ...buttons] = await question(page)
+    same([title, ...buttons], ['Delete 2 Workspaces?', 'Cancel', 'Delete'], 'the title and the buttons')
+    same(await lists(page), [['Will be deleted (2)', ['fix/invoice-tax', 'feature/oauth-pkce']], ['Will stay (2)', ['drafts', 'web-platform']]], 'the workspaces named in the question')
+    same(staying, 'They are under workspaces to delete. Only selected ones are deleted, and never main checkouts.', 'why some stay')
+    same(await focused(page), 'Cancel', 'the focus')
+    await page.keyboard.press('Enter')
+    same([await popovers(page), await chosen(page)], [0, [AUTH, BILLING, DOCS].sort()], 'questions and the selected rows after Cancel')
+    await clickWith(page, 'Meta', AUTH)
+    await clickWith(page, 'Meta', BILLING)
+    await openSeveral(page, GATEWAY)
+    same(await page.getByRole('menuitem', { name: 'Delete 0 Workspaces' }).isDisabled(), true, 'the item for main checkouts alone is off')
+    await asked(page, [], 'the requests')
+  }],
+
+  ['several workspaces cannot be deleted when Orca did not tell what is under one', { replies: { 'workspace.menuState': { ...KIN, [AUTH]: {} } } }, async (page) => {
+    await openSeveral(page, AUTH, BILLING)
+    same(await page.locator('.popover .menu-item.destructive').allTextContents(), [], 'the red items')
+  }],
+
+  ['delete several workspaces, children first; they leave the selection', SELECTED_KIN, async (page) => {
+    await answerSteps(page, [DELETED, DELETED])
+    await openSeveral(page, AUTH, BILLING, DOCS)
+    await pick(page, 'Delete 2 Workspaces')
+    await endReloads(page)
+    await page.evaluate((gone) => {
+      const { replies } = window.panelTest
+      const without = (nodes) => nodes.filter((node) => !gone.includes(node.key)).map((node) => ({ ...node, children: without(node.children) }))
+      replies['tree.load'] = { nodes: without(replies['tree.load'].nodes) }
+    }, [AUTH, BILLING])
+    await press(page, 'Delete')
+    await row(page, AUTH).waitFor({ state: 'detached' })
+    await asked(page, KIN_STEPS, 'the requests')
+    same([await footer(page), await popovers(page), await chosen(page)], ['', 0, [DOCS]], 'the message, the questions and the selected rows')
+  }],
+
+  ['a refusal stops the deletion of several workspaces and is told', SELECTED_KIN, async (page) => {
+    await answerSteps(page, [REFUSED])
+    await openSeveral(page, AUTH, BILLING)
+    await pick(page, 'Delete 2 Workspaces')
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await press(page, 'Delete')
+    await footerIs(page, 'Deleted: none. Remaining: “feature/oauth-pkce”, “fix/invoice-tax”. Could not delete “feature/oauth-pkce”: The worktree is locked')
+    await readAgain(page, reads)
+    await asked(page, KIN_STEPS.slice(0, 1), 'the requests')
+  }],
+
+  ['a timeout in the deletion of several workspaces is told with what was deleted and what may remain', SELECTED_KIN, async (page) => {
+    await answerSteps(page, [DELETED, { state: 'unknown', reason: 'timed out after 110 s' }])
+    await openSeveral(page, AUTH, BILLING)
+    await pick(page, 'Delete 2 Workspaces')
+    await endReloads(page)
+    const reads = await treeReads(page)
+    await press(page, 'Delete')
+    await footerIs(page, 'Deleted: “feature/oauth-pkce”. May remain: “fix/invoice-tax”. Orca did not finish “fix/invoice-tax”: timed out after 110 s')
+    await readAgain(page, reads)
+    await asked(page, KIN_STEPS, 'the requests, none repeated')
+  }],
+
+  ['one of several workspaces refused over changed files is forced only after a question of its own', SELECTED_KIN, async (page) => {
+    await answerSteps(page, [{ state: 'refused', reason: 'It has changed files. Use Force Delete to delete it anyway.\nM a.ts' }, DELETED])
+    await openSeveral(page, AUTH, BILLING)
+    await pick(page, 'Delete 2 Workspaces')
+    await press(page, 'Delete')
+    await page.locator('.confirm-failure').waitFor()
+    same((await question(page))[1].split('\n').slice(0, 2), ['Deleted: none. Remaining: “feature/oauth-pkce”, “fix/invoice-tax”.', 'Force Delete deletes only “feature/oauth-pkce”.'], 'the question')
+    await asked(page, KIN_STEPS.slice(0, 1), 'the requests without consent')
+    await press(page, 'Force Delete')
+    await asked(page, [KIN_STEPS[0], ['workspace.deleteStep', { workspaceId: AUTH, force: true }]], 'the requests with it')
   }],
 
   ['no empty menu opens for several workspaces', { replies: { 'tree.load': FAR_TREE, 'tree.status': FAR_TREE, 'workspace.menuState': {} } }, async (page) => {

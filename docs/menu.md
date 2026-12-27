@@ -1,6 +1,6 @@
 # The right-click menu
 
-What the menu of a row holds and why. The look of the new-tab menu and its flyout, and the Orca sources to compare with, are in `menu-look.md`. Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the form of `Edit Details…` in `edit-details.md`, `Open in` in `open-in.md`, `Parent & Children` in `parent-menu.md`, the menu of several workspaces in `selection.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
+What the menu of a row holds and why. The look of the new-tab menu and its flyout, and the Orca sources to compare with, are in `menu-look.md`. Rows are in `tree.md`, submenus and where a flyout opens in `submenus.md`, the form of `Edit Details…` in `edit-details.md`, `Open in` in `open-in.md`, `Parent & Children` in `parent-menu.md`, how several workspaces are selected in `selection.md`, the menu of the header's `+` in `add-menu.md`, the gear window in `display-options.md`, the generated icons in `icons.md`.
 
 ## Workspace items from Orca's own menu (user request 2026-12-26)
 
@@ -42,16 +42,24 @@ Red, last on a project row, also one that only folds. Absent on another host: `r
 - After a timeout or a connection lost midway (`mayHaveHappened` in `src/orca-link.ts`) Orca may still be removing it: the call is not repeated, the tree is read again and the message says so.
 - The project's saved settings (favorites, group, order, `Hidden`) stay, as for any project that leaves the tree (`decisions.md`, `Rejected`).
 
-## `Delete with Descendants…` (user request 2026-12-26)
+## Several workspaces (user request 2026-12-26)
 
-In place of `Delete` for a workspace with others under it in Orca. Without descendants, on another host, or when the links could not be read the item is `Delete`, which takes only that workspace; after unread links its question says that others may be under it and stay. The calls: `deletion.md`.
+The menu of a selection, in the order of a row's own menu and with Orca's words. How workspaces are selected, `Sleep N Workspaces` and `Move Statuses To`: `selection.md`. The calls: `workspace-calls.md`, `Several workspaces`.
 
-- The question names every workspace that goes, and those under it that stay: main checkouts and workspaces on another host, with all under the latter. A linked worktree under a main checkout goes. With only such descendants the item is the same, and the question says that they stay.
-- The worker reads the family again before the first deletion. When it differs, nothing is deleted and the question comes back with the new list: the person agreed to other names.
-- From the deepest child up, one request each, so that a stop never leaves a child without its parent. It stops at the first refusal, unlike `Sleep`: a parent must not go before a child that stayed.
-- The message names what was deleted, what remains and the reason; after a timeout also what may remain. Nothing is repeated, and the tree is read again.
-- Known limit: the panel sends the requests, and Orca may close a hidden panel (`platform.md`). A long deletion can then end after the workspace being deleted, without a message. The rest stays and the item can be chosen again. Not saved and resumed: a deletion must not go on without the person seeing it.
-- Changed files: the same message with `Force Delete`, for that one workspace only. The rest stays after it, since the person agreed to force for one; the item can be chosen again. Orca too offers force only for refusals it recognises (`canForceDelete`, bundle `delete-worktree-failure-toast-*.js`, checked 2026-12-09).
+- `Open N Workspaces in New Window` makes one window for all by one call. It counts those on this Mac that can have a window, also one alone in its own, which Orca denies another (`canOpenInNewWindow`). Absent when it would only swap that window for a new one.
+- `Show Window` and `Move to Main Window` stand in its place when one window, not the main one, holds all. With one elsewhere or on another host they are absent.
+  - A child without a claim of its own leaves with its parent. When its parent is not selected, Orca keeps the child there, and the message says so.
+- `Remove from Parent` is there when one of them has a parent, also one that is gone, and asks Orca only for those. A failure does not stop the rest.
+- `Delete N Workspaces` counts what `Delete` of a single row can take, so no main checkouts; off at 0.
+  - Only the selected ones go: the question names them, and those under them that stay. `Delete with Descendants…` is the item for a whole family.
+  - Selected children before selected parents, one request each. It stops, reports and offers `Force Delete` for one workspace as `Delete with Descendants…` does (`delete-descendants.md`).
+  - Absent when Orca did not tell in time what is under each: neither the order nor what stays is known. `Delete` of a single row still works then.
+  - The family is not read again after the question: only the named workspaces go, whatever has changed.
+- After each action the tree is read again, and a workspace that is gone leaves the selection with its row.
+
+## `Delete with Descendants…`
+
+In place of `Delete` for a workspace with others under it: `delete-descendants.md`.
 
 ## `New Child Worktree…` (user request 2026-12-26)
 

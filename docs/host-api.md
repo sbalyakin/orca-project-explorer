@@ -55,7 +55,7 @@ Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run
 | Sleep | Internal `worktree.sleep` `{worktree}`, one workspace per call (`sleep.md`) |
 | Pin | Internal `worktree.set` `{worktree, isPinned}` (`workspace-calls.md`). Tabs: `session.tabs.setTabProps` (`tab-calls.md`) |
 | Mute Notifications | Internal `ui.setWorkspaceNotificationMuted` `{worktreeId, muted}` (`workspace-calls.md`) |
-| Open in New Window, Move to Window | Internal `window.*` (`windows.md`) |
+| Open in New Window, Move to Window | Internal `window.*`; tried live 2026-12-26 on Orca 1.4.323 (`windows.md`; several workspaces: `workspace-calls.md`) |
 | Copy path or branch | Not needed; `tree.load` carries both |
 | Reveal a file or a workspace's folder in Finder | `open -R <path>` from the worker (`src/reveal.ts`) |
 | Open in → an application | The worker runs its command (`open-in.md`). Internal `settings.get` does not return the list, `openInApplications` (1.4.323, 2026-12-26) |

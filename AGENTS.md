@@ -17,8 +17,10 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/group-drag.md` | Changing how project rows are dragged: drops into, out of and inside groups, a new group by a drop, the insertion line, the drag chip |
 | `docs/tab-rows.md` | Changing where tab rows stand, how they fold, or their look: the card, the line, size, hover, the active tab |
 | `docs/tab-marks.md` | Changing a tab's icon or marks: pin, colour flag, file icon, git letter, unsaved dot, fork, running terminal |
-| `docs/workspace-calls.md` | Changing how a workspace is pinned or muted, how a child worktree is created, or what its menu reads from Orca; before you pass a workspace id to an internal call |
+| `docs/workspace-calls.md` | Changing how a workspace is pinned or muted, how a child worktree is created, or a call for several workspaces; before you pass a workspace id to an internal call |
+| `docs/menu-state.md` | Changing what a workspace's menu reads from Orca when it opens (`workspace.menuState`) |
 | `docs/deletion.md` | Changing how a workspace is deleted, when `Force Delete` is offered, or the time limits of a deletion |
+| `docs/delete-descendants.md` | Changing `Delete with Descendants…`: its question, order, stop or message |
 | `docs/parent-links.md` | Changing how a workspace's parent is set, or how its parent, its descendants or its possible parents are found |
 | `docs/sleep.md` | Changing how a workspace is put to sleep |
 | `docs/board-status.md` | Changing how a workspace is moved to a status of Orca's board, or which one its menu marks |
@@ -33,7 +35,7 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/details.md` | Changing the text after a workspace's name (`Details`): agent titles and replies, how they are matched and cached |
 | `docs/sorting.md` | Changing the `Sort by` list, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |
-| `docs/menu.md` | Changing the items of a row's menu, their order, or when one is present |
+| `docs/menu.md` | Changing the items of a row's menu or of the menu of several workspaces, their order, or when one is present |
 | `docs/selection.md` | Changing how several workspaces are selected, or their menu |
 | `docs/parent-menu.md` | Changing the `Parent & Children` submenu or its list of possible parents |
 | `docs/add-menu.md` | Changing the menu of the header's `+` or its project field |

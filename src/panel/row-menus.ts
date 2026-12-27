@@ -1,7 +1,7 @@
 // Opens the menus and forms of the panel and does what their items say: of a row, a tab, a group, `+`, the two settings
 // windows, and the menu that starts a terminal or an agent. `menu.ts`, `launcher.ts` and `options-menu.ts` draw them.
 import '../protocol'
-import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, CREATE_UNANSWERED, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type Deletion, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SleepAnswer, type SleepTarget, type TreeNode, type WindowDestination, type WorkspaceMenuState, type WorkspaceNode, type WorkspaceTabs } from '../types'
+import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, CREATE_UNANSWERED, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type Deletion, type Failure, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SleepAnswer, type SleepTarget, type TreeNode, type WindowDestination, type WorkspaceMenuState, type WorkspaceNode, type WorkspaceTabs } from '../types'
 import { agentLabel } from './agents'
 import { needsAgentText, type DisplayOptions } from './display'
 import { copyText } from './dom'
@@ -32,6 +32,7 @@ import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { retry } from './retry'
 import { canRename, projectOf, projectsOf, workspaceChoices, type Row, type RowMarks } from './rows'
+import { deletionOf } from './selection'
 import { closeQuestion, hasOpen, terminalCloseNote, type RowNode, type TabNode } from './tab-rows'
 
 /** The settings the menus change. */
@@ -99,8 +100,6 @@ const DETAIL_NAMES = { comment: 'comment', issue: 'GitHub issue', pullRequest: '
 /** The keys the tree acts on, without the ones that open a menu. */
 const TREE_KEYS = new Set(['Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', ' '])
 
-type Failures = SleepAnswer['failed']
-
 type LastChoice = { model?: string; effort?: string }
 const lastKey = (agent: string): string => `last:${agent}`
 
@@ -146,7 +145,17 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       const statuses = nodes.map(({ workspaceId }) => states[workspaceId]?.status)
       const board = statuses.find((status) => status !== undefined)?.board
       const shared = statuses.every((status) => status?.current === statuses[0]?.current) ? statuses[0]?.current : undefined
-      if (here.length === 0 && !board) {
+      const windowOf = ({ workspaceId }: WorkspaceNode): WorkspaceMenuState['windows'] => states[workspaceId]?.windows
+      const holder = windowOf(node)?.owner
+      const isShared = holder !== undefined && holder !== 'main' && nodes.every((other) => other.local && windowOf(other)?.owner === holder)
+      // Orca also denies a new window to a workspace that has one of its own; with others it can leave it.
+      // Each answer can come too late by itself; without one, a new window would silently leave that workspace behind.
+      const movable = here.every(windowOf) ? here.filter((other) => windowOf(other)?.canOpenNew || windowOf(other)?.owner !== 'main') : []
+      // Orca denies it only to the one claim of a window, and the others there follow that one: a new window would just replace theirs.
+      const wouldSwap = movable.some((other) => !windowOf(other)?.canOpenNew) && movable.every((other) => windowOf(other)?.owner === windowOf(movable[0]!)?.owner)
+      const children = here.filter(({ workspaceId }) => states[workspaceId]?.parents?.current !== undefined)
+      const deletion = deletionOf(nodes, states)
+      if (here.length === 0 && !board && !deletion?.goes.length) {
         flash(new Error('Could not read the statuses from Orca'))
         return
       }
@@ -159,7 +168,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
                   ? {
                       onPick: () => {
                         popover.close()
-                        void sleepWorkspaces(awake.map(({ workspaceId, label }) => ({ workspaceId, name: label })), false)
+                        void sleepWorkspaces(targetsOf(awake), false)
                       }
                     }
                   : {})
@@ -178,11 +187,69 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
                 }
               }))
             }
+          : {}),
+        ...(isShared
+          ? {
+              sharedWindow: {
+                onShow: () => {
+                  popover.close()
+                  showWindow(holder)
+                },
+                onLeave: () => {
+                  popover.close()
+                  void run(async () => {
+                    const { failed } = await orca.plugin.request('workspaces.moveToMainWindow', { targets: targetsOf(nodes) }, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS })
+                    if (failed.length > 0) throw failureOf('Could not move to the main window', failed)
+                  }, 'Moving…').then(reloadSoon)
+                }
+              }
+            }
+          : {}),
+        ...(movable.length > 0 && !wouldSwap
+          ? {
+              openInNewWindow: {
+                count: movable.length,
+                onPick: () => {
+                  popover.close()
+                  const workspaceIds = movable.map(({ workspaceId }) => workspaceId)
+                  // The worker may read the list of workspaces twice before the claim, longer than the default limit.
+                  void run(() => orca.plugin.request('workspaces.openInNewWindow', { workspaceIds }, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS }), 'Moving…').then(reloadSoon)
+                }
+              }
+            }
+          : {}),
+        ...(children.length > 0
+          ? {
+              onRemoveFromParent: () => {
+                popover.close()
+                const remove = ({ workspaceId }: WorkspaceNode): Promise<unknown> => orca.plugin.request('workspace.setParent', { workspaceId, parentId: null })
+                void changeEach(children, remove, 'Removing from the parent…', 'Could not remove from the parent')
+              }
+            }
+          : {}),
+        ...(deletion
+          ? {
+              deletion: {
+                count: deletion.goes.length,
+                ...(deletion.goes.length > 0
+                  ? {
+                      onPick: () => {
+                        popover.close()
+                        showDeletionConfirm(node, x, y, deletion, 'selected')
+                      }
+                    }
+                  : {})
+              }
+            }
           : {})
       })
       const popover = openRowMenu(node, x, y, menu)
     })
   }
+
+  const targetsOf = (nodes: readonly WorkspaceNode[]): SleepTarget[] => nodes.map(({ workspaceId, label }) => ({ workspaceId, name: label }))
+
+  const showWindow = (windowKey: string): void => void run(() => orca.plugin.request('window.focus', { windowKey }))
 
   /** Whether `Sleep` may have something to close in the workspace. */
   const isAwake = (workspaceId: string): boolean => hasOpen(workspaceId, state().tree?.nodes ?? [], knownTabs())
@@ -447,7 +514,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
               ? {
                   onShowWindow: () => {
                     popover.close()
-                    void run(() => orca.plugin.request('window.focus', { windowKey: windows.owner }))
+                    showWindow(windows.owner)
                   }
                 }
               : {}),
@@ -539,7 +606,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
   /** Puts workspaces, or them and all under them, to sleep without a question, as Orca does. One request may leave some for the next. */
   async function sleepWorkspaces(all: SleepTarget[], withDescendants: boolean): Promise<void> {
     showSleep(true)
-    const failed: Failures = []
+    const failed: Failure[] = []
     let input: { targets: SleepTarget[]; withDescendants?: true } = { targets: all, ...(withDescendants ? { withDescendants } : {}) }
     while (input.targets.length > 0) {
       const { targets } = input
@@ -551,22 +618,31 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       input = { targets: answer.left }
     }
     showSleep(false)
-    if (failed.length > 0) showFailures('Could not put to sleep', failed)
+    if (failed.length > 0) showDeleteError(failureOf('Could not put to sleep', failed))
     // After a failure too: a sleep that ran out of time may still have happened.
     reloadSoon()
   }
 
-  /** Moves workspaces to a column of the board one after another; a failed one does not stop the rest. */
+  /** Moves workspaces to a column of the board. */
   async function moveToStatus(nodes: readonly WorkspaceNode[], status: string): Promise<void> {
     if (nodes.length === 0) return
-    const owner = showFooter('Moving…', false)
-    const failed: Failures = []
-    await queueMove(async () => {
-      for (const { workspaceId, label } of nodes) {
-        await orca.plugin.request('workspace.setStatus', { workspaceId, status }).catch((error: unknown) => failed.push({ name: label, reason: reasonOf(error) }))
-      }
+    await changeEach(nodes, ({ workspaceId }) => orca.plugin.request('workspace.setStatus', { workspaceId, status }), 'Moving…', 'Could not move', queueMove)
+  }
+
+  /** Changes workspaces one after another; a failed one does not stop the rest. `start` may let the whole wait for its turn. */
+  async function changeEach(
+    nodes: readonly WorkspaceNode[],
+    change: (node: WorkspaceNode) => Promise<unknown>,
+    pending: string,
+    failure: string,
+    start = (all: () => Promise<unknown>): Promise<unknown> => all()
+  ): Promise<void> {
+    const owner = showFooter(pending, false)
+    const failed: Failure[] = []
+    await start(async () => {
+      for (const node of nodes) await change(node).catch((error: unknown) => failed.push({ name: node.label, reason: reasonOf(error) }))
     })
-    if (failed.length > 0) showFailures('Could not move', failed)
+    if (failed.length > 0) showDeleteError(failureOf(failure, failed))
     else clearFooter(owner)
     reloadSoon()
   }
@@ -574,9 +650,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
   const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
   /** One message for all workspaces an action failed on. */
-  function showFailures(what: string, failed: Failures): void {
-    showDeleteError(new Error(`${what} ${failed.map(({ name, reason }) => `“${name}”: ${reason}`).join('; ')}`))
-  }
+  const failureOf = (what: string, failed: readonly Failure[]): Error => new Error(`${what} ${failed.map(({ name, reason }) => `“${name}”: ${reason}`).join('; ')}`)
 
   function copy(text: string, what: 'path' | 'name' | 'error'): void {
     void run(async () => {
@@ -937,39 +1011,46 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     const popover = openRowMenu(node, x, y, dialog)
   }
 
-  /** Asks with the names of all workspaces the deletion takes; `changed`: asks again, because the worker found another list. */
-  function showDeletionConfirm(node: WorkspaceNode, x: number, y: number, deletion: Deletion, changed = false): void {
+  /**
+   * Asks with the names of all workspaces the deletion takes: `node` with its descendants, `changed` when asked again because the worker
+   * found another list, or the `selected` ones.
+   */
+  function showDeletionConfirm(node: WorkspaceNode, x: number, y: number, deletion: Deletion, about: 'descendants' | 'changed' | 'selected' = 'descendants'): void {
     const names = (targets: readonly SleepTarget[]): string[] => targets.map(({ name }) => name)
     const dialog = buildDeletionConfirm({
-      name: node.label,
+      ...(about === 'selected' ? {} : { name: node.label }),
       // The chosen workspace first, as the tree of descendants reads.
       goes: names(deletion.goes).reverse(),
       withCheckouts: names(deletion.goes.filter(({ hasCheckouts }) => hasCheckouts)).reverse(),
       stays: names(deletion.stays),
-      changed,
+      changed: about === 'changed',
       onCancel: () => popover.close(),
       onConfirm: () => {
         popover.close()
-        void deleteWithDescendants(node, x, y, deletion)
+        // The worker can check only a plan of one workspace with all its descendants.
+        void deleteInOrder(node, x, y, deletion, about === 'selected' ? {} : { confirmed: deletion })
       }
     })
     const popover = openRowMenu(node, x, y, dialog)
   }
 
-  /** Deletes the workspaces of a confirmed deletion, one request each, up to the first that is not deleted. `forced`: only this one, by force. */
-  async function deleteWithDescendants(node: WorkspaceNode, x: number, y: number, deletion: Deletion, forced?: SleepTarget): Promise<void> {
+  /**
+   * Deletes the workspaces of a deletion, one request each, up to the first that is not deleted. `confirmed` goes with the first request for
+   * the worker to check. `forced`: only this one, by force.
+   */
+  async function deleteInOrder(node: WorkspaceNode, x: number, y: number, deletion: Deletion, { confirmed, forced }: { confirmed?: Deletion; forced?: SleepTarget }): Promise<void> {
     const { goes } = deletion
     const owner = showFooter('Deleting…', false)
     for (const target of forced ? [forced] : goes) {
       const { workspaceId } = target
-      const input = { workspaceId, ...(forced ? { force: true as const } : target === goes[0] ? { confirmed: deletion } : {}) }
+      const input = { workspaceId, ...(forced ? { force: true as const } : confirmed && target === goes[0] ? { confirmed } : {}) }
       const answer = await orca.plugin
         .request('workspace.deleteStep', input, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS })
         .catch((error: unknown) => ({ state: 'unknown' as const, reason: reasonOf(error) }))
       if (answer.state === 'deleted') continue
       if (answer.state === 'changed') {
         if (isTextHeld()) showDeleteError(`“${node.label}” was not deleted. Its descendants have changed.`)
-        else showDeletionConfirm(node, x, y, answer.deletion, true)
+        else showDeletionConfirm(node, x, y, answer.deletion, 'changed')
       } else tellStopped(node, x, y, deletion, target, answer)
       break
     }
@@ -977,7 +1058,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     reloadSoon()
   }
 
-  /** Tells where a deletion with descendants stopped; over changed files, with an offer to force that one workspace, unless a form with typed text is open. */
+  /** Tells where a deletion of several workspaces stopped; over changed files, with an offer to force that one workspace, unless a form with typed text is open. */
   function tellStopped(node: WorkspaceNode, x: number, y: number, deletion: Deletion, target: SleepTarget, { state, reason }: { state: 'refused' | 'unknown'; reason: string }): void {
     const { goes } = deletion
     const at = goes.indexOf(target)
@@ -998,7 +1079,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       onCancel: () => popover.close(),
       onConfirm: () => {
         popover.close()
-        void deleteWithDescendants(node, x, y, deletion, target)
+        void deleteInOrder(node, x, y, deletion, { forced: target })
       }
     })
     const popover = openRowMenu(node, x, y, dialog)

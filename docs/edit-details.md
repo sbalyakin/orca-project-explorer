@@ -1,6 +1,6 @@
 # `Edit Details…` (2026-12-26)
 
-The form that a workspace's menu opens (`menu.md`), and the calls that save it. How its present values are read: `workspace-calls.md`, `State for the menu`.
+The form that a workspace's menu opens (`menu.md`), and the calls that save it. How its present values are read: `menu-state.md`.
 
 ## The form
 

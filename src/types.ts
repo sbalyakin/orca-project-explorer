@@ -122,6 +122,8 @@ export type WorkspaceMenuState = WorkspaceDetails & {
   descendants?: string[]
   /** What a deletion of it with its descendants takes; absent without any, and for a main checkout. */
   deletion?: Deletion
+  /** As in `DeleteTarget`. */
+  hasCheckouts?: true
   /** The window that holds the workspace (`main` for the main one), and where Orca lets it move. */
   windows?: { owner: string; canOpenNew: boolean; destinations: WindowDestination[] }
   /**
@@ -139,7 +141,7 @@ export type ParentChoice = { workspaceId: string; name: string }
 /** An application of Orca's settings as the panel knows it: what it runs stays in the worker. */
 export type OpenInApplication = { id: string; label: string }
 
-/** A workspace to put to sleep or to delete, with the name it is told by. */
+/** A workspace to put to sleep, to delete or to move, with the name it is told by. */
 export type SleepTarget = { workspaceId: string; name: string }
 
 /** `goes`: the workspaces to delete in this order, the chosen one last. `stays`: its descendants that are never deleted, main checkouts and those on another host. */
@@ -151,8 +153,11 @@ export type DeleteTarget = SleepTarget & { hasCheckouts?: true }
 /** How the deletion of one workspace ended. `unknown`: it did not end in time or broke off, so Orca may still delete it. */
 export type DeleteOutcome = { state: 'deleted' } | { state: 'refused' | 'unknown'; reason: string }
 
+/** A workspace an action on several failed on, and why. */
+export type Failure = { name: string; reason: string }
+
 /** `left` are the workspaces there was no time to try in this request; ask again with them. */
-export type SleepAnswer = { failed: { name: string; reason: string }[]; left: SleepTarget[] }
+export type SleepAnswer = { failed: Failure[]; left: SleepTarget[] }
 
 /** One model an agent offers, as its own CLI lists it. */
 export type AgentModel = {
