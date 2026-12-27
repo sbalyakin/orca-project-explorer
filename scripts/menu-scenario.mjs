@@ -1444,13 +1444,13 @@ const CASES = [
     same(await saved(page), [], 'what is saved')
   }],
 
-  ['a selected workspace with open tabs takes them into its ring', TABS, async (page) => {
+  ['a selected workspace with open tabs takes them into its selection', TABS, async (page) => {
     const ringed = () => page.locator('.row.tab.in-chosen').count()
     await row(page, tabKey(CHAT)).waitFor()
     await clickWith(page, 'Meta', ROUTER)
-    same(await ringed(), 7, 'the tabs in the ring')
+    same(await ringed(), 7, 'the selected tabs')
     await page.keyboard.press('Escape')
-    same(await ringed(), 0, 'the tabs in the ring after Escape')
+    same(await ringed(), 0, 'the selected tabs after Escape')
   }],
 
   ['Shift-click selects the workspaces from the last clicked row', TABS, async (page) => {
@@ -1524,8 +1524,11 @@ const CASES = [
 
   ...['light', 'dark'].map((theme) => [`a selected row looks like no other row, ${theme}`, { ...TABS, theme }, async (page) => {
     const look = (key) => row(page, key).evaluate((el) => {
-      const { backgroundColor, backgroundImage, boxShadow, outlineStyle, outlineColor } = getComputedStyle(el)
-      return [backgroundColor, backgroundImage, boxShadow, outlineStyle, outlineColor].join(' ')
+      // The selection is drawn on the row's `::after`.
+      return [el, [el, '::after']].flatMap((of) => {
+        const { backgroundColor, backgroundImage, boxShadow, borderTopStyle, borderTopColor } = getComputedStyle(...[of].flat())
+        return [backgroundColor, backgroundImage, boxShadow, borderTopStyle, borderTopColor]
+      }).join(' ')
     })
     const looks = {}
     // `tiny-router` has its tabs open, which draws the light of the pointer and the open card in another way.
@@ -1554,25 +1557,40 @@ const CASES = [
     }
   }]),
 
-  ['the ring of a selected row stands out from the one of the open workspace in the dark theme', { theme: 'dark' }, async (page) => {
+  ['a selected row is blue, unlike the card of the open workspace', { theme: 'dark' }, async (page) => {
     await row(page, ROUTER).click()
     await clickWith(page, 'Meta', DOCS)
     await page.mouse.move(1, 1)
     same([await page.locator('.row.current').evaluateAll((all) => all.map((el) => el.dataset.key)), await chosen(page)], [[ROUTER], [DOCS]], 'the open and the selected row')
-    /** The WCAG luminance of the drawn left edge of a row. */
-    const ring = async (key) => {
+    /** How much more blue than red the drawn background of a row is, near its left edge. */
+    const blueness = async (key) => {
       const shot = (await row(page, key).screenshot()).toString('base64')
       return page.evaluate(async (data) => {
         const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob())
         const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d')
         canvas.drawImage(image, 0, 0)
-        const [r, g, b] = [...canvas.getImageData(1, Math.floor(image.height / 2), 1, 1).data].map((value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4))
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        const [r, , b] = canvas.getImageData(6, Math.floor(image.height / 2), 1, 1).data
+        return b - r
       }, shot)
     }
-    const contrast = ((await ring(DOCS)) + 0.05) / ((await ring(ROUTER)) + 0.05)
-    // What WCAG asks of two marks told apart by their colour.
-    same(contrast >= 3, true, `the contrast of the two rings, ${contrast.toFixed(2)}, is at least 3`)
+    /** The sum of the channels at the same point. */
+    const brightness = async (key) => {
+      const shot = (await row(page, key).screenshot()).toString('base64')
+      return page.evaluate(async (data) => {
+        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob())
+        const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d')
+        canvas.drawImage(image, 0, 0)
+        const [r, g, b] = canvas.getImageData(6, Math.floor(image.height / 2), 1, 1).data
+        return r + g + b
+      }, shot)
+    }
+    const dim = await brightness(ROUTER)
+    const [selected, open] = [await blueness(DOCS), await blueness(ROUTER)]
+    same(selected - open >= 15, true, `the selected row is bluer than the open one: ${selected} against ${open}`)
+    await clickWith(page, 'Meta', ROUTER)
+    await page.mouse.move(1, 1)
+    const lit = await brightness(ROUTER)
+    same([(await blueness(ROUTER)) - open < 10, lit - dim >= 5], [true, true], `the open row, selected, is brighter and not blue: ${lit} against ${dim}`)
   }],
 
   // With all its worktrees in Favorites the project opens its main checkout, which is in Favorites too.
