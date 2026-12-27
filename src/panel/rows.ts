@@ -42,10 +42,16 @@ export function isInCurrentCard(node: RowNode, currentWorkspaceId: string | null
   return node.kind === 'tab' && node.workspaceId === currentWorkspaceId
 }
 
+/** A tab of a selected workspace: the selection ring takes it in. */
+export function isInChosen(node: RowNode, chosen: Chosen): boolean {
+  return node.kind === 'tab' && chosen.has(node.workspaceId)
+}
+
 export function rowMarksChanged(node: RowNode, before: RowMarks, after: RowMarks): boolean {
   return (node.key === before.selectedKey) !== (node.key === after.selectedKey) ||
     (node.key === before.menuKey) !== (node.key === after.menuKey) ||
     isChosen(node, before.chosen) !== isChosen(node, after.chosen) ||
+    isInChosen(node, before.chosen) !== isInChosen(node, after.chosen) ||
     isCurrentRow(node, before.currentWorkspaceId) !== isCurrentRow(node, after.currentWorkspaceId) ||
     isInCurrentCard(node, before.currentWorkspaceId) !== isInCurrentCard(node, after.currentWorkspaceId)
 }
@@ -57,7 +63,7 @@ export function rowRenderKey(row: Row, state: ViewState, isFavorite: boolean): s
     node.kind === 'tab' ? node : { ...node, children: node.children.length }, row.depth, row.parentKey, row.expandable, row.expanded, row.attention,
     node.kind === 'group' && node.userGroup ? latestActiveAt(node) : null,
     node.kind === 'tab' ? null : detailFor(node, state.detailMode, state.titles), isFavorite,
-    node.key === state.selectedKey, node.key === state.menuKey, isChosen(node, state.chosen), isCurrentRow(node, state.currentWorkspaceId),
+    node.key === state.selectedKey, node.key === state.menuKey, isChosen(node, state.chosen), isInChosen(node, state.chosen), isCurrentRow(node, state.currentWorkspaceId),
     isInCurrentCard(node, state.currentWorkspaceId),
     state.folderMark, state.guides, state.showTime, state.showWave, state.showTabIcons, state.draggable,
     state.favoritesDraggable, state.hiddenDraggable, state.groupsDraggable

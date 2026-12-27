@@ -206,12 +206,23 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
 .row.lit:not(.tab, .current), .row.tab.lit:not(.in-current) .tab-panel { background: var(--hover-tint); } /* lightGroups in view.ts */
 /* Selected for the menu of several: a wash over any other background and a ring in Orca's colour for its selected cards, stronger than
    there, so it is told from the hover and the open workspace's card. An image and an outline, as those two states set the colour and the shadow. */
-.row.chosen:not(.tab) {
-  background-image: linear-gradient(color-mix(in srgb, var(--orca-ring) 22%, transparent) 0 0);
-  outline: 1px solid color-mix(in srgb, var(--orca-ring) 75%, transparent); outline-offset: -1px;
+.row.chosen:not(.tab), .row.tab.in-chosen {
+  --chosen-wash: linear-gradient(color-mix(in srgb, var(--orca-ring) 22%, transparent) 0 0);
+  --chosen-width: 1px; --chosen-color: color-mix(in srgb, var(--orca-ring) 75%, transparent);
 }
 /* Orca's ring colour is dark there and comes out as the border of the open workspace's card. */
-html.dark .row.chosen:not(.tab) { outline: 2px solid color-mix(in srgb, var(--orca-foreground) 80%, transparent); outline-offset: -2px; }
+html.dark .row.chosen:not(.tab), html.dark .row.tab.in-chosen { --chosen-width: 2px; --chosen-color: color-mix(in srgb, var(--orca-foreground) 80%, transparent); }
+.row.chosen:not(.tab) { background-image: var(--chosen-wash); outline: var(--chosen-width) solid var(--chosen-color); outline-offset: calc(-1 * var(--chosen-width)); }
+/* With its tabs open the ring takes them in, in slices as the card does. */
+.row.chosen:not(.tab):has(+ .row.tab) { outline: none; }
+.row.chosen:not(.tab):has(+ .row.tab)::after {
+  content: ''; position: absolute; inset: 0; border: var(--chosen-width) solid var(--chosen-color); border-bottom: 0;
+  border-radius: inherit; pointer-events: none;
+}
+/* The doubled class outranks the group's light, whose shorthand would drop the wash. */
+.row.row.tab.in-chosen .tab-panel { background-image: var(--chosen-wash); border: solid var(--chosen-color); border-width: 0 var(--chosen-width); }
+.row.row.tab.in-chosen:not(:has(+ .row.tab)) .tab-panel { border-bottom-width: var(--chosen-width); }
+.row.row.tab.in-chosen::before { right: var(--chosen-width); }
 .guide.visible { border-color: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
 .guide.subtle { border-color: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 .twistie, .glyph { display: grid; place-items: center; flex: none; width: 16px; height: 16px; }

@@ -1444,6 +1444,15 @@ const CASES = [
     same(await saved(page), [], 'what is saved')
   }],
 
+  ['a selected workspace with open tabs takes them into its ring', TABS, async (page) => {
+    const ringed = () => page.locator('.row.tab.in-chosen').count()
+    await row(page, tabKey(CHAT)).waitFor()
+    await clickWith(page, 'Meta', ROUTER)
+    same(await ringed(), 7, 'the tabs in the ring')
+    await page.keyboard.press('Escape')
+    same(await ringed(), 0, 'the tabs in the ring after Escape')
+  }],
+
   ['Shift-click selects the workspaces from the last clicked row', TABS, async (page) => {
     await clickWith(page, 'Shift', MOBILE)
     same(await chosen(page), [MOBILE], 'without a row clicked before')

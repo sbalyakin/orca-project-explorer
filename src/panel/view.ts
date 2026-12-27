@@ -10,7 +10,7 @@ import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, browserIcon, icon, imageIcon, projectIcon, runningIcon, terminalIcon, type IconName } from './icons'
 import { fileTypeIcon } from './file-type-icons'
 import { rowLayout } from './layout'
-import { isCurrentRow, isInCurrentCard, latestActiveAt, matchRowKeys, isUnreadRow, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
+import { isCurrentRow, isInChosen, isInCurrentCard, latestActiveAt, matchRowKeys, isUnreadRow, rowDescription, rowMarksChanged, rowRenderKey, sectionCount, type Row, type RowMarks } from './rows'
 import { isChosen } from './selection'
 import { runningText, type RowNode, type TabNode } from './tab-rows'
 import { setRichTip, setTip } from './tooltip'
@@ -182,6 +182,7 @@ function setRowMarks(el: Element, { node }: Row, state: RowMarks): void {
   // The row of the keys is told by `aria-activedescendant`.
   el.setAttribute('aria-selected', String(chosen))
   el.classList.toggle('chosen', chosen)
+  el.classList.toggle('in-chosen', isInChosen(node, state.chosen))
   el.classList.toggle('selected', node.key === state.selectedKey)
   el.classList.toggle('menu-target', node.key === state.menuKey)
   el.classList.toggle(node.kind === 'tab' ? 'current-tab' : 'current', isCurrentRow(node, state.currentWorkspaceId))
