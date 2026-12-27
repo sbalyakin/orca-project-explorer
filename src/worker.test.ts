@@ -5,9 +5,9 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { OrcaRefusal, parseOrcaJsonError, runOrca } from './catalog/run'
+import { OrcaRefusal, parseOrcaJsonError } from './catalog/run'
 import { orcaLink, type OrcaLink } from './orca-link'
-import { CHANGED_FILES_NOTE, type AgentLaunch, type ProjectTree } from './types'
+import { CHANGED_FILES_NOTE, DELETE_REQUEST_TIMEOUT_MS, type AgentLaunch, type ProjectTree } from './types'
 import * as main from './worker'
 
 // Nothing here may depend on what the person's own Orca has stored.
@@ -349,6 +349,12 @@ test('a deletion that fails for another reason answers that reason alone', async
   assert.equal(await deletionError(missingCommand), 'the orca command was not found')
 })
 
+test('a workspace that Orca kept because of a checkout at its path is refused with that reason', async () => {
+  const kept = (fields: object) => ended(JSON.stringify({ ok: true, result: { removed: false, replacementCheckoutAtPath: true, ...fields } }), '', new Error('Command failed'))
+  assert.equal(await deletionError(kept({})), 'Orca kept the workspace: Git lists a checkout at this path')
+  assert.equal(await deletionError(kept({ replacementCheckoutUnconfirmed: true })), 'Orca kept the workspace: it could not check the path with Git')
+})
+
 test('removing a project is one internal call for the project of the workspace', async () => {
   const runtime: unknown[] = []
   const { worker, calls } = await mountLinked(() => '', host(), async (method, params) => void runtime.push([method, params]))
@@ -448,12 +454,12 @@ test('the menu state of each kind of workspace is its own', async () => {
   const { worker, asked } = await mountLists(LISTS)
   const workspaceIds = ['identity:wt2:local:main', 'identity:wt2:local:fix', 'r2::/ws/notes', 'r2::/ws/notes::workspace:u1', 'folder:f1', 'folder:f2']
   assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds }), {
-    'identity:wt2:local:main': { pinned: false, muted: true },
-    'identity:wt2:local:fix': { pinned: true, muted: false, renameError: 'No model' },
-    'r2::/ws/notes': { pinned: false, muted: false },
-    'r2::/ws/notes::workspace:u1': { pinned: true, muted: true },
-    'folder:f1': { pinned: false, muted: false },
-    'folder:f2': { pinned: true, muted: true, renameError: 'Timed out' }
+    'identity:wt2:local:main': { pinned: false, muted: true, hasCheckouts: false },
+    'identity:wt2:local:fix': { pinned: true, muted: false, renameError: 'No model', hasCheckouts: false },
+    'r2::/ws/notes': { pinned: false, muted: false, hasCheckouts: false },
+    'r2::/ws/notes::workspace:u1': { pinned: true, muted: true, hasCheckouts: false },
+    'folder:f1': { pinned: false, muted: false, hasCheckouts: false },
+    'folder:f2': { pinned: true, muted: true, renameError: 'Timed out', hasCheckouts: false }
   })
   // Without a limit Orca lists 200 worktrees.
   assert.deepEqual(asked.find(([method]) => method === 'worktree.list'), ['worktree.list', { limit: 10_000 }])
@@ -468,7 +474,8 @@ test('a list that cannot be read leaves out only its own part of the menu state'
     await worker.deactivate()
     return { state: workspaceIds.map((id) => state[id]), calls }
   }
-  const [fix, notes, folder] = [{ pinned: true, renameError: 'No model' }, { pinned: true }, { pinned: true, renameError: 'Timed out' }]
+  const hasCheckouts = false
+  const [fix, notes, folder] = [{ pinned: true, renameError: 'No model', hasCheckouts }, { pinned: true, hasCheckouts }, { pinned: true, renameError: 'Timed out', hasCheckouts }]
   assert.deepEqual((await without('ui.get')).state, [fix, notes, folder])
   const muted = { muted: true }
   assert.deepEqual((await without('folderWorkspace.list')).state, [{ ...fix, muted: false }, { ...notes, ...muted }, muted])
@@ -477,6 +484,63 @@ test('a list that cannot be read leaves out only its own part of the menu state'
   const { state, calls } = await without('worktree.list', () => JSON.stringify({ ok: true, result: LISTS['worktree.list'] }))
   assert.deepEqual(state, [{ ...fix, muted: false }, { ...notes, ...muted }, { ...folder, ...muted }])
   assert.deepEqual(calls, [[['worktree', 'list', '--limit', '10000', '--json'], undefined]])
+})
+
+test('a read that comes too late for the menu leaves out only its own part of the menu state', async () => {
+  const { setTimeout, clearTimeout } = globalThis
+  const { now } = Date
+  /** The timers that have not run yet; they run one by one, each at its own time of `clock`. */
+  let timers: { at: number; run: () => void }[] = []
+  let clock = 0
+  /** The state of a git worktree and a folder workspace when the answer to `late` takes 600 ms, and how long it took. */
+  const stateWithout = async (late: string) => {
+    const answers: Record<string, unknown> = { ...LISTS, 'worktree.lineageList': { workspaceLineage: {} }, 'settings.get': { settings: { openInApplications: APPS } } }
+    const asked: string[] = []
+    const { worker, calls } = await mountLinked(refuse, host(), async (method) => {
+      asked.push(method)
+      if (method === late) await new Promise<void>((done) => globalThis.setTimeout(done, 600))
+      return answers[method]
+    })
+    const startedAt = clock
+    let isDone = false
+    const request = worker.request('workspace.menuState', { workspaceIds: ['identity:wt2:local:fix', 'folder:f2'] }).finally(() => (isDone = true))
+    for (let turn = 0; !isDone && turn < 100; turn++) {
+      // Everything that waits for no timer goes first.
+      await new Promise<void>((done) => setTimeout(done, 0))
+      if (isDone || timers.length === 0) continue
+      const next = timers.reduce((first, timer) => (timer.at < first.at ? timer : first))
+      timers = timers.filter((timer) => timer !== next)
+      clock = next.at
+      next.run()
+    }
+    assert.ok(isDone, `the state never came without ${late}`)
+    const ms = clock - startedAt
+    assert.ok(asked.includes(late), `${late} was not asked for`)
+    assert.ok(ms > 0 && ms < 150, `the state took ${ms} ms without ${late}`)
+    assert.deepEqual(calls, [])
+    const state = await request
+    await worker.deactivate()
+    return [state['identity:wt2:local:fix']!, state['folder:f2']!].map(({ pinned, muted, renameError, descendants }) => ({ pinned, muted, renameError, descendants }))
+  }
+  Date.now = () => clock
+  globalThis.setTimeout = ((run: () => void, ms = 0) => {
+    const timer = { at: clock + ms, run }
+    timers.push(timer)
+    return timer
+  }) as unknown as typeof setTimeout
+  globalThis.clearTimeout = ((timer: unknown) => void (timers = timers.filter((other) => other !== timer))) as typeof clearTimeout
+  try {
+    const none = { pinned: undefined, muted: undefined, renameError: undefined, descendants: undefined }
+    const fix = { pinned: true, muted: false, renameError: 'No model', descendants: [] }
+    const folder = { pinned: true, muted: true, renameError: 'Timed out', descendants: [] }
+    assert.deepEqual(await stateWithout('worktree.lineageList'), [{ ...fix, descendants: undefined }, { ...folder, descendants: undefined }])
+    assert.deepEqual(await stateWithout('ui.get'), [{ ...fix, muted: undefined }, { ...folder, muted: undefined }])
+    assert.deepEqual(await stateWithout('worktree.list'), [none, { ...folder, descendants: undefined }])
+    assert.deepEqual(await stateWithout('folderWorkspace.list'), [fix, { ...none, muted: true }])
+  } finally {
+    Object.assign(globalThis, { setTimeout, clearTimeout })
+    Date.now = now
+  }
 })
 
 test('the menu state has the comment of every workspace, and the links of all but folder workspaces', async () => {
@@ -493,18 +557,18 @@ test('the menu state has the comment of every workspace, and the links of all bu
     'folderWorkspace.list': { folderWorkspaces: [{ id: 'f1', comment: 'drafts' }] }
   })
   assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: [linked, main, notes, 'r3::/ws/old', 'folder:f1'] }), {
-    [linked]: { comment: 'half\ndone', issue: 12, pullRequest: null },
-    [main]: { comment: '', issue: null, pullRequest: 7 },
-    [notes]: { comment: 'ideas' },
-    'r3::/ws/old': {},
-    'folder:f1': { comment: 'drafts' }
+    [linked]: { comment: 'half\ndone', issue: 12, pullRequest: null, hasCheckouts: false },
+    [main]: { comment: '', issue: null, pullRequest: 7, hasCheckouts: false },
+    [notes]: { comment: 'ideas', hasCheckouts: false },
+    'r3::/ws/old': { hasCheckouts: false },
+    'folder:f1': { comment: 'drafts', hasCheckouts: false }
   })
   await worker.deactivate()
 })
 
 test('the menu state of folder workspaces does not wait for the list of worktrees', async () => {
   const { worker, calls, asked } = await mountLists({ ...LISTS, 'worktree.lineageList': { workspaceLineage: {} } })
-  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false, descendants: [] } })
+  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false, descendants: [], hasCheckouts: false } })
   assert.deepEqual(asked.map(([method]) => method).sort(), ['folderWorkspace.list', 'settings.get', 'ui.get', 'window.destinations', 'worktree.lineageList'])
   assert.deepEqual(calls, [])
   await worker.deactivate()
@@ -632,7 +696,7 @@ test('no workspace of a loop can be the parent of another one in it, though Orca
 test('without the folder workspaces only the parents are missing when no link leads to one', async () => {
   const { 'folderWorkspace.list': _, ...lists } = linkedBy({})
   const { worker } = await mountLists(lists)
-  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['identity:a'] }), { 'identity:a': { descendants: [] } })
+  assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['identity:a'] }), { 'identity:a': { descendants: [], hasCheckouts: false } })
   await worker.deactivate()
 })
 
@@ -808,222 +872,21 @@ test('nothing is put to sleep when the descendants cannot be read', async () => 
   await worker.deactivate()
 })
 
-/**
- * `root` has the child `mid` with the folder workspace `f1` under it, `leaf` under that, the main checkout `lib` with the linked
- * `lib-fix` under it, and `far` on another host with the local `near` under it.
- */
-const TREE_TO_DELETE: Record<string, unknown> = {
-  'worktree.list': {
-    worktrees: [
-      { id: 'r::/leaf', hostId: 'local', displayName: 'leaf', isMainWorktree: false },
-      { id: 'r::/root', hostId: 'local', displayName: 'root', isMainWorktree: false },
-      { id: 'r::/mid', identity: { key: 'wt2:local:mid' }, hostId: 'local', displayName: 'mid', isMainWorktree: false, parentWorktreeId: 'r::/root' },
-      { id: 'l::/lib', hostId: 'local', displayName: 'lib', isMainWorktree: true, parentWorktreeId: 'r::/root' },
-      { id: 'l::/lib-fix', hostId: 'local', displayName: 'lib-fix', isMainWorktree: false, parentWorktreeId: 'l::/lib' },
-      { id: 'r::/far', hostId: 'ssh:box', displayName: 'far', isMainWorktree: false, parentWorktreeId: 'r::/root' },
-      { id: 'r::/near', hostId: 'local', displayName: 'near', isMainWorktree: false, parentWorktreeId: 'r::/far' }
-    ]
-  },
-  'folderWorkspace.list': { folderWorkspaces: [{ id: 'f1', name: 'drafts', connectionId: null }] },
-  'worktree.lineageList': {
-    workspaceLineage: {
-      'folder:f1': { parentWorkspaceKey: 'worktree:r::/mid' },
-      'worktree:r::/leaf': { parentWorkspaceKey: 'folder:f1' }
-    }
-  }
-}
-const DELETION = {
-  goes: [
-    { workspaceId: 'r::/leaf', name: 'leaf' },
-    { workspaceId: 'folder:f1', name: 'drafts' },
-    { workspaceId: 'l::/lib-fix', name: 'lib-fix' },
-    { workspaceId: 'identity:wt2:local:mid', name: 'mid' },
-    { workspaceId: 'r::/root', name: 'root' }
-  ],
-  stays: [
-    { workspaceId: 'l::/lib', name: 'lib' },
-    { workspaceId: 'r::/far', name: 'far' },
-    { workspaceId: 'r::/near', name: 'near' }
+test('the menu state tells whether a workspace has Git checkouts of its own, and nothing about it when its list cannot be read', async () => {
+  const worktrees = [
+    { id: 'r::/leaf', taskFolderMembers: [{ kind: 'folder', checkoutPath: '/leaf/notes' }, { kind: 'git', checkoutPath: '/leaf/app' }] },
+    { id: 'r::/notes', taskFolderMembers: [{ kind: 'folder', checkoutPath: '/notes' }] },
+    { id: 'r::/plain' }
   ]
-}
-
-test('the menu state tells what a deletion with descendants takes, the deepest first, and what stays', async () => {
-  const { worker } = await mountLists(TREE_TO_DELETE)
-  const workspaceIds = ['r::/root', 'r::/leaf', 'l::/lib', 'r::/far']
-  const state = await worker.request('workspace.menuState', { workspaceIds })
-  assert.deepEqual(state['r::/root']!.deletion, DELETION)
-  assert.equal(state['r::/leaf']!.deletion, undefined, 'a workspace without descendants')
-  assert.equal(state['l::/lib']!.deletion, undefined, 'a main checkout is never deleted')
-  assert.deepEqual(state['r::/far']!.deletion, { goes: [{ workspaceId: 'r::/far', name: 'far' }], stays: [{ workspaceId: 'r::/near', name: 'near' }] }, 'only a descendant on another host')
-  await worker.deactivate()
-})
-
-test('a deletion marks the entries whose own Git checkouts Orca deletes from disk, and asks again when one was not marked', async () => {
-  const { worktrees } = TREE_TO_DELETE['worktree.list'] as { worktrees: { id: string }[] }
-  const members: Record<string, unknown[]> = { 'r::/leaf': [{ kind: 'folder', checkoutPath: '/leaf/notes' }, { kind: 'git', checkoutPath: '/leaf/app' }], 'l::/lib-fix': [{ kind: 'folder', checkoutPath: '/lib-fix' }] }
-  const lists = { ...TREE_TO_DELETE, 'worktree.list': { worktrees: worktrees.map((entry) => ({ ...entry, ...(members[entry.id] ? { taskFolderMembers: members[entry.id] } : {}) })) } }
-  const { worker, calls } = await mountLists(lists, deletes())
-  const deletion = { ...DELETION, goes: [{ workspaceId: 'r::/leaf', name: 'leaf', hasCheckouts: true as const }, ...DELETION.goes.slice(1)] }
-  assert.deepEqual((await worker.request('workspace.menuState', { workspaceIds: ['r::/root'] }))['r::/root']!.deletion, deletion)
-  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: DELETION }), { state: 'changed', deletion })
-  assert.deepEqual(calls, [])
-  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: deletion }), { state: 'deleted' })
-  await worker.deactivate()
-})
-
-test('the menu state marks a workspace with Git checkouts of its own, also one without descendants', async () => {
-  const { worktrees } = TREE_TO_DELETE['worktree.list'] as { worktrees: { id: string }[] }
-  const withCheckout = worktrees.map((entry) => (entry.id === 'r::/leaf' ? { ...entry, taskFolderMembers: [{ kind: 'git', checkoutPath: '/leaf/app' }] } : entry))
-  const { worker } = await mountLists({ ...TREE_TO_DELETE, 'worktree.list': { worktrees: withCheckout } })
-  const state = await worker.request('workspace.menuState', { workspaceIds: ['r::/leaf', 'r::/root'] })
-  assert.deepEqual([state['r::/leaf']!.hasCheckouts, state['r::/root']!.hasCheckouts], [true, undefined])
-  await worker.deactivate()
-})
-
-/** An `orca` that deletes; it ends in this way for the workspace with this selector. */
-const deletes = (selector?: string, end: () => string = refuse) => (args: string[]) => (args[3] === selector ? end() : '')
-
-test('a deletion with descendants takes one workspace per request in the order of the plan, each with its own time limit and unforced', async () => {
-  const { worker, calls } = await mountLists(TREE_TO_DELETE, deletes())
-  for (const [index, { workspaceId }] of DELETION.goes.entries()) {
-    assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId, ...(index === 0 ? { confirmed: DELETION } : {}) }), { state: 'deleted' })
-    assert.equal(calls.length, index + 1, 'one deletion in each request')
-  }
-  assert.deepEqual(
-    calls,
-    ['id:r::/leaf', 'folder:f1', 'id:l::/lib-fix', 'identity:wt2:local:mid', 'id:r::/root'].map((selector) => [['worktree', 'rm', '--worktree', selector, '--json'], 110_000])
-  )
-  await worker.deactivate()
-})
-
-test('a refusal halfway through a deletion with descendants answers the reason of Orca, and force goes only to the workspace it is asked for', async () => {
-  const dirty = refusal('Failed to delete worktree at /ws/lib-fix. M README.md\n?? new.txt')
-  const { worker, calls } = await mountLists(TREE_TO_DELETE, deletes('id:l::/lib-fix', () => (calls.at(-1)![0].includes('--force') ? '' : dirty())))
-  const step = (workspaceId: string, rest = {}) => worker.request('workspace.deleteStep', { workspaceId, ...rest })
-  assert.deepEqual(await step('r::/leaf', { confirmed: DELETION }), { state: 'deleted' })
-  assert.deepEqual(await step('folder:f1'), { state: 'deleted' })
-  assert.deepEqual(await step('l::/lib-fix'), { state: 'refused', reason: `${CHANGED_FILES_NOTE}\nM README.md\n?? new.txt` })
-  assert.deepEqual(await step('l::/lib-fix', { force: true }), { state: 'deleted' })
-  assert.deepEqual(await step('identity:wt2:local:mid'), { state: 'deleted' })
-  assert.deepEqual(calls.map(([[, , , selector, ...options]]) => [selector, options.includes('--force')]), [
-    ['id:r::/leaf', false],
-    ['folder:f1', false],
-    ['id:l::/lib-fix', false],
-    ['id:l::/lib-fix', true],
-    ['identity:wt2:local:mid', false]
-  ])
-  await worker.deactivate()
-})
-
-test('a step of a deletion that did not end in time or broke off is unknown, not refused, and is not repeated', async () => {
-  const failed = new Error('Command failed: orca worktree rm\n')
-  const cases: [() => string, string][] = [
-    [ended('', '', Object.assign(failed, { killed: true, signal: 'SIGTERM', code: null })), 'Could not delete workspace: timed out after 110 s'],
-    [ended(JSON.stringify({ ok: false, error: { code: 'runtime_timeout', message: 'Timed out waiting for the Orca runtime to respond.' } }), '', failed), 'Timed out waiting for the Orca runtime to respond.']
-  ]
-  for (const [end, reason] of cases) {
-    const { worker, calls } = await mountLists(TREE_TO_DELETE, deletes('folder:f1', end))
-    assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'folder:f1' }), { state: 'unknown', reason })
-    assert.equal(calls.length, 1)
+  const workspaceIds = [...worktrees.map(({ id }) => id), 'folder:f1']
+  const checkouts = async (lists: Record<string, unknown>) => {
+    const { worker } = await mountLists({ 'folderWorkspace.list': { folderWorkspaces: [{ id: 'f1' }] }, ...lists })
+    const state = await worker.request('workspace.menuState', { workspaceIds })
     await worker.deactivate()
+    return workspaceIds.map((id) => state[id]!.hasCheckouts)
   }
-})
-
-/** The answer of a deletion step when this shell script, or another program, stands in for `orca`. */
-async function stepOf(script: string, cli = '/bin/sh') {
-  const link: OrcaLink = { runtime: async () => ({}), cli: (_args, fallback, timeoutMs) => runOrca(['-c', script], fallback, timeoutMs, cli) }
-  const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link) }, { host: host() })
-  const outcome = await worker.request('workspace.deleteStep', { workspaceId: 'folder:f1' })
-  await worker.deactivate()
-  return outcome
-}
-
-test('a workspace that Orca kept because of a checkout at its path is refused with that reason', async () => {
-  const kept = (fields: object) => stepOf(`echo '${JSON.stringify({ ok: true, result: { removed: false, replacementCheckoutAtPath: true, ...fields } })}'; exit 1`)
-  assert.deepEqual(await kept({}), { state: 'refused', reason: 'Orca kept the workspace: Git lists a checkout at this path' })
-  assert.deepEqual(await kept({ replacementCheckoutUnconfirmed: true }), { state: 'refused', reason: 'Orca kept the workspace: it could not check the path with Git' })
-})
-
-test('a step that Orca still finishes in the background is unknown, while Delete of one workspace ends without an error', async () => {
-  const removing = () => JSON.stringify({ ok: true, result: { removed: false, removing: true } })
-  const { worker, calls } = await mountLinked(removing)
-  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'folder:f1' }), { state: 'unknown', reason: 'Orca is still deleting it in the background' })
-  assert.deepEqual(await worker.request('workspace.delete', { workspaceId: 'folder:f1', force: false }), { ok: true })
-  assert.equal(calls.length, 2)
-  await worker.deactivate()
-})
-
-test('a deletion whose command ended without an answer of Orca is unknown, whatever it printed; one that did not start is refused', async () => {
-  const warning = '(node:1) Warning: something is old'
-  assert.deepEqual(await stepOf(`echo '${warning}' >&2; kill -9 $$`), { state: 'unknown', reason: warning })
-  assert.deepEqual(await stepOf(`echo '${warning}' >&2; exit 1`), { state: 'unknown', reason: warning })
-  assert.deepEqual(await stepOf('', '/nonexistent/orca'), { state: 'refused', reason: 'spawn /nonexistent/orca ENOENT' })
-})
-
-test('nothing is deleted when the descendants differ from the confirmed ones: the answer is the new plan', async () => {
-  const { goes, stays } = DELETION
-  const confirmed = {
-    'one more': { goes: goes.slice(1), stays },
-    'one fewer': { goes: [{ workspaceId: 'r::/gone', name: 'gone' }, ...goes], stays },
-    'another that stays': { goes, stays: stays.slice(1) }
-  }
-  for (const [what, plan] of Object.entries(confirmed)) {
-    const { worker, calls } = await mountLists(TREE_TO_DELETE, deletes())
-    assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: plan.goes[0]!.workspaceId, confirmed: plan }), { state: 'changed', deletion: DELETION }, what)
-    assert.deepEqual(calls, [], what)
-    await worker.deactivate()
-  }
-})
-
-test('another order of the lists of Orca is not a change of the descendants', async () => {
-  const { worktrees } = TREE_TO_DELETE['worktree.list'] as { worktrees: unknown[] }
-  const { worker, calls } = await mountLists({ ...TREE_TO_DELETE, 'worktree.list': { worktrees: [...worktrees].reverse() } }, deletes())
-  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: DELETION }), { state: 'deleted' })
-  assert.equal(calls.length, 1)
-  await worker.deactivate()
-})
-
-test('nothing is deleted when the descendants cannot be read again', async () => {
-  const { worker, calls } = await mountLists({}, (args) => (args[1] === 'rm' ? '' : refuse()))
-  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: DELETION }), { state: 'refused', reason: 'Could not read the descendants from Orca' })
-  assert.equal(calls.some(([args]) => args[1] === 'rm'), false)
-  await worker.deactivate()
-})
-
-test('nothing is deleted when the chosen workspace itself is gone, and the reason names it', async () => {
-  const { worktrees } = TREE_TO_DELETE['worktree.list'] as { worktrees: { id: string }[] }
-  const { worker, calls } = await mountLists({ ...TREE_TO_DELETE, 'worktree.list': { worktrees: worktrees.filter(({ id }) => id !== 'r::/root') } }, deletes())
-  assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: DELETION }), { state: 'refused', reason: 'Orca does not list “root”, so nothing was deleted' })
-  assert.deepEqual(calls, [])
-  await worker.deactivate()
-})
-
-test('nothing is deleted when reading the descendants again leaves too little of the request for a deletion', async () => {
-  const { now } = Date
-  let time = 1_000_000
-  Date.now = () => time
-  try {
-    const calls: string[][] = []
-    const link: OrcaLink = {
-      runtime: async (method) => {
-        if (method === 'worktree.list') time += 5000
-        return TREE_TO_DELETE[method]
-      },
-      cli: async (args) => {
-        calls.push(args)
-        return ''
-      }
-    }
-    const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link) }, { host: host() })
-    assert.deepEqual(await worker.request('workspace.deleteStep', { workspaceId: 'r::/leaf', confirmed: DELETION }), {
-      state: 'refused',
-      reason: 'Orca took too long to list the descendants'
-    })
-    assert.deepEqual(calls, [])
-    await worker.deactivate()
-  } finally {
-    Date.now = now
-  }
+  assert.deepEqual(await checkouts({ 'worktree.list': { worktrees } }), [true, false, false, false])
+  assert.deepEqual(await checkouts({}), [undefined, undefined, undefined, false])
 })
 
 /** A board as `ui.get` answers it, with a column of the person's own. */
@@ -1209,6 +1072,20 @@ test('a parent without a branch or without a commit gives no base, so Orca takes
   await worker.deactivate()
 })
 
+test('a child worktree that starts from another commit than its parent has is answered with a warning, before the ones of Orca', async () => {
+  const answer = (head: string) => JSON.stringify({ ok: true, result: { worktree: branched('child', 'refs/heads/me/child', head), warning: 'The upstream is gone.' } })
+  let head = 'f'.repeat(40)
+  const { worker } = await mountLists(BRANCHES, () => answer(head))
+  const warningOf = async (key: string) => (await worker.request('worktree.createChild', { workspaceId: `identity:wt2:local:${key}`, name: 'child' })).warning
+  const other = 'The new worktree starts from another commit than its parent had just before the creation, so it may lack commits of the parent. The upstream is gone.'
+  // A detached parent, and a branch whose name Orca took for a remote's one.
+  assert.deepEqual([await warningOf('detached'), await warningOf('fix')], [other, other])
+  assert.equal(await warningOf('unborn'), 'The upstream is gone.', 'a parent without commits')
+  head = HEAD
+  assert.equal(await warningOf('detached'), 'The upstream is gone.', 'the default base at the same commit')
+  await worker.deactivate()
+})
+
 test('a child worktree Orca created without its parent is answered as created, with the warning of Orca', async () => {
   const message = 'Worktree created, but its lineage is held by a workspace at the same path on another host.'
   const answer = JSON.stringify({ ok: true, result: { worktree: branched('child', 'refs/heads/me/child'), warnings: [{ code: 'LINEAGE_PARENT_CONTEXT_CONFLICT', message }] } })
@@ -1305,7 +1182,7 @@ test('a late answer about windows is given up before the menu stops waiting, and
   Date.now = () => clock
   try {
     for (listMs of [0, 70, 130, 140]) {
-      assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false, descendants: [] } })
+      assert.deepEqual(await worker.request('workspace.menuState', { workspaceIds: ['folder:f1'] }), { 'folder:f1': { pinned: false, muted: false, descendants: [], hasCheckouts: false } })
     }
   } finally {
     Date.now = now
@@ -1364,6 +1241,37 @@ test('a move to a window has 20 s, and one that runs out of time says so and is 
   }
   assert.deepEqual(limits, [['window.claim', 20_000], ['window.claim', 20_000], ['window.release', 20_000]])
   assert.deepEqual(calls, [])
+  await worker.deactivate()
+})
+
+test('a move to a window and a mute end within the request of the panel when the list of workspaces times out', async () => {
+  let spent = 0
+  const { worker, calls } = await mountLinked(
+    (args) => (args[0] === 'worktree' ? JSON.stringify({ ok: true, result: LISTS['worktree.list'] }) : ''),
+    host(),
+    async (method, _params, timeoutMs = 10_000) => {
+      spent += timeoutMs
+      if (method === 'worktree.list') throw Object.assign(new Error('Timed out waiting for the Orca runtime to respond.'), { code: 'runtime_timeout' })
+      if (method === 'window.claim') throw new Error('method_not_found')
+      return { ok: true }
+    }
+  )
+  const workspaceId = 'identity:wt2:local:fix'
+  /** The sum of the time limits of all that was asked; a command without one has the 15 s of `runOrca`. */
+  const limitOf = async (request: Promise<unknown>) => {
+    assert.deepEqual(await request, { ok: true })
+    const sum = calls.splice(0).reduce((total, [, timeoutMs = 15_000]) => total + timeoutMs, spent)
+    spent = 0
+    return sum
+  }
+  const limits = [
+    await limitOf(worker.request('workspace.moveToWindow', { workspaceId, to: 'new-window' })),
+    await limitOf(worker.request('workspace.moveToWindow', { workspaceId, to: MAIN_WINDOW })),
+    await limitOf(worker.request('workspace.setMuted', { workspaceId, muted: true }))
+  ]
+  // All longer than the 30 s a panel request has by default.
+  assert.deepEqual(limits, [65_000, 45_000, 35_000])
+  assert.ok(Math.max(...limits) < DELETE_REQUEST_TIMEOUT_MS)
   await worker.deactivate()
 })
 
@@ -1662,7 +1570,7 @@ test('a list of applications that does not come leaves out only itself, does not
     console.warn = warn
   })
   assert.ok(wasAsked, 'the applications were not asked for')
-  assert.deepEqual(state, { 'folder:f2': { pinned: true, muted: true, renameError: 'Timed out' } })
+  assert.deepEqual(state, { 'folder:f2': { pinned: true, muted: true, renameError: 'Timed out', hasCheckouts: false } })
   assert.deepEqual(warnings, ['The applications of Open in came too late for the menu'])
   await worker.deactivate()
 })

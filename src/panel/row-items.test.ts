@@ -50,8 +50,7 @@ test('a missing part of the menu state removes only its own items', () => {
 
 test('a workspace on another host has no item that needs this Mac', () => {
   const far = ws('far', { linked: true, local: undefined })
-  const deletion = { goes: [{ workspaceId: 'far', name: 'far' }], stays: [] }
-  assert.deepEqual(present(itemsOf(far, { ...STATE, windows: IN_OWN, deletion })), ['favorite', 'markRead', 'mute', 'edit', 'pin', 'moveToStatus', 'copyPath', 'copyName', 'delete'])
+  assert.deepEqual(present(itemsOf(far, { ...STATE, windows: IN_OWN })), ['favorite', 'markRead', 'mute', 'edit', 'pin', 'moveToStatus', 'copyPath', 'copyName', 'delete'])
   assert.equal(itemsOf(ws('far', { local: undefined })).removeProject, false)
 })
 
@@ -76,16 +75,13 @@ test('Sleep is off with nothing open and tells the descendants apart', () => {
   assert.deepEqual(itemsOf(linked, { descendants: ['x', 'y'] }, awake()).sleep, { isOn: false, descendants: { count: 2, isOn: false } })
 })
 
-test('the window, naming error and deletion items follow what Orca answered', () => {
+test('the window and naming error items follow what Orca answered', () => {
   const added = (state: WorkspaceMenuState): string[] => {
     const plain = present(itemsOf(linked))
     return present(itemsOf(linked, state)).filter((item) => !plain.includes(item))
   }
   assert.deepEqual(added({ windows: IN_OWN }), ['showWindow', 'moveToWindow'])
   assert.deepEqual(added({ renameError: 'No model' }), ['copyRenameError'])
-  const deletion = { goes: [{ workspaceId: 'x', name: 'x' }, { workspaceId: 'fix', name: 'fix' }], stays: [] }
-  const family = itemsOf(linked, { descendants: ['x'], deletion })
-  assert.deepEqual([family.delete, family.deleteWithDescendants], [false, deletion])
 })
 
 test('the parent items follow the link Orca has', () => {
@@ -104,11 +100,10 @@ const ids = (nodes: readonly WorkspaceNode[] | false | undefined): string[] => (
 
 test('several workspaces: each item takes only those it can act on', () => {
   const items = several([alone, linked, far], { solo: STATE, fix: { ...STATE, parents: { current: null, allowed: [] } }, far: { ...STATE, parents: { current: 'solo', allowed: [] } } }, ['fix', 'far'])
-  assert.deepEqual(present(items), ['sleep', 'moveStatuses', 'openInNewWindow', 'removeFromParent', 'deletion'])
+  assert.deepEqual(present(items), ['sleep', 'moveStatuses', 'openInNewWindow', 'removeFromParent'])
   assert.deepEqual([ids(items.sleep), ids(items.openInNewWindow), ids(items.removeFromParent)], [['fix'], ['solo', 'fix'], ['fix']])
-  assert.deepEqual((items.deletion || undefined)?.goes, [{ workspaceId: 'fix', name: 'fix' }])
   assert.deepEqual(present(several([alone, linked], {})), ['sleep'], 'without an answer from Orca')
-  assert.deepEqual(present(several([far], {})), ['deletion'], 'on another host, a main checkout')
+  assert.deepEqual(present(several([far], {})), [], 'on another host')
 })
 
 test('several workspaces: a status is marked only when all share it', () => {

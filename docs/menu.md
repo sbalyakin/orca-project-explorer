@@ -50,16 +50,15 @@ The menu of a selection, in the order of a row's own menu and with Orca's words.
 - `Show Window` and `Move to Main Window` stand in its place when one window, not the main one, holds all. With one elsewhere or on another host they are absent.
   - A child without a claim of its own leaves with its parent. When its parent is not selected, Orca keeps the child there, and the message says so.
 - `Remove from Parent` is there when one of them has a parent, also one that is gone, and asks Orca only for those. A failure does not stop the rest.
-- `Delete N Workspaces` counts what `Delete` of a single row can take, so no main checkouts; off at 0.
-  - Only the selected ones go: the question names them, and those under them that stay. `Delete with Descendants…` is the item for a whole family.
-  - Selected children before selected parents, one request each. It stops, reports and offers `Force Delete` for one workspace as `Delete with Descendants…` does (`delete-descendants.md`).
-  - Absent when Orca did not tell in time what is under each: neither the order nor what stays is known. `Delete` of a single row still works then.
-  - The family is not read again after the question: only the named workspaces go, whatever has changed.
+- No item deletes them (why: `decisions.md`, `Rejected`).
 - After each action the tree is read again, and a workspace that is gone leaves the selection with its row.
 
-## `Delete with Descendants…`
+## `Delete`
 
-In place of `Delete` for a workspace with others under it: `delete-descendants.md`.
+On a linked worktree and a folder workspace; it takes only that one. The command: `deletion.md`. Its question also says, from the menu state:
+
+- That the workspaces under it stay, or that any would when Orca did not tell in time.
+- That Git checkouts of its own go from disk. When Orca did not tell in time whether it has any, the question warns of them, for a git worktree too: one of a Multi-Repo Project has other checkouts (`deletion.md`).
 
 ## `New Child Worktree…` (user request 2026-12-26)
 

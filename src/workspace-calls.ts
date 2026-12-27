@@ -5,8 +5,8 @@ import { descendantsOf, parentsFor, type LinkedWorkspace } from './lineage'
 import { readApplications } from './open-in'
 import { callOrCli, mayHaveHappened, readList, type OrcaLink } from './orca-link'
 import { workspaceSuffix } from './titles'
-import { CREATE_UNANSWERED, DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type DeleteOutcome, type DeleteTarget, type Deletion, type Failure, type OpenInApplication, type SleepAnswer, type SleepTarget, type WindowDestination, type WorkspaceMenuState } from './types'
-import { DELETE_TIMEOUT_MS, tryDelete, worktreeSelector } from './worktree'
+import { CREATE_UNANSWERED, DELETE_REQUEST_TIMEOUT_MS, type BoardStatus, type Failure, type OpenInApplication, type SleepAnswer, type SleepTarget, type WindowDestination, type WorkspaceMenuState } from './types'
+import { DELETE_TIMEOUT_MS, worktreeSelector } from './worktree'
 
 type Raw = Record<string, unknown>
 
@@ -54,20 +54,22 @@ type Lists = { worktrees: Raw[] | null; folders: Raw[] | null; links: Links | nu
 const hasLink = (links: Links | null, isNeeded: (child: string, parent: string) => boolean): boolean =>
   Object.entries(links?.workspaces ?? {}).some(([child, record]) => isRaw(record) && isNeeded(child, String(record.parentWorkspaceKey)))
 
-/** Reads the lists that hold these workspaces, their possible parents or, as the links tell, something under them; a list not needed is empty. */
-async function readLists(link: OrcaLink, workspaceIds: readonly string[]): Promise<Lists> {
-  const links = link.runtime('worktree.lineageList', {}).then(
-    (answer): Links | null =>
-      isRaw(answer) && isRaw(answer.workspaceLineage) ? { workspaces: answer.workspaceLineage, worktrees: isRaw(answer.lineage) ? answer.lineage : {} } : null,
-    () => null
+/** Reads the lists that hold these workspaces, their possible parents or, as the links tell, something under them; a list not needed is empty. `inTime` may give up a read: it then counts as one that failed. */
+async function readLists(link: OrcaLink, workspaceIds: readonly string[], inTime: <T>(read: Promise<T>) => Promise<T | null> = (read) => read): Promise<Lists> {
+  const links = inTime(
+    link.runtime('worktree.lineageList', {}).then(
+      (answer): Links | null =>
+        isRaw(answer) && isRaw(answer.workspaceLineage) ? { workspaces: answer.workspaceLineage, worktrees: isRaw(answer.lineage) ? answer.lineage : {} } : null,
+      () => null
+    )
   )
   const readFolders = async (): Promise<Raw[]> => {
     const answer = await link.runtime('folderWorkspace.list', {})
     return isRaw(answer) ? rows(answer.folderWorkspaces) : []
   }
   const [worktrees, folders] = await Promise.all([
-    workspaceIds.some((id) => !isFolder(id)) || hasLink(await links, (child, parent) => !isFolder(child) && isFolder(parent)) ? readWorktrees(link).catch(() => null) : [],
-    workspaceIds.some((id) => isFolder(id) || isIdentity(id)) || hasLink(await links, isFolder) ? readFolders().catch(() => null) : []
+    workspaceIds.some((id) => !isFolder(id)) || hasLink(await links, (child, parent) => !isFolder(child) && isFolder(parent)) ? inTime(readWorktrees(link).catch(() => null)) : [],
+    workspaceIds.some((id) => isFolder(id) || isIdentity(id)) || hasLink(await links, isFolder) ? inTime(readFolders().catch(() => null)) : []
   ])
   return { worktrees, folders, links: await links }
 }
@@ -76,7 +78,7 @@ async function readLists(link: OrcaLink, workspaceIds: readonly string[]): Promi
 const hasGitMember = (members: unknown): boolean => rows(members).some(({ kind }) => kind === 'git')
 
 /** A workspace of Orca's lists with the id the panel has for it. */
-type Listed = LinkedWorkspace & DeleteTarget & { isMain: boolean }
+type Listed = LinkedWorkspace & SleepTarget
 
 /** The workspaces of both lists; null when the links or a list could not be read. The parent of one may be in neither list: Orca keeps a link to a parent that is gone. */
 function linkedWorkspaces({ worktrees, folders, links }: Lists): Listed[] | null {
@@ -100,7 +102,7 @@ function linkedWorkspaces({ worktrees, folders, links }: Lists): Listed[] | null
   }
   return [
     ...worktrees.map((worktree): Listed => {
-      const { id, instanceId, hostId, displayName, parentWorktreeId, isArchived, isMainWorktree, taskFolderMembers } = worktree
+      const { id, instanceId, hostId, displayName, parentWorktreeId, isArchived } = worktree
       const key = `worktree:${id}`
       return {
         key,
@@ -109,30 +111,21 @@ function linkedWorkspaces({ worktrees, folders, links }: Lists): Listed[] | null
         hostId: String(hostId ?? 'local'),
         archived: isArchived === true,
         workspaceId: panelIdOf(worktree),
-        name: String(displayName ?? id),
-        // One Orca says nothing about is not deleted either.
-        isMain: isMainWorktree !== false,
-        ...(hasGitMember(taskFolderMembers) ? { hasCheckouts: true as const } : {})
+        name: String(displayName ?? id)
       }
     }),
     ...folders.map(({ id, connectionId, name, isArchived }): Listed => {
       const key = `folder:${id}`
-      return { key, parentKey: parentOf(key, id), hostId: connectionId ? `ssh:${connectionId}` : 'local', archived: isArchived === true, workspaceId: key, name: String(name ?? key), isMain: false }
+      return { key, parentKey: parentOf(key, id), hostId: connectionId ? `ssh:${connectionId}` : 'local', archived: isArchived === true, workspaceId: key, name: String(name ?? key) }
     })
   ]
 }
 
-/** This workspace among all that can be under it; null when the links or a list they lead to could not be read, or no list has it. */
-function findFamily(lists: Lists, workspaceId: string): { root: Listed; listed: Listed[] } | null {
+/** The workspaces under this one; null when the links or a list they lead to could not be read, or no list has it. */
+function findDescendants(lists: Lists, workspaceId: string): Listed[] | null {
   const listed = linkedWorkspaces(hasLink(lists.links, isFolder) ? lists : { ...lists, folders: lists.folders ?? [] })
   const root = listed?.find((workspace) => workspace.workspaceId === workspaceId)
-  return listed && root ? { root, listed } : null
-}
-
-/** The workspaces under this one; null when they are not known. */
-function findDescendants(lists: Lists, workspaceId: string): Listed[] | null {
-  const family = findFamily(lists, workspaceId)
-  return family && descendantsOf(family.root, family.listed)
+  return listed && root ? descendantsOf(root, listed) : null
 }
 
 /** The parent of this workspace and the ones it can have; null when the links or a list could not be read, and for a kind Orca gives no parent: only git worktrees and main checkouts have an identity. */
@@ -146,19 +139,6 @@ function findParents(lists: Lists, workspaceId: string): WorkspaceMenuState['par
   }
 }
 
-/** What a deletion of this workspace with its descendants takes and in which order; null when that is not known or it is a main checkout. */
-function planDeletion(lists: Lists, workspaceId: string): Deletion | null {
-  const family = findFamily(lists, workspaceId)
-  if (!family || family.root.isMain) return null
-  const { root } = family
-  // Sorted, so that another order in Orca's lists does not look like a change of the family.
-  const listed = [...family.listed].sort((a, b) => (a.key < b.key ? -1 : 1))
-  const goes = [root, ...descendantsOf(root, listed).filter(({ isMain }) => !isMain)].reverse()
-  const onAnyHost = descendantsOf(root, listed.map((workspace) => ({ ...workspace, hostId: root.hostId })))
-  const target = ({ workspaceId, name, hasCheckouts }: Listed): DeleteTarget => ({ workspaceId, name, ...(hasCheckouts ? { hasCheckouts } : {}) })
-  return { goes: goes.map(target), stays: onAnyHost.filter(({ key }) => !goes.some((other) => other.key === key)).map(target) }
-}
-
 /** The columns of the person's board in their order, from the answer of `ui.get`. */
 const boardOf = (answer: unknown): BoardStatus[] =>
   rows(isRaw(answer) && isRaw(answer.ui) ? answer.ui.workspaceStatuses : null).flatMap(({ id, label }) =>
@@ -169,8 +149,8 @@ const boardOf = (answer: unknown): BoardStatus[] =>
 const statusOn = (board: readonly BoardStatus[], stored: unknown): string =>
   (board.find(({ id }) => id === stored) ?? board.find(({ id }) => id === 'in-progress') ?? board[0]).id
 
-/** Below the panel's 150 ms (`STATE_WAIT_MS`), after which the menu would open without the rest of the state too. */
-const APPLICATIONS_WAIT_MS = 100
+/** For the lists and `ui.get` together, and for the applications: below the panel's 150 ms (`STATE_WAIT_MS`), after which the menu would open without the rest of the state too. */
+const READ_WAIT_MS = 100
 
 /** The applications of `Open in`, without their commands; none when they cannot be read or come too late for the menu. */
 async function readOpenIn(link: OrcaLink): Promise<OpenInApplication[]> {
@@ -186,7 +166,7 @@ async function readOpenIn(link: OrcaLink): Promise<OpenInApplication[]> {
     timer = setTimeout(() => {
       console.warn('The applications of Open in came too late for the menu')
       done([])
-    }, APPLICATIONS_WAIT_MS)
+    }, READ_WAIT_MS)
   })
   return Promise.race([applications, late]).finally(() => clearTimeout(timer))
 }
@@ -208,12 +188,17 @@ async function readWindows(link: OrcaLink, workspaceKey: string, timeoutMs: numb
   return { owner: answer.currentOwnerWindowKey, canOpenNew: answer.canOpenInNewWindow === true, destinations }
 }
 
-/** What the row menu needs of these workspaces. Each list that cannot be read leaves out only its own fields. */
+/** What the row menu needs of these workspaces. Each list that cannot be read or comes too late leaves out only its own fields. */
 export async function readMenuState(link: OrcaLink, workspaceIds: readonly string[]): Promise<Record<string, WorkspaceMenuState>> {
   const startedAt = Date.now()
   // Not awaited with the lists: the windows are asked after those, and the two waits together would be longer than the panel's.
   const applications = readOpenIn(link)
-  const [lists, ui] = await Promise.all([readLists(link, workspaceIds), link.runtime('ui.get', {}).catch(() => null)])
+  let timer: ReturnType<typeof setTimeout> | undefined
+  // One moment for all: a list may be asked for only after the links.
+  const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), READ_WAIT_MS)))
+  const inTime = <T>(read: Promise<T>): Promise<T | null> => Promise.race([read, late])
+  const [lists, ui] = await Promise.all([readLists(link, workspaceIds, inTime), inTime(link.runtime('ui.get', {}).catch(() => null))])
+  clearTimeout(timer)
   const windowsMs = WINDOWS_BUDGET_MS - (Date.now() - startedAt)
   const mutes = isRaw(ui) &&isRaw(ui.ui) ? ui.ui.notificationsMutedByWorktree : null
   const board = boardOf(ui)
@@ -224,7 +209,6 @@ export async function readMenuState(link: OrcaLink, workspaceIds: readonly strin
     const hasLinks = workspaceSuffix(workspaceId) === ''
     const descendants = findDescendants(lists, workspaceId)
     const parents = findParents(lists, workspaceId)
-    const deletion = planDeletion(lists, workspaceId)
     const windows = typeof orcaKey === 'string' ? await readWindows(link, orcaKey, windowsMs) : null
     const openIn = await applications
     return {
@@ -237,8 +221,7 @@ export async function readMenuState(link: OrcaLink, workspaceIds: readonly strin
       ...(hasLinks && isLink(entry?.linkedIssue) ? { issue: entry.linkedIssue } : {}),
       ...(hasLinks && isLink(entry?.linkedPR) ? { pullRequest: entry.linkedPR } : {}),
       ...(descendants ? { descendants: descendants.map((workspace) => workspace.workspaceId) } : {}),
-      ...(deletion && deletion.goes.length + deletion.stays.length > 1 ? { deletion } : {}),
-      ...(hasGitMember(entry?.taskFolderMembers) ? { hasCheckouts: true as const } : {}),
+      ...(entry ? { hasCheckouts: hasGitMember(entry.taskFolderMembers) } : {}),
       ...(windows ? { windows } : {}),
       ...(parents ? { parents } : {}),
       ...(openIn.length > 0 ? { openIn } : {})
@@ -260,7 +243,7 @@ async function sleepWorkspace(link: OrcaLink, workspaceId: string): Promise<void
   if (failures.length > 0) throw new Error(failures.join('. '))
 }
 
-/** How long after its start a request may begin one more sleep or a deletion and still answer before the panel stops waiting, with 5 s to spare. */
+/** How long after its start a request may begin one more sleep and still answer before the panel stops waiting, with 5 s to spare. */
 const START_WINDOW_MS = DELETE_REQUEST_TIMEOUT_MS - DELETE_TIMEOUT_MS - 5000
 
 /** Puts workspaces to sleep one after another; a failed one does not stop the rest. */
@@ -282,25 +265,6 @@ export async function sleepWorkspaces(link: OrcaLink, targets: readonly SleepTar
     await sleepWorkspace(link, workspaceId).catch((error: unknown) => failed.push({ name, reason: messageOf(error) }))
   }
   return { failed, left }
-}
-
-/** Deletes one workspace of a deletion with descendants; before the first one checks that the `confirmed` plan still holds. */
-export async function deleteStep(link: OrcaLink, workspaceId: string, force: boolean, confirmed?: Deletion): Promise<DeleteOutcome | { state: 'changed'; deletion: Deletion }> {
-  if (confirmed) {
-    const startedAt = Date.now()
-    const chosen = confirmed.goes.at(-1)!
-    const lists = await readLists(link, [chosen.workspaceId])
-    const deletion = planDeletion(lists, chosen.workspaceId)
-    if (!deletion) {
-      const isRead = lists.worktrees && lists.folders && lists.links
-      return { state: 'refused', reason: isRead ? `Orca does not list “${chosen.name}”, so nothing was deleted` : 'Could not read the descendants from Orca' }
-    }
-    // Not the names: a rename does not change what is deleted.
-    const taken = ({ goes, stays }: Deletion): string => JSON.stringify([goes, stays].map((targets) => targets.map(({ workspaceId, hasCheckouts }: DeleteTarget) => [workspaceId, hasCheckouts])))
-    if (taken(deletion) !== taken(confirmed)) return { state: 'changed', deletion }
-    if (Date.now() - startedAt >= START_WINDOW_MS) return { state: 'refused', reason: 'Orca took too long to list the descendants' }
-  }
-  return tryDelete(link, workspaceId, force)
 }
 
 /** No `orca` command pins a workspace, so a refusal has no fallback. */
@@ -465,13 +429,16 @@ export async function setWorkspaceParent(link: OrcaLink, workspaceId: string, pa
 /** Orca marks this skipped setup in its answer without a text. */
 const SETUP_CHANGED = 'The project setup in orca.yaml was skipped because it changed since it was approved in Orca.'
 
-/** Creates a worktree under this one, from its branch, and answers its id, with what Orca warns about, as a parent it did not record or a setup it skipped. Without `--setup`, so Orca's own setting decides whether the project's setup runs. */
+/** The child of a detached checkout, or of a local branch named like a remote's one, can start elsewhere. The parent's commit is read before the creation, so one made meanwhile gives this warning too. */
+const OTHER_START = 'The new worktree starts from another commit than its parent had just before the creation, so it may lack commits of the parent.'
+
+/** Creates a worktree under this one, from its branch, and answers its id, with a warning when it starts from another commit and what Orca warns about, as a parent it did not record or a setup it skipped. Without `--setup`, so Orca's own setting decides whether the project's setup runs. */
 export async function createChildWorktree(link: OrcaLink, parentId: string, name: string): Promise<{ workspaceId: string; warning?: string }> {
   const parent = findWorktree(await readWorktrees(link), parentId)
   if (!parent) throw new Error(NOT_LISTED)
   // A detached checkout has no branch, and git gives the head of a branch without a commit as zeros.
   const hasCommit = /[1-9a-f]/.test(String(parent.head ?? ''))
-  // shortcut: Orca reads a local `<remote>/<x>` as the remote's branch, pass the full ref once it is tried live (docs/workspace-calls.md)
+  // shortcut: Orca reads a local `<remote>/<x>` as the remote's branch, which is only warned about; pass the full ref once it is tried live (docs/workspace-calls.md)
   const branch = hasCommit ? /^refs\/heads\/(.+)$/.exec(String(parent.branch))?.[1] : undefined
   // The name in one argument, so a leading `--` is not read as an option.
   const args = ['worktree', 'create', '--repo', `id:${parent.repoId}`, `--name=${name}`, '--parent-worktree', `id:${parent.id}`, ...(branch ? ['--base-branch', branch] : []), '--json']
@@ -483,7 +450,8 @@ export async function createChildWorktree(link: OrcaLink, parentId: string, name
   })
   const { result } = JSON.parse(answer) as { result: { worktree: Raw; warning?: string; setupTrustMismatch?: object; warnings?: { message: string }[] } }
   // Not a failure: the worktree exists, and a rejection would invite a second one.
-  const warning = [result.warning, result.setupTrustMismatch && SETUP_CHANGED, ...(result.warnings ?? []).map(({ message }) => message)].filter(Boolean).join(' ')
+  const startsElsewhere = hasCommit && result.worktree.head !== parent.head
+  const warning = [startsElsewhere && OTHER_START, result.warning, result.setupTrustMismatch && SETUP_CHANGED, ...(result.warnings ?? []).map(({ message }) => message)].filter(Boolean).join(' ')
   return { workspaceId: panelIdOf(result.worktree), ...(warning ? { warning } : {}) }
 }
 

@@ -8,7 +8,6 @@ import { groupKey, projectGroupMenu, type UserGroup } from './groups'
 import { isHiddenCopy } from './hidden'
 import type { DetailsValues } from './menu'
 import { canRename, projectsOf } from './rows'
-import { deletionOf } from './selection'
 
 type IsAwake = (workspaceId: string) => boolean
 
@@ -25,7 +24,7 @@ export type RowItemsPanel = {
 
 /** The items of a row besides `New tab`, which each has. `menuState` is empty for a project that only folds and when Orca did not answer. */
 export function rowItems(node: WorkspaceNode, parentKey: string | null, menuState: WorkspaceMenuState, { nodes, groups, hidden, favorites, groupBy, isAwake }: RowItemsPanel) {
-  const { pinned, muted, status, renameError, comment, issue, pullRequest, descendants, deletion, windows, parents, openIn } = menuState
+  const { pinned, muted, status, renameError, comment, issue, pullRequest, descendants, windows, parents, openIn } = menuState
   const { local, path } = node
   const opens = isOpenable(node)
   const isProject = isProjectRow(node)
@@ -70,8 +69,7 @@ export function rowItems(node: WorkspaceNode, parentKey: string | null, menuStat
     copyName: opens && (node.name ?? node.label),
     copyRenameError: renameError,
     parentAndChildren: Boolean(family.newChild || family.chooseParent) && family,
-    delete: canRename(node) && !(local && deletion),
-    deleteWithDescendants: canRename(node) && local && deletion,
+    delete: canRename(node),
     removeProject: isProject && Boolean(local)
   }
 }
@@ -98,8 +96,6 @@ export function severalItems(nodes: readonly WorkspaceNode[], states: Readonly<R
     /** The window that holds all; its items stand in place of `openInNewWindow`. */
     sharedWindow: isShared ? holder : undefined,
     openInNewWindow: movable.length > 0 && !wouldSwap && movable,
-    removeFromParent: children.length > 0 && children,
-    /** Without any that goes, the item is off. */
-    deletion: deletionOf(nodes, states)
+    removeFromParent: children.length > 0 && children
   }
 }

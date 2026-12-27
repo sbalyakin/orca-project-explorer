@@ -231,8 +231,6 @@ export type RowMenuOptions = {
   parentAndChildren?: readonly SubmenuEntry[]
   /** Present for a linked worktree or non-root folder workspace: adds a red `Delete` item below a separator. */
   onDelete?: () => void
-  /** In place of `onDelete` for a workspace with others under it: the red item is `Delete with Descendants…`. */
-  onDeleteWithDescendants?: () => void
   /** Present for a project row on this Mac: adds a red `Remove Project from Orca` item below a separator. */
   onRemoveProject?: () => void
   /** The item texts; the `+` button's menu says "Create new …". */
@@ -241,7 +239,7 @@ export type RowMenuOptions = {
 
 /** The menu of a project or worktree row: plain items, laid out like Orca's popup menu. */
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
-  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, moveToStatus, onShowWindow, onOpenInNewWindow, moveToWindow, openIn, onReveal, onCopyPath, onCopyName, onCopyRenameError, parentAndChildren, onDelete, onDeleteWithDescendants, onRemoveProject } = options
+  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, moveToStatus, onShowWindow, onOpenInNewWindow, moveToWindow, openIn, onReveal, onCopyPath, onCopyName, onCopyRenameError, parentAndChildren, onDelete, onRemoveProject } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
   const top: PlainEntry[] = [['add', labels.tab, onNewTab]]
   if (onNewWorkspace) top.push(['branch', labels.workspace, onNewWorkspace])
@@ -273,7 +271,6 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   if (parentAndChildren) family.push(['fork', 'Parent & Children', parentAndChildren])
   const danger: PlainEntry[] = []
   if (onDelete) danger.push(['trash', 'Delete', onDelete, true])
-  if (onDeleteWithDescendants) danger.push(['trash', 'Delete with Descendants…', onDeleteWithDescendants, true])
   if (onRemoveProject) danger.push(['trash', 'Remove Project from Orca', onRemoveProject, true])
   return buildPlainMenu(top, place, attention, details, elsewhere, folder, family, danger)
 }
@@ -289,14 +286,12 @@ export type SeveralMenuOptions = {
   sharedWindow?: { onShow: () => void; onLeave: () => void }
   /** Present when a selected workspace has a parent. */
   onRemoveFromParent?: () => void
-  /** Present when the order of the deletion is known: how many the red `Delete` takes; without `onPick` it is off. */
-  deletion?: { count: number; onPick?: () => void }
 }
 
 const workspaceCount = (count: number): string => `${count} ${count === 1 ? 'Workspace' : 'Workspaces'}`
 
 /** The menu of several selected workspaces, in the order of a row's own menu and with Orca's words. */
-export function buildSeveralMenu({ sleep, moveStatuses, openInNewWindow, sharedWindow, onRemoveFromParent, deletion }: SeveralMenuOptions): HTMLElement {
+export function buildSeveralMenu({ sleep, moveStatuses, openInNewWindow, sharedWindow, onRemoveFromParent }: SeveralMenuOptions): HTMLElement {
   const windows: PlainEntry[] = []
   if (sharedWindow) windows.push(['showWindow', 'Show Window', sharedWindow.onShow], ['appWindow', 'Move to Main Window', sharedWindow.onLeave])
   else if (openInNewWindow) windows.push(['open', `Open ${workspaceCount(openInNewWindow.count)} in New Window`, openInNewWindow.onPick])
@@ -304,8 +299,7 @@ export function buildSeveralMenu({ sleep, moveStatuses, openInNewWindow, sharedW
     sleep ? [['sleep', `Sleep ${workspaceCount(sleep.count)}`, sleep.onPick ?? null]] : [],
     moveStatuses ? [['board', 'Move Statuses To', moveStatuses]] : [],
     windows,
-    onRemoveFromParent ? [['fork', 'Remove from Parent', onRemoveFromParent]] : [],
-    deletion ? [['trash', `Delete ${workspaceCount(deletion.count)}`, deletion.onPick ?? null, true]] : []
+    onRemoveFromParent ? [['fork', 'Remove from Parent', onRemoveFromParent]] : []
   )
 }
 
@@ -866,73 +860,35 @@ export function buildChildForm(onCreate: (name: string) => Promise<string | null
 }
 
 /**
- * `failure` turns the popover into Orca's failed-delete prompt: the error text and a Force Delete button. `familyUnknown`: whether others
- * are under the workspace could not be read, so the question says that they stay.
+ * `failure` turns the popover into Orca's failed-delete prompt: the error text and a Force Delete button. `hasCheckouts`: Git checkouts
+ * of its own go from disk with the workspace. `hasDescendants`: others are under it, and stay. Both are `unknown` when Orca did not tell.
+ * `git`: it is a git worktree, so a checkout itself.
  */
-export type DeleteConfirmOptions = { name: string; failure?: string; familyUnknown?: boolean; onConfirm: () => void; onCancel: () => void }
+export type DeleteConfirmOptions = { name: string; failure?: string; git?: true; hasCheckouts: boolean | 'unknown'; hasDescendants: boolean | 'unknown'; onConfirm: () => void; onCancel: () => void }
 
 /** Confirmation popover before deleting a workspace. */
-export function buildDeleteConfirm({ name, failure, familyUnknown, onConfirm, onCancel }: DeleteConfirmOptions): HTMLElement {
-  const unknown = familyUnknown ? ' Orca did not tell in time whether other workspaces are under it: any that are will stay.' : ''
+export function buildDeleteConfirm({ name, failure, git, hasCheckouts, hasDescendants, onConfirm, onCancel }: DeleteConfirmOptions): HTMLElement {
+  const checkouts =
+    hasCheckouts === 'unknown'
+      ? ` Orca did not tell in time whether it has ${git ? 'other Git checkouts' : 'Git checkouts of its own'}: any it has are deleted from disk, files Git ignores included.`
+      : hasCheckouts
+        ? ' Orca also deletes its Git checkouts from disk, files Git ignores included.'
+        : ''
+  const descendants =
+    hasDescendants === 'unknown'
+      ? ' Orca did not tell in time whether other workspaces are under it: any that are will stay.'
+      : hasDescendants
+        ? ' The workspaces under it stay.'
+        : ''
   return buildConfirm({
     ariaLabel: `Delete ${name}`,
     title: failure === undefined ? `Delete “${name}”?` : `Failed to delete workspace “${name}”`,
-    note: failure ?? `Removes a Git worktree from git and disk (branch kept), or removes a folder workspace from Orca, and stops its sessions.${unknown}`,
+    note: failure ?? `Removes a Git worktree from git and disk (branch kept), or removes a folder workspace from Orca, and stops its sessions.${checkouts}${descendants}`,
     noteClass: failure === undefined ? 'confirm-text' : 'confirm-text confirm-failure',
     confirmLabel: failure === undefined ? 'Delete' : 'Force Delete',
     onConfirm,
     onCancel
   })
-}
-
-export type DeletionConfirmOptions = { name?: string; goes: readonly string[]; withCheckouts: readonly string[]; stays: readonly string[]; changed: boolean; onConfirm: () => void; onCancel: () => void }
-
-/**
- * Confirmation popover before deleting a workspace with its descendants, or, without `name`, the selected ones: names what goes and what
- * stays. `withCheckouts`: those whose own Git checkouts go from disk. `changed`: it is asked again, about another list.
- */
-export function buildDeletionConfirm({ name, goes, withCheckouts, stays, changed, onConfirm, onCancel }: DeletionConfirmOptions): HTMLElement {
-  const selected = `Delete ${workspaceCount(goes.length)}`
-  const root = buildConfirm({
-    ariaLabel: name === undefined ? selected : `Delete ${name} with its descendants`,
-    title: name === undefined ? `${selected}?` : `Delete “${name}”?`,
-    note: `${changed ? 'The descendants have changed, so nothing was deleted. Check the new list. ' : ''}Removes each Git worktree below from git and disk (branch kept) and each folder workspace from Orca, and stops their sessions.`,
-    noteClass: 'confirm-text',
-    confirmLabel: 'Delete',
-    onConfirm,
-    onCancel
-  })
-  const addList = (caption: string, names: readonly string[], note?: string): void => {
-    if (names.length === 0) return
-    const title = el('div', 'options-section')
-    // The number tells that a list goes on below its edge.
-    title.textContent = `${caption} (${names.length})`
-    const list = el('ul', 'confirm-list')
-    list.setAttribute('aria-label', title.textContent)
-    // A long list scrolls, by keys too.
-    list.tabIndex = 0
-    for (const text of names) {
-      const item = el('li', '')
-      item.textContent = text
-      list.appendChild(item)
-    }
-    const actions = root.querySelector('.confirm-actions')!
-    actions.before(title, list)
-    if (note === undefined) return
-    const reason = el('div', 'confirm-text')
-    reason.textContent = note
-    actions.before(reason)
-  }
-  const checkouts = withCheckouts.map((text) => `“${text}”`).join(', ')
-  addList('Will be deleted', goes, checkouts ? `Orca also deletes the Git checkouts of these from disk, files Git ignores included: ${checkouts}.` : undefined)
-  addList(
-    'Will stay',
-    stays,
-    name === undefined
-      ? 'They are under workspaces to delete. Only selected ones are deleted, and never main checkouts.'
-      : 'Main checkouts and workspaces on another host are never deleted.'
-  )
-  return root
 }
 
 /** Confirmation popover before Orca forgets a project. */

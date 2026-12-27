@@ -20,7 +20,6 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/workspace-calls.md` | Changing how a workspace is pinned or muted, how a child worktree is created, or a call for several workspaces; before you pass a workspace id to an internal call |
 | `docs/menu-state.md` | Changing what a workspace's menu reads from Orca when it opens (`workspace.menuState`) |
 | `docs/deletion.md` | Changing how a workspace is deleted, when `Force Delete` is offered, or the time limits of a deletion |
-| `docs/delete-descendants.md` | Changing `Delete with Descendants…`: its question, order, stop or message |
 | `docs/parent-links.md` | Changing how a workspace's parent is set, or how its parent, its descendants or its possible parents are found |
 | `docs/sleep.md` | Changing how a workspace is put to sleep |
 | `docs/board-status.md` | Changing how a workspace is moved to a status of Orca's board, or which one its menu marks |

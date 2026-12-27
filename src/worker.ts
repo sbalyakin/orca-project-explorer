@@ -19,7 +19,7 @@ import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList
 import { openNewWorktreeDialog } from './newworktree'
 import { openIn } from './open-in'
 import { revealFile } from './reveal'
-import { createChildWorktree, deleteStep, focusWindow, moveToMainWindow, moveToWindow, openInNewWindow, readMenuState, setWorkspaceMuted, setWorkspaceParent, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
+import { createChildWorktree, focusWindow, moveToMainWindow, moveToWindow, openInNewWindow, readMenuState, setWorkspaceMuted, setWorkspaceParent, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
 import { deleteWorkspace, removeProject, setWorkspaceDetails, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
 import type { AgentText, ProjectTree } from './types'
@@ -264,8 +264,6 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
     await deleteWorkspace(link, requireId(workspaceId, 'workspaceId'), force === true)
     return { ok: true as const }
   })
-
-  orca.panels.handle('workspace.deleteStep', ({ workspaceId, force, confirmed }) => deleteStep(link, requireId(workspaceId, 'workspaceId'), force === true, confirmed))
 
   orca.panels.handle('project.remove', async ({ workspaceId }) => {
     const id = requireId(workspaceId, 'workspaceId')

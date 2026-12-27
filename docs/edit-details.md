@@ -11,7 +11,7 @@ Fields: name, comment, GitHub issue, GitHub pull request.
 - Only changed fields are sent: the name first, then the rest in one command, so only the name can be saved alone. Then the message says `Saved: name. Failed: …`, and another `Save` sends only the rest.
 - A failure keeps the form open. If it was closed meanwhile, the reason goes under the tree. A failed change may still have reached Orca, so the next `Save` sends its field even with the old value typed back.
 - Leaving the panel, resizing it or a new theme does not close the form, unlike a menu (`holdsText`): the person may go to copy a number, and the typed text must stay. After a resize it moves back into view. `Esc` and a press elsewhere in the panel close it.
-  - Nor does a question that comes with a late answer (a delete refused over changed files, descendants that changed before their deletion, a tab with unsaved edits, a busy terminal). It is not asked: what it is about is not deleted or closed, the reason (no file list) goes under the tree, and the person can repeat it after the form.
+  - Nor does a question that comes with a late answer (a delete refused over changed files, a tab with unsaved edits, a busy terminal). It is not asked: what it is about is not deleted or closed, the reason (no file list) goes under the tree, and the person can repeat it after the form.
 
 ## The calls
 

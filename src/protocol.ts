@@ -1,5 +1,5 @@
 // The panel <-> worker contract, declared once: both sides read it.
-import type { AgentLaunch, AgentText, DeleteOutcome, Deletion, Failure, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, SleepAnswer, SleepTarget, TabAgent, TerminalActivity, WindowDestination, WorkspaceDetails, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
+import type { AgentLaunch, AgentText, Failure, FontFace, InstalledAgent, ModelCatalog, ProjectTree, SidebarLooks, SleepAnswer, SleepTarget, TabAgent, TerminalActivity, WindowDestination, WorkspaceDetails, WorkspaceMenuState, WorkspaceTab, WorkspaceTabs } from './types'
 
 declare module 'orca' {
   interface PluginRequests {
@@ -38,15 +38,10 @@ declare module 'orca' {
     'window.focus': { input: { windowKey: string }; output: { ok: true } }
     /** Hangs a git worktree or a main checkout under another workspace via `orca worktree set --parent-worktree`; null removes it from its parent. */
     'workspace.setParent': { input: { workspaceId: string; parentId: string | null }; output: { ok: true } }
-    /** Creates a worktree under a git worktree or a main checkout, from its branch, via `orca worktree create`; answers the id of the new one, and `warning` when Orca created it but warns, as about a parent it did not record or a setup it skipped. */
+    /** Creates a worktree under a git worktree or a main checkout, from its branch, via `orca worktree create`; answers the id of the new one, and `warning` when Orca created it but warns, as about a parent it did not record or a setup it skipped, or when the new one starts from another commit than its parent's. */
     'worktree.createChild': { input: { workspaceId: string; name: string }; output: { workspaceId: string; warning?: string } }
     /** Deletes a linked worktree or non-root folder workspace via `orca worktree rm`; `force` adds `--force`. */
     'workspace.delete': { input: { workspaceId: string; force?: boolean }; output: { ok: true } }
-    /**
-     * Deletes one workspace of several. The first request of a deletion with descendants has the `confirmed` plan: when a new one differs,
-     * nothing is deleted and the new one is the answer. `force` only after the person has agreed to it for this workspace.
-     */
-    'workspace.deleteStep': { input: { workspaceId: string; force?: true; confirmed?: Deletion }; output: DeleteOutcome | { state: 'changed'; deletion: Deletion } }
     /** Makes Orca forget the project of a workspace; everything on disk stays. */
     'project.remove': { input: { workspaceId: string }; output: { ok: true } }
     /** Shows a workspace's folder in Finder; rejects when the folder is gone. */

@@ -50,33 +50,7 @@ const FAR_TREE = { nodes: [...REMOTE_TREE.nodes, workspace('demo:away', 'away', 
 /** The answer to a sleep that went well, and how the panel names `AUTH` in its request. */
 const SLEPT = { failed: [], left: [] }
 const AUTH_TARGET = { workspaceId: AUTH, name: 'feature/oauth-pkce' }
-/** `AUTH` with a folder workspace under it and a worktree under that; two more descendants are never deleted. */
-const PLAN = {
-  goes: [{ workspaceId: 'demo:spike', name: 'spike' }, { workspaceId: FOLDER, name: 'drafts' }, AUTH_TARGET],
-  stays: [{ workspaceId: 'demo:web-platform', name: 'web-platform' }, { workspaceId: 'demo:far', name: 'far away' }]
-}
-const FAMILY = { replies: { 'workspace.menuState': { [AUTH]: { deletion: PLAN } } } }
-/** The same with a comment to edit in another workspace. */
-const FAMILY_AND_FORM = { replies: { 'workspace.menuState': { [AUTH]: { deletion: PLAN }, [GATEWAY]: { comment: '' } } } }
-/** `AUTH` with nine descendants that go and nine that stay. */
-const NINE = Array.from({ length: 9 }, (_, index) => ({ workspaceId: `demo:part-${index}`, name: `part ${index}` }))
-const LONG_PLAN = { goes: [...NINE, AUTH_TARGET], stays: NINE }
-/** The first request of the deletion of `PLAN`, and the answers to a step of it. */
-const FIRST_STEP = ['workspace.deleteStep', { workspaceId: 'demo:spike', confirmed: PLAN }]
-const DELETED = { state: 'deleted' }
-const REFUSED = { state: 'refused', reason: 'The worktree is locked' }
-/** `BILLING` with `AUTH` and a main checkout under it, and a folder workspace under `AUTH`. */
 const BILLING = demo('web-platform:billing')
-const BILLING_TARGET = { workspaceId: BILLING, name: 'fix/invoice-tax' }
-const DRAFTS = { workspaceId: FOLDER, name: 'drafts' }
-const KIN = {
-  [AUTH]: { descendants: [FOLDER], deletion: { goes: [DRAFTS, AUTH_TARGET], stays: [] } },
-  [BILLING]: { descendants: [AUTH, FOLDER, 'demo:web-platform'], deletion: { goes: [DRAFTS, AUTH_TARGET, BILLING_TARGET], stays: [{ workspaceId: 'demo:web-platform', name: 'web-platform' }] } },
-  [GATEWAY]: { comment: '' }
-}
-const SELECTED_KIN = { replies: { 'workspace.menuState': KIN } }
-/** The requests that delete both, the child first. */
-const KIN_STEPS = [AUTH, BILLING].map((workspaceId) => ['workspace.deleteStep', { workspaceId }])
 /** The applications of Orca's settings. */
 const APPS = [{ id: 'zed', label: 'Zed' }, { id: 'a1', label: 'Nimble Commander' }, { id: 'cursor', label: 'Cursor' }]
 /** Possible parents of `AUTH` as the worker names them, one of them not in the tree. */
@@ -187,22 +161,6 @@ const settings = (page) =>
 
 /** A question: its title, its text and its buttons. */
 const question = (page) => page.locator('.popover [role="alertdialog"]').evaluate((el) => [...el.querySelectorAll('.options-title, .confirm-text, button')].map((part) => part.textContent))
-
-/** The lists of workspaces in a question: the heading and the names of each. */
-const lists = (page) => page.locator('.popover [role="alertdialog"] ul').evaluateAll((all) => all.map((list) => [list.getAttribute('aria-label'), [...list.children].map((item) => item.textContent)]))
-
-/** The answers of the stand-in host to the steps of a deletion with descendants, in turn. */
-const answerSteps = (page, answers) =>
-  page.evaluate((answers) => {
-    const { orca } = window
-    const { request } = orca.plugin
-    orca.plugin.request = async (name, input, options) => {
-      const answer = await request(name, input, options)
-      if (name !== 'workspace.deleteStep') return answer
-      if (answers.length === 0) throw new Error('one step too many')
-      return answers.shift()
-    }
-  }, answers)
 
 const focused = (page) =>
   page.evaluate(() => {
@@ -1017,10 +975,12 @@ const CASES = [
   ['pin and mute a workspace', { storage: { 'favorites:v1': [MOBILE] } }, async (page) => {
     await openMenu(page, GATEWAY)
     await pick(page, 'Pin')
+    await watchLimit(page, 'workspace.setMuted')
     await openMenu(page, GATEWAY)
     await pick(page, 'Mute Notifications')
     const requests = [['workspace.setPinned', { workspaceId: GATEWAY, pinned: true }], ['workspace.setMuted', { workspaceId: GATEWAY, muted: true }]]
     await asked(page, requests, 'the requests')
+    same(await limit(page), 120_000, 'the time limit of the mute')
     same([await saved(page), await rowKeys(page, 'fav')], [[], [`fav:${MOBILE}`]], 'the saved settings and Favorites after Pin')
     await openMenu(page, GATEWAY)
     await pick(page, 'Add to Favorites')
@@ -1310,12 +1270,14 @@ const CASES = [
     const at = LINKED_ITEMS.indexOf('Open in Finder')
     same(await items(page), [...LINKED_ITEMS.slice(0, at), 'Open in New Window', 'Move to Window', '-', ...LINKED_ITEMS.slice(at)], 'the items')
     await page.getByRole('menuitem', { name: 'Move to Window' }).hover()
+    await watchLimit(page, 'workspace.moveToWindow')
     same(await submenu(page), ['mobile-app', 'docs · drafts'], 'the windows')
     same(await page.locator('.submenu button').evaluateAll((all) => all.map((el) => el.disabled)), [true, false], 'the windows that are off')
     await pick(page, 'docs · drafts')
     same(await popovers(page), 0, 'open menus after a choice')
     const claim = ['workspace.moveToWindow', { workspaceId: AUTH, to: DOCS_WINDOW }]
     await asked(page, [claim], 'the request of Move to Window')
+    same(await limit(page), 120_000, 'the time limit of the request')
     await openMenu(page, AUTH)
     await endReloads(page)
     const reads = await treeReads(page)
@@ -2134,7 +2096,7 @@ const CASES = [
     await page.keyboard.press('Escape')
     await clickWith(page, 'Meta', twice[1])
     await clickWith(page, 'Meta', GATEWAY)
-    const several = ['Sleep 2 Workspaces', '-', 'Move Statuses To', '-', 'Delete 0 Workspaces']
+    const several = ['Sleep 2 Workspaces', '-', 'Move Statuses To']
     await openMenu(page, twice[1])
     same(await items(page), several, 'the items by a right click')
     same(await focused(page), 'Sleep 2 Workspaces', 'the focus')
@@ -2194,7 +2156,7 @@ const CASES = [
     await page.getByRole('switch', { name: 'Tabs', exact: true }).click()
     await page.keyboard.press('Escape')
     await openMenu(page, 'demo:near')
-    same(await items(page), ['Sleep 1 Workspace', '-', 'Move Statuses To', '-', 'Delete 0 Workspaces'], 'the items')
+    same(await items(page), ['Sleep 1 Workspace', '-', 'Move Statuses To'], 'the items')
   }],
 
   ['move several workspaces to a status', { width: 800, replies: { 'workspace.menuState': { [AUTH]: UNSET, [DOCS]: UNSET, [GATEWAY]: { ...UNSET, status: { board: BOARD, current: 'completed' } } } } }, async (page) => {
@@ -2281,7 +2243,7 @@ const CASES = [
     same([await popovers(page), await chosen(page)], [0, [DOCS, ROUTER]], 'open menus and the selected rows after Escape before the menu')
     await openMenu(page, DOCS)
     await page.clock.runFor(150)
-    same(await items(page), ['Sleep 0 Workspaces', '-', 'Delete 0 Workspaces'], 'the items without the state')
+    same(await items(page), ['Sleep 0 Workspaces'], 'the items without the state')
     await page.keyboard.press('Enter')
     await page.keyboard.press('ArrowDown')
     same([await popovers(page), await chosen(page)], [1, [DOCS, ROUTER]], 'open menus and the selected rows after keys in a menu with nothing to pick')
@@ -2318,7 +2280,7 @@ const CASES = [
 
   ['several workspaces move to one new window together', { replies: { 'workspace.menuState': { [AUTH]: { ...UNSET, descendants: [], windows: ALONE, parents: { current: DOCS, allowed: PARENTS } }, [DOCS]: { ...UNSET, windows: { owner: 'win-1', canOpenNew: false, destinations: [MAIN_WINDOW] } }, [GATEWAY]: { ...UNSET, windows: { ...ALONE, canOpenNew: false } } } } }, async (page) => {
     await openSeveral(page, AUTH, DOCS, GATEWAY)
-    same(await items(page), ['Sleep 2 Workspaces', '-', 'Move Statuses To', '-', 'Open 2 Workspaces in New Window', '-', 'Remove from Parent', '-', 'Delete 1 Workspace'], 'the items, without the workspace Orca gives no window')
+    same(await items(page), ['Sleep 2 Workspaces', '-', 'Move Statuses To', '-', 'Open 2 Workspaces in New Window', '-', 'Remove from Parent'], 'the items, without the workspace Orca gives no window and with nothing to delete the linked one')
     await endReloads(page)
     let reads = await treeReads(page)
     await watchLimit(page, 'workspaces.openInNewWindow')
@@ -2384,84 +2346,7 @@ const CASES = [
 
   ['several workspaces get no window item when Orca did not tell the window of one', { replies: { 'tree.load': REMOTE_AND_LOCAL, 'tree.status': REMOTE_AND_LOCAL, 'workspace.menuState': { 'demo:near': { ...UNSET, windows: { owner: 'win-1', canOpenNew: true, destinations: [MAIN_WINDOW] } }, 'demo:shut': UNSET } } }, async (page) => {
     await openSeveral(page, 'demo:near', 'demo:shut')
-    same((await items(page)).slice(0, 4), ['Sleep 0 Workspaces', '-', 'Move Statuses To', '-'], 'the other items')
-    same(await windowItems(page), [], 'the window items')
-  }],
-
-  ['a question before several workspaces are deleted, without the main checkouts', SELECTED_KIN, async (page) => {
-    await openSeveral(page, AUTH, BILLING, DOCS)
-    same(await page.locator('.popover .menu-item.destructive').allTextContents(), ['Delete 2 Workspaces'], 'the red items')
-    same((await items(page)).at(-1), 'Delete 2 Workspaces', 'the last item')
-    await pick(page, 'Delete 2 Workspaces')
-    const [title, , staying, ...buttons] = await question(page)
-    same([title, ...buttons], ['Delete 2 Workspaces?', 'Cancel', 'Delete'], 'the title and the buttons')
-    same(await lists(page), [['Will be deleted (2)', ['fix/invoice-tax', 'feature/oauth-pkce']], ['Will stay (2)', ['drafts', 'web-platform']]], 'the workspaces named in the question')
-    same(staying, 'They are under workspaces to delete. Only selected ones are deleted, and never main checkouts.', 'why some stay')
-    same(await focused(page), 'Cancel', 'the focus')
-    await page.keyboard.press('Enter')
-    same([await popovers(page), await chosen(page)], [0, [AUTH, BILLING, DOCS].sort()], 'questions and the selected rows after Cancel')
-    await clickWith(page, 'Meta', AUTH)
-    await clickWith(page, 'Meta', BILLING)
-    await openSeveral(page, GATEWAY)
-    same(await page.getByRole('menuitem', { name: 'Delete 0 Workspaces' }).isDisabled(), true, 'the item for main checkouts alone is off')
-    await asked(page, [], 'the requests')
-  }],
-
-  ['several workspaces cannot be deleted when Orca did not tell what is under one', { replies: { 'workspace.menuState': { ...KIN, [AUTH]: {} } } }, async (page) => {
-    await openSeveral(page, AUTH, BILLING)
-    same(await page.locator('.popover .menu-item.destructive').allTextContents(), [], 'the red items')
-  }],
-
-  ['delete several workspaces, children first; they leave the selection', SELECTED_KIN, async (page) => {
-    await answerSteps(page, [DELETED, DELETED])
-    await openSeveral(page, AUTH, BILLING, DOCS)
-    await pick(page, 'Delete 2 Workspaces')
-    await endReloads(page)
-    await page.evaluate((gone) => {
-      const { replies } = window.panelTest
-      const without = (nodes) => nodes.filter((node) => !gone.includes(node.key)).map((node) => ({ ...node, children: without(node.children) }))
-      replies['tree.load'] = { nodes: without(replies['tree.load'].nodes) }
-    }, [AUTH, BILLING])
-    await press(page, 'Delete')
-    await row(page, AUTH).waitFor({ state: 'detached' })
-    await asked(page, KIN_STEPS, 'the requests')
-    same([await footer(page), await popovers(page), await chosen(page)], ['', 0, [DOCS]], 'the message, the questions and the selected rows')
-  }],
-
-  ['a refusal stops the deletion of several workspaces and is told', SELECTED_KIN, async (page) => {
-    await answerSteps(page, [REFUSED])
-    await openSeveral(page, AUTH, BILLING)
-    await pick(page, 'Delete 2 Workspaces')
-    await endReloads(page)
-    const reads = await treeReads(page)
-    await press(page, 'Delete')
-    await footerIs(page, 'Deleted: none. Remaining: “feature/oauth-pkce”, “fix/invoice-tax”. Could not delete “feature/oauth-pkce”: The worktree is locked')
-    await readAgain(page, reads)
-    await asked(page, KIN_STEPS.slice(0, 1), 'the requests')
-  }],
-
-  ['a timeout in the deletion of several workspaces is told with what was deleted and what may remain', SELECTED_KIN, async (page) => {
-    await answerSteps(page, [DELETED, { state: 'unknown', reason: 'timed out after 110 s' }])
-    await openSeveral(page, AUTH, BILLING)
-    await pick(page, 'Delete 2 Workspaces')
-    await endReloads(page)
-    const reads = await treeReads(page)
-    await press(page, 'Delete')
-    await footerIs(page, 'Deleted: “feature/oauth-pkce”. May remain: “fix/invoice-tax”. Orca did not finish “fix/invoice-tax”: timed out after 110 s')
-    await readAgain(page, reads)
-    await asked(page, KIN_STEPS, 'the requests, none repeated')
-  }],
-
-  ['one of several workspaces refused over changed files is forced only after a question of its own', SELECTED_KIN, async (page) => {
-    await answerSteps(page, [{ state: 'refused', reason: 'It has changed files. Use Force Delete to delete it anyway.\nM a.ts' }, DELETED])
-    await openSeveral(page, AUTH, BILLING)
-    await pick(page, 'Delete 2 Workspaces')
-    await press(page, 'Delete')
-    await page.locator('.confirm-failure').waitFor()
-    same((await question(page))[1].split('\n').slice(0, 2), ['Deleted: none. Remaining: “feature/oauth-pkce”, “fix/invoice-tax”.', 'Force Delete deletes only “feature/oauth-pkce”.'], 'the question')
-    await asked(page, KIN_STEPS.slice(0, 1), 'the requests without consent')
-    await press(page, 'Force Delete')
-    await asked(page, [KIN_STEPS[0], ['workspace.deleteStep', { workspaceId: AUTH, force: true }]], 'the requests with it')
+    same(await items(page), ['Sleep 0 Workspaces', '-', 'Move Statuses To'], 'the items')
   }],
 
   ['no empty menu opens for several workspaces', { replies: { 'tree.load': FAR_TREE, 'tree.status': FAR_TREE, 'workspace.menuState': {} } }, async (page) => {
@@ -2599,161 +2484,47 @@ const CASES = [
     same(await footer(page), 'error: No agents', 'the message after the next failed read')
   }],
 
-  ['the question of Delete says when the descendants are not known', {}, async (page) => {
+  ['the question of Delete for a git worktree says when its other checkouts and the descendants are not known', {}, async (page) => {
     await refuse(page, 'workspace.menuState', 'Orca is away')
     await openMenu(page, AUTH)
     await pick(page, 'Delete')
     const text = (await question(page))[1]
-    same(text.endsWith('stops its sessions. Orca did not tell in time whether other workspaces are under it: any that are will stay.'), true, `the text: ${text}`)
+    const checkouts = 'Orca did not tell in time whether it has other Git checkouts: any it has are deleted from disk, files Git ignores included.'
+    same(text.endsWith(`stops its sessions. ${checkouts} Orca did not tell in time whether other workspaces are under it: any that are will stay.`), true, `the text: ${text}`)
   }],
 
-  ['a question before a worktree is deleted with its descendants', FAMILY, async (page) => {
+  ['the question of Delete says that the own Git checkouts of the workspace go from disk', { replies: { 'workspace.menuState': { [AUTH]: { descendants: [], hasCheckouts: true } } } }, async (page) => {
     await openMenu(page, AUTH)
-    same(await page.locator('.popover .menu-item.destructive').allTextContents(), ['Delete with Descendants…'], 'the red items')
-    await pick(page, 'Delete with Descendants…')
-    same((await question(page))[0], 'Delete “feature/oauth-pkce”?', 'the title')
-    same(await lists(page), [['Will be deleted (3)', ['feature/oauth-pkce', 'drafts', 'spike']], ['Will stay (2)',['web-platform', 'far away']]], 'the workspaces named in the question')
-    same(await focused(page), 'Cancel', 'the focus')
-    await page.keyboard.press('Enter')
-    same(await popovers(page), 0, 'questions after Cancel')
-    await openMenu(page, BILLING)
     await pick(page, 'Delete')
-    same((await question(page))[0], 'Delete “fix/invoice-tax”?', 'the question of a workspace without descendants')
-    same(await lists(page), [], 'the lists in that question')
-    await asked(page, [], 'the requests after both')
+    const text = (await question(page))[1]
+    same(text.endsWith('stops its sessions. Orca also deletes its Git checkouts from disk, files Git ignores included.'), true, `the text: ${text}`)
   }],
 
-  ['the question names the descendants whose own Git checkouts go from disk', { replies: { 'workspace.menuState': { [AUTH]: { deletion: { ...PLAN, goes: PLAN.goes.map((target) => (target.workspaceId === FOLDER ? { ...target, hasCheckouts: true } : target)) } } } } }, async (page) => {
-    await openMenu(page, AUTH)
-    await pick(page, 'Delete with Descendants…')
-    same((await question(page))[2], 'Orca also deletes the Git checkouts of these from disk, files Git ignores included: “drafts”.', 'the text under the list')
+  ['the question of Delete for a folder workspace warns of Git checkouts of its own unless it has none', { replies: { 'tree.load': FOLDER_TREE, 'tree.status': FOLDER_TREE, 'workspace.menuState': { [FOLDER]: { descendants: [] } } } }, async (page) => {
+    const ending = async () => {
+      await openMenu(page, FOLDER)
+      await pick(page, 'Delete')
+      const [, text] = await question(page)
+      await page.keyboard.press('Escape')
+      return text.split('stops its sessions.')[1]
+    }
+    const checkouts = ' Orca did not tell in time whether it has Git checkouts of its own: any it has are deleted from disk, files Git ignores included.'
+    same(await ending(), checkouts, 'the end of the text without the list of worktrees')
+    await page.evaluate((id) => (window.panelTest.replies['workspace.menuState'][id].hasCheckouts = false), FOLDER)
+    same(await ending(), '', 'the end of the text for one without checkouts')
+    await refuse(page, 'workspace.menuState', 'Orca is away')
+    same(await ending(), `${checkouts} Orca did not tell in time whether other workspaces are under it: any that are will stay.`, 'the end of the text without the state')
   }],
 
-  ['the buttons of a long question stay in a low panel, and its lists scroll', { height: 330, replies: { 'workspace.menuState': { [AUTH]: { deletion: LONG_PLAN } } } }, async (page) => {
+  ['a workspace with others under it has the plain Delete, which takes only that one', { replies: { 'workspace.menuState': { [AUTH]: { descendants: [BILLING, FOLDER], hasCheckouts: false } } } }, async (page) => {
     await openMenu(page, AUTH)
-    await pick(page, 'Delete with Descendants…')
-    await frames(page, 2)
-    const { popover, overflow, actions, heights } = await page.locator('.popover').evaluate((el) => ({
-      popover: el.getBoundingClientRect().bottom,
-      overflow: el.scrollHeight - el.clientHeight,
-      actions: el.querySelector('.confirm-actions').getBoundingClientRect().bottom,
-      heights: [...el.querySelectorAll('ul')].map((list) => [list.clientHeight >= 16, list.scrollHeight > list.clientHeight])
-    }))
-    same([popover <= 352, actions < popover], [true, true], `the bottom of the question (${popover}) and of its buttons (${actions})`)
-    same(overflow, 0, 'how far the question itself scrolls')
-    same(heights, [[true, true], [true, true]], 'each list shows a line and scrolls')
-  }],
-
-  ['delete a worktree with its descendants', FAMILY, async (page) => {
-    await answerSteps(page, [DELETED, DELETED, DELETED])
-    await openMenu(page, AUTH)
-    await pick(page, 'Delete with Descendants…')
-    await endReloads(page)
-    const reads = await treeReads(page)
+    same(await page.locator('.popover .menu-item.destructive').allTextContents(), ['Delete'], 'the red items')
+    await pick(page, 'Delete')
+    const [title, text] = await question(page)
+    same(title, 'Delete “feature/oauth-pkce”?', 'the title')
+    same(text.endsWith('stops its sessions. The workspaces under it stay.'), true, `the text: ${text}`)
     await press(page, 'Delete')
-    await readAgain(page, reads)
-    await asked(page, [FIRST_STEP, ['workspace.deleteStep', { workspaceId: FOLDER }], ['workspace.deleteStep', { workspaceId: AUTH }]], 'the requests')
-    same([await footer(page), await popovers(page)], ['', 0], 'the message, and no question')
-  }],
-
-  ['the question about descendants comes back when they have changed', FAMILY, async (page) => {
-    const deletion = { goes: [{ workspaceId: 'demo:new', name: 'new one' }, ...PLAN.goes], stays: [] }
-    await answerSteps(page, [{ state: 'changed', deletion }, REFUSED])
-    await openMenu(page, AUTH)
-    await pick(page, 'Delete with Descendants…')
-    await endReloads(page)
-    const reads = await treeReads(page)
-    await press(page, 'Delete')
-    await page.getByText('The descendants have changed, so nothing was deleted.').waitFor()
-    same(await lists(page), [['Will be deleted (4)', ['feature/oauth-pkce', 'drafts', 'spike', 'new one']]], 'the workspaces named in the new question')
-    same([await footer(page), await focused(page)], ['', 'Cancel'], 'the message and the focus')
-    await readAgain(page, reads)
-    await asked(page, [FIRST_STEP], 'the requests before the second answer')
-    await press(page, 'Delete')
-    await asked(page, [FIRST_STEP, ['workspace.deleteStep', { workspaceId: 'demo:new', confirmed: deletion }]], 'the requests')
-  }],
-
-  ['a refusal stops a deletion with descendants and is told with what was deleted and what remains', FAMILY, async (page) => {
-    await answerSteps(page, [DELETED, REFUSED])
-    await openMenu(page, AUTH)
-    await pick(page, 'Delete with Descendants…')
-    await endReloads(page)
-    const reads = await treeReads(page)
-    await press(page, 'Delete')
-    await footerIs(page, 'Deleted: “spike”. Remaining: “drafts”, “feature/oauth-pkce”. Could not delete “drafts”: The worktree is locked')
-    same([(await footer(page)).startsWith('error: '), await popovers(page)], [true, 0], 'an error, and no question')
-    await readAgain(page, reads)
-    await asked(page, [FIRST_STEP, ['workspace.deleteStep', { workspaceId: FOLDER }]], 'the requests')
-  }],
-
-  ['a timeout stops a deletion with descendants, is told and nothing is repeated', FAMILY, async (page) => {
-    await answerSteps(page, [DELETED, { state: 'unknown', reason: 'Could not delete workspace: timed out after 110 s' }])
-    await openMenu(page, AUTH)
-    await pick(page, 'Delete with Descendants…')
-    await endReloads(page)
-    const reads = await treeReads(page)
-    await press(page, 'Delete')
-    await footerIs(page, 'Deleted: “spike”. May remain: “drafts”. Remaining: “feature/oauth-pkce”. Orca did not finish “drafts”: Could not delete workspace: timed out after 110 s')
-    same([(await footer(page)).startsWith('error: '), await popovers(page)], [true, 0], 'an error, and no question')
-    await readAgain(page, reads)
-    await asked(page, [FIRST_STEP, ['workspace.deleteStep', { workspaceId: FOLDER }]], 'the requests')
-  }],
-
-  ['a request of a deletion with descendants that fails itself may still have deleted', FAMILY, async (page) => {
-    await refuse(page, 'workspace.deleteStep', 'The request timed out')
-    await openMenu(page, AUTH)
-    await pick(page, 'Delete with Descendants…')
-    await press(page, 'Delete')
-    await footerIs(page, 'Deleted: none. May remain: “spike”. Remaining: “drafts”, “feature/oauth-pkce”. Orca did not finish “spike”: The request timed out')
-    await asked(page, [FIRST_STEP], 'the requests')
-  }],
-
-  ['Force Delete covers only the descendant refused over changed files', FAMILY, async (page) => {
-    const dirty = { state: 'refused', reason: 'It has changed files. Use Force Delete to delete it anyway.\nM a.ts' }
-    await answerSteps(page, [DELETED, dirty, dirty, DELETED])
-    await openMenu(page, AUTH)
-    await pick(page, 'Delete with Descendants…')
-    await endReloads(page)
-    let reads = await treeReads(page)
-    await press(page, 'Delete')
-    const told = 'Deleted: “spike”. Remaining: “drafts”, “feature/oauth-pkce”.\nForce Delete deletes only “drafts”.\n\nIt has changed files. Use Force Delete to delete it anyway.\nM a.ts'
-    await page.locator('.confirm-failure').waitFor()
-    await readAgain(page, reads)
-    await frames(page, 2)
-    same(await question(page), ['Failed to delete workspace “drafts”', told, 'Cancel', 'Force Delete'], 'the question about changed files, after the tree was read again')
-    same([await footer(page), await focused(page)], ['', 'Cancel'], 'the message beside the question and the focus')
-    const unforced = [FIRST_STEP, ['workspace.deleteStep', { workspaceId: FOLDER }]]
-    const forced = ['workspace.deleteStep', { workspaceId: FOLDER, force: true }]
-    await asked(page, unforced, 'the requests without consent')
-    await press(page, 'Force Delete')
-    await asked(page, [...unforced, forced], 'the requests after the first consent')
-    await page.locator('.confirm-failure').waitFor()
-    same((await question(page))[1], told, 'the question after a second refusal')
-    reads = await treeReads(page)
-    await press(page, 'Force Delete')
-    await readAgain(page, reads)
-    await asked(page, [...unforced, forced, forced], 'the requests: the parent is not deleted')
-    same([await footer(page), await popovers(page)], ['', 0], 'the message, and no question')
-  }],
-
-  ['changed descendants do not replace a form with typed text', FAMILY_AND_FORM, async (page) => {
-    await answerSteps(page, [{ state: 'changed', deletion: { goes: [AUTH_TARGET], stays: PLAN.stays } }])
-    await hold(page, 'workspace.deleteStep')
-    await openMenu(page, AUTH)
-    await pick(page, 'Delete with Descendants…')
-    await press(page, 'Delete')
-    await answerBesideForm(page, '“feature/oauth-pkce” was not deleted. Its descendants have changed.')
-    await asked(page, [FIRST_STEP], 'the request, not repeated by itself')
-  }],
-
-  ['a descendant refused over changed files does not replace a form with typed text', FAMILY_AND_FORM, async (page) => {
-    await answerSteps(page, [{ state: 'refused', reason: 'It has changed files. Use Force Delete to delete it anyway.\nM a.ts\n?? b.ts' }])
-    await hold(page, 'workspace.deleteStep')
-    await openMenu(page, AUTH)
-    await pick(page, 'Delete with Descendants…')
-    await press(page, 'Delete')
-    await answerBesideForm(page, 'Deleted: none. Remaining: “spike”, “drafts”, “feature/oauth-pkce”. Could not delete “spike”: It has changed files. Use Force Delete to delete it anyway.')
-    await asked(page, [FIRST_STEP], 'the request, not repeated by itself')
+    await asked(page, [['workspace.delete', { workspaceId: AUTH, force: false }]], 'the request')
   }],
 
   ['a question before a project is removed', {}, async (page) => {

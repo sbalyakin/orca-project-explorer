@@ -271,7 +271,7 @@ const DEMO_BOARD: BoardStatus[] = [
 
 /** No demo workspace is pinned or muted, or has a comment or a link; all are in progress. */
 export function demoMenuState(nodes: readonly TreeNode[] = demoTree().nodes): Record<string, WorkspaceMenuState> {
-  const state: WorkspaceMenuState = { pinned: false, muted: false, comment: '', issue: null, pullRequest: null, status: { board: DEMO_BOARD, current: 'in-progress' }, descendants: [] }
+  const state: WorkspaceMenuState = { pinned: false, muted: false, comment: '', issue: null, pullRequest: null, status: { board: DEMO_BOARD, current: 'in-progress' }, descendants: [], hasCheckouts: false }
   return Object.assign({}, ...nodes.map((node) => ({ ...(node.kind === 'workspace' ? { [node.workspaceId]: state } : {}), ...demoMenuState(node.children) })))
 }
 

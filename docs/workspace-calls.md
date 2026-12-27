@@ -24,7 +24,7 @@ What the actions on a selection call (Orca 1.4.323, tried live 2026-12-26). The 
   - A child claimed together with its parent got no claim of its own: the window had a claim for the parent only, and the child follows it.
   - No fallback: `orca open --new-window` opens a window for each workspace.
 - Back to the main window: `window.release` `{items, sourceWindowKey}` was refused with `invalid_target` when one of the items had no claim. So the worker releases one `item` per call (`moveToMainWindow`), asks `window.destinations` before each, and asks about a workspace that cannot leave once more after another has left.
-- `Remove from Parent`: `orca worktree set --no-parent`, one command per workspace (`parent-links.md`). `Delete`: `orca worktree rm`, one request per workspace (`deletion.md`). Neither has a call for several.
+- `Remove from Parent`: `orca worktree set --no-parent`, one command per workspace (`parent-links.md`). It has no call for several.
 
 ## Child worktree
 
@@ -34,6 +34,7 @@ What the actions on a selection call (Orca 1.4.323, tried live 2026-12-26). The 
   - A detached parent: `branch` is empty.
   - A branch without a commit: `git worktree list --porcelain` gives its head as 40 zeros (tried in an empty repository).
 - The rest is read in the installed 1.4.323, 2026-12-26:
+  - The child of a detached parent, or of a branch as in the next line, can lack the parent's commits. So the worker compares `head` of the answer with the parent's and warns when they differ (2026-12-27, not tried live).
   - Limit (2026-12-27): a local `upstream/fix` beside a remote `upstream` with a branch `fix` gives the remote's commits, as Orca tries `refs/remotes/` first. A full `refs/heads/<branch>` should avoid it; try it live first.
   - The plugin passes no `--setup`, the same as `--setup inherit` (`setupDecision ?? "inherit"`): the project's own setting decides whether its setup runs. A project set to `ask` that has a setup script is refused: `Setup decision required for this repository`.
   - Without `--activate` Orca does not switch to the new worktree, so the panel opens it.
@@ -54,3 +55,4 @@ What the actions on a selection call (Orca 1.4.323, tried live 2026-12-26). The 
 
 - `ui.setWorkspaceNotificationMuted` `{worktreeId, muted}` works for every kind, with the key of the table above. No command does it.
 - It stores any key it is given and answers success (read in the bundle). An `identity:` id would be kept and mute nothing, so the worker first looks up the id in `worktree.list`.
+- That lookup takes up to 25 s when `worktree.list` hangs (10 s, then 15 s for the command), so with the change after it a mute or a move to a window can pass the default 30 s of a panel request. Both requests get 120 s.

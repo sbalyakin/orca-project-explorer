@@ -1,7 +1,7 @@
 // Opens the menus and forms of the panel and does what their items say: of a row, a tab, a group, `+`, the two settings
 // windows, and the menu that starts a terminal or an agent. `menu.ts`, `launcher.ts` and `options-menu.ts` draw them.
 import '../protocol'
-import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, CREATE_UNANSWERED, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type Deletion, type Failure, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SleepAnswer, type SleepTarget, type TreeNode, type WindowDestination, type WorkspaceMenuState, type WorkspaceNode, type WorkspaceTabs } from '../types'
+import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, CREATE_UNANSWERED, DELETE_REQUEST_TIMEOUT_MS, isOpenable, type Failure, type GroupNode, type InstalledAgent, type ModelCatalog, type ProjectTree, type SleepAnswer, type SleepTarget, type TreeNode, type WindowDestination, type WorkspaceMenuState, type WorkspaceNode, type WorkspaceTabs } from '../types'
 import { agentLabel } from './agents'
 import { needsAgentText, type DisplayOptions } from './display'
 import { copyText } from './dom'
@@ -25,7 +25,7 @@ import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, icon, projectIcon } from './icons'
 import { buildLauncher, type LauncherChoice } from './launcher'
 import { manualOrderBucket } from './manual-order'
-import { buildChildForm, buildCloseConfirm, buildDeleteConfirm, buildDeletionConfirm, buildDetailsForm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildSeveralMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
+import { buildChildForm, buildCloseConfirm, buildDeleteConfirm, buildDetailsForm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildSeveralMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { retry } from './retry'
@@ -138,8 +138,8 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
 
   function showSeveralMenu(node: WorkspaceNode, nodes: readonly WorkspaceNode[], x: number, y: number): void {
     void withStates(nodes, (states, settled) => {
-      const { sleep: awake, moveStatuses, sharedWindow, openInNewWindow: movable, removeFromParent: children, deletion } = severalItems(nodes, states, isAwake)
-      if (!awake && !moveStatuses && !deletion?.goes.length) {
+      const { sleep: awake, moveStatuses, sharedWindow, openInNewWindow: movable, removeFromParent: children } = severalItems(nodes, states, isAwake)
+      if (!awake && !moveStatuses) {
         flash(new Error('Could not read the statuses from Orca'))
         return
       }
@@ -210,21 +210,6 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
                 void changeEach(children, remove, 'Removing from the parent…', 'Could not remove from the parent')
               }
             }
-          : {}),
-        ...(deletion
-          ? {
-              deletion: {
-                count: deletion.goes.length,
-                ...(deletion.goes.length > 0
-                  ? {
-                      onPick: () => {
-                        popover.close()
-                        showDeletionConfirm(node, x, y, deletion, 'selected')
-                      }
-                    }
-                  : {})
-              }
-            }
           : {})
       })
       const popover = openRowMenu(node, x, y, menu)
@@ -292,14 +277,15 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
   function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, menuState: WorkspaceMenuState, settled: boolean): void {
     const { tree, groups, hidden, favorites, display } = state()
     const items = rowItems(node, parentKey, menuState, { nodes: tree?.nodes ?? [], groups, hidden, favorites, groupBy: display.group, isAwake })
-    const { sleep: sleepItem, markRead, mute, pin, moveToStatus: status, showWindow: owner, reveal, copyPath, copyName, copyRenameError, parentAndChildren, edit, deleteWithDescendants } = items
+    const { sleep: sleepItem, markRead, mute, pin, moveToStatus: status, showWindow: owner, reveal, copyPath, copyName, copyRenameError, parentAndChildren, edit } = items
     const sleep = (withDescendants: boolean) => (): void => {
       popover.close()
       void sleepWorkspaces([{ workspaceId: node.workspaceId, name: node.label }], withDescendants)
     }
     const moveToWindow = (to: 'new-window' | WindowDestination) => (): void => {
       popover.close()
-      void run(() => orca.plugin.request('workspace.moveToWindow', { workspaceId: node.workspaceId, to }), 'Moving…').then(reloadSoon)
+      // The worker may first read the list of workspaces twice, longer than the default limit. The same before a mute.
+      void run(() => orca.plugin.request('workspace.moveToWindow', { workspaceId: node.workspaceId, to }, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS }), 'Moving…').then(reloadSoon)
     }
     const setParent = (parentId: string | null, pending: string): void =>
       void run(() => orca.plugin.request('workspace.setParent', { workspaceId: node.workspaceId, parentId }), pending).then(reloadSoon)
@@ -462,7 +448,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
               ...mute,
               onToggle: () => {
                 popover.close()
-                void run(() => orca.plugin.request('workspace.setMuted', { workspaceId: node.workspaceId, muted: !mute.active }), mute.active ? 'Unmuting…' : 'Muting…').then(reloadSoon)
+                void run(() => orca.plugin.request('workspace.setMuted', { workspaceId: node.workspaceId, muted: !mute.active }, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS }), mute.active ? 'Unmuting…' : 'Muting…').then(reloadSoon)
               }
             }
           }
@@ -545,19 +531,11 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }
           }
         : {}),
-      ...(deleteWithDescendants
-        ? {
-            onDeleteWithDescendants: () => {
-              popover.close()
-              showDeletionConfirm(node, x, y, deleteWithDescendants)
-            }
-          }
-        : {}),
       ...(items.delete
         ? {
             onDelete: () => {
               popover.close()
-              showDeleteConfirm(node, x, y, menuState.descendants === undefined)
+              showDeleteConfirm(node, x, y, menuState)
             }
           }
         : {}),
@@ -950,11 +928,14 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
    * only for refusals it recognises, so any other error (timeout, not found) is shown under the tree, which is reread.
    * So is this refusal while a form with typed text is open: the dialog would take its place.
    */
-  function showDeleteConfirm(node: WorkspaceNode, x: number, y: number, familyUnknown: boolean, failure?: string): void {
+  function showDeleteConfirm(node: WorkspaceNode, x: number, y: number, menuState: WorkspaceMenuState, failure?: string): void {
     const dialog = buildDeleteConfirm({
       name: node.label,
       failure,
-      familyUnknown,
+      git: node.git,
+      // Unknown for a git worktree too: one of a Multi-Repo Project has the checkouts of its other repositories.
+      hasCheckouts: menuState.hasCheckouts ?? 'unknown',
+      hasDescendants: menuState.descendants ? menuState.descendants.length > 0 : 'unknown',
       onCancel: () => popover.close(),
       onConfirm: () => {
         popover.close()
@@ -981,83 +962,9 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
               return
             }
             // The host may prefix a worker error, so the dialog starts at the note.
-            showDeleteConfirm(node, x, y, familyUnknown, text.slice(text.indexOf(CHANGED_FILES_NOTE)))
+            showDeleteConfirm(node, x, y, menuState, text.slice(text.indexOf(CHANGED_FILES_NOTE)))
           }
         )
-      }
-    })
-    const popover = openRowMenu(node, x, y, dialog)
-  }
-
-  /**
-   * Asks with the names of all workspaces the deletion takes: `node` with its descendants, `changed` when asked again because the worker
-   * found another list, or the `selected` ones.
-   */
-  function showDeletionConfirm(node: WorkspaceNode, x: number, y: number, deletion: Deletion, about: 'descendants' | 'changed' | 'selected' = 'descendants'): void {
-    const names = (targets: readonly SleepTarget[]): string[] => targets.map(({ name }) => name)
-    const dialog = buildDeletionConfirm({
-      ...(about === 'selected' ? {} : { name: node.label }),
-      // The chosen workspace first, as the tree of descendants reads.
-      goes: names(deletion.goes).reverse(),
-      withCheckouts: names(deletion.goes.filter(({ hasCheckouts }) => hasCheckouts)).reverse(),
-      stays: names(deletion.stays),
-      changed: about === 'changed',
-      onCancel: () => popover.close(),
-      onConfirm: () => {
-        popover.close()
-        // The worker can check only a plan of one workspace with all its descendants.
-        void deleteInOrder(node, x, y, deletion, about === 'selected' ? {} : { confirmed: deletion })
-      }
-    })
-    const popover = openRowMenu(node, x, y, dialog)
-  }
-
-  /**
-   * Deletes the workspaces of a deletion, one request each, up to the first that is not deleted. `confirmed` goes with the first request for
-   * the worker to check. `forced`: only this one, by force.
-   */
-  async function deleteInOrder(node: WorkspaceNode, x: number, y: number, deletion: Deletion, { confirmed, forced }: { confirmed?: Deletion; forced?: SleepTarget }): Promise<void> {
-    const { goes } = deletion
-    const owner = showFooter('Deleting…', false)
-    for (const target of forced ? [forced] : goes) {
-      const { workspaceId } = target
-      const input = { workspaceId, ...(forced ? { force: true as const } : confirmed && target === goes[0] ? { confirmed } : {}) }
-      const answer = await orca.plugin
-        .request('workspace.deleteStep', input, { timeoutMs: DELETE_REQUEST_TIMEOUT_MS })
-        .catch((error: unknown) => ({ state: 'unknown' as const, reason: reasonOf(error) }))
-      if (answer.state === 'deleted') continue
-      if (answer.state === 'changed') {
-        if (isTextHeld()) showDeleteError(`“${node.label}” was not deleted. Its descendants have changed.`)
-        else showDeletionConfirm(node, x, y, answer.deletion, 'changed')
-      } else tellStopped(node, x, y, deletion, target, answer)
-      break
-    }
-    clearFooter(owner)
-    reloadSoon()
-  }
-
-  /** Tells where a deletion of several workspaces stopped; over changed files, with an offer to force that one workspace, unless a form with typed text is open. */
-  function tellStopped(node: WorkspaceNode, x: number, y: number, deletion: Deletion, target: SleepTarget, { state, reason }: { state: 'refused' | 'unknown'; reason: string }): void {
-    const { goes } = deletion
-    const at = goes.indexOf(target)
-    const quoted = (targets: readonly SleepTarget[]): string => targets.map(({ name }) => `“${name}”`).join(', ')
-    const isRefused = state === 'refused'
-    const remaining = quoted(goes.slice(isRefused ? at : at + 1))
-    const done = [`Deleted: ${quoted(goes.slice(0, at)) || 'none'}.`, ...(isRefused ? [] : [`May remain: ${quoted([target])}.`]), ...(remaining ? [`Remaining: ${remaining}.`] : [])].join(' ')
-    const isForceable = isRefused && reason.includes(CHANGED_FILES_NOTE)
-    if (!isForceable || isTextHeld()) {
-      // Without the files, as in `showDeleteConfirm`.
-      const why = isForceable ? CHANGED_FILES_NOTE : reason
-      showDeleteError(new Error(`${done} ${isRefused ? 'Could not delete' : 'Orca did not finish'} ${quoted([target])}: ${why}`))
-      return
-    }
-    const dialog = buildDeleteConfirm({
-      name: target.name,
-      failure: `${done}\nForce Delete deletes only ${quoted([target])}.\n\n${reason}`,
-      onCancel: () => popover.close(),
-      onConfirm: () => {
-        popover.close()
-        void deleteInOrder(node, x, y, deletion, { forced: target })
       }
     })
     const popover = openRowMenu(node, x, y, dialog)

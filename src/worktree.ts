@@ -1,8 +1,7 @@
 // Workspace metadata commands of the `orca` CLI that have no plugin host method.
-import type { ExecError } from 'node:child_process'
 import { endedError } from './catalog/run'
 import { callOrCli, mayHaveHappened, type OrcaLink } from './orca-link'
-import { CHANGED_FILES_NOTE, type DeleteOutcome, type WorkspaceDetails } from './types'
+import { CHANGED_FILES_NOTE, type WorkspaceDetails } from './types'
 
 /** Below `DELETE_REQUEST_TIMEOUT_MS`, so the panel still gets the worker's reason. */
 export const DELETE_TIMEOUT_MS = 110_000
@@ -63,39 +62,16 @@ export async function setWorkspaceDetails(link: OrcaLink, workspaceId: string, {
   })
 }
 
-const STILL_DELETING = 'Orca is still deleting it in the background'
-
-/** Whether `worktree rm` ended well before the workspace was gone. */
-function isStillDeleting(stdout: string): boolean {
-  try {
-    return (JSON.parse(stdout) as { result?: { removing?: unknown } | null } | null)?.result?.removing === true
-  } catch {
-    return false
-  }
-}
-
-export async function tryDelete(link: OrcaLink, workspaceId: string, force: boolean): Promise<DeleteOutcome> {
-  try {
-    const stdout = await link.cli(deleteWorktreeArgs(workspaceId, force), 'Could not delete workspace', DELETE_TIMEOUT_MS)
-    return isStillDeleting(stdout) ? { state: 'unknown', reason: STILL_DELETING } : { state: 'deleted' }
-  } catch (failure) {
-    const error = failure as Error & { result?: { replacementCheckoutAtPath?: unknown; replacementCheckoutUnconfirmed?: unknown } | null }
+export async function deleteWorkspace(link: OrcaLink, workspaceId: string, force: boolean): Promise<void> {
+  type Refused = Error & { result?: { replacementCheckoutAtPath?: unknown; replacementCheckoutUnconfirmed?: unknown } | null }
+  await link.cli(deleteWorktreeArgs(workspaceId, force), 'Could not delete workspace', DELETE_TIMEOUT_MS).catch((error: Refused) => {
     if (error.result?.replacementCheckoutAtPath === true) {
       const why = error.result.replacementCheckoutUnconfirmed === true ? 'it could not check the path with Git' : 'Git lists a checkout at this path'
-      return { state: 'refused', reason: `Orca kept the workspace: ${why}` }
+      throw new Error(`Orca kept the workspace: ${why}`)
     }
     const ended = endedError(error, DELETE_TIMEOUT_MS)
-    if (ended !== error) return { state: 'unknown', reason: `Could not delete workspace: ${ended.message}` }
-    // Without an answer of Orca it may still be deleting, unless the command did not start: then the code is a word, as `ENOENT`.
-    const isUnanswered = error.cause instanceof Error && typeof (error.cause as ExecError).code !== 'string'
-    return { state: isUnanswered || mayHaveHappened(error) ? 'unknown' : 'refused', reason: deleteFailureText(error.message) }
-  }
-}
-
-export async function deleteWorkspace(link: OrcaLink, workspaceId: string, force: boolean): Promise<void> {
-  const outcome = await tryDelete(link, workspaceId, force)
-  // Nothing waits for this one workspace to be gone, so a deletion Orca is still finishing is no error.
-  if (outcome.state !== 'deleted' && outcome.reason !== STILL_DELETING) throw new Error(outcome.reason)
+    throw new Error(ended === error ? deleteFailureText(error.message) : `Could not delete workspace: ${ended.message}`)
+  })
 }
 
 /** Makes Orca forget a project. Without a fallback: why not `orca project setup-delete` is in `docs/menu.md`. */
