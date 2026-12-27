@@ -252,7 +252,12 @@ async function sleepWorkspace(link: OrcaLink, workspaceId: string): Promise<void
   const answer = await link.runtime('worktree.sleep', { worktree: worktreeSelector(workspaceId) }, DELETE_TIMEOUT_MS).catch((error: unknown) => {
     throw mayHaveHappened(error) ? new Error('Orca did not answer in time and may still put it to sleep, so the tree is read again to show what happened') : error
   })
-  if (isRaw(answer) && answer.chatFailed === true) throw new Error('Orca could not confirm that its chats stopped')
+  if (!isRaw(answer)) return
+  const failures = [
+    ...(answer.chatFailed === true ? ['Orca could not confirm that its chats stopped'] : []),
+    ...(typeof answer.vmSuspendFailure === 'string' ? [`Orca could not suspend its virtual machine: ${answer.vmSuspendFailure}`] : [])
+  ]
+  if (failures.length > 0) throw new Error(failures.join('. '))
 }
 
 /** How long after its start a request may begin one more sleep or a deletion and still answer before the panel stops waiting, with 5 s to spare. */

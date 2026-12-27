@@ -2103,6 +2103,27 @@ const CASES = [
     }
   }]),
 
+  ['the ring of a selected row stands out from the one of the open workspace in the dark theme', { theme: 'dark' }, async (page) => {
+    await row(page, ROUTER).click()
+    await clickWith(page, 'Meta', DOCS)
+    await page.mouse.move(1, 1)
+    same([await page.locator('.row.current').evaluateAll((all) => all.map((el) => el.dataset.key)), await chosen(page)], [[ROUTER], [DOCS]], 'the open and the selected row')
+    /** The WCAG luminance of the drawn left edge of a row. */
+    const ring = async (key) => {
+      const shot = (await row(page, key).screenshot()).toString('base64')
+      return page.evaluate(async (data) => {
+        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob())
+        const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d')
+        canvas.drawImage(image, 0, 0)
+        const [r, g, b] = [...canvas.getImageData(1, Math.floor(image.height / 2), 1, 1).data].map((value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }, shot)
+    }
+    const contrast = ((await ring(DOCS)) + 0.05) / ((await ring(ROUTER)) + 0.05)
+    // What WCAG asks of two marks told apart by their colour.
+    same(contrast >= 3, true, `the contrast of the two rings, ${contrast.toFixed(2)}, is at least 3`)
+  }],
+
   // With all its worktrees in Favorites the project opens its main checkout, which is in Favorites too.
   ['the menu of several workspaces, one of them shown twice', { storage: { 'favorites:v1': ['demo:web-platform:main', AUTH, 'demo:web-platform:billing'] } }, async (page) => {
     const twice = ['fav:demo:web-platform:main', 'demo:web-platform']

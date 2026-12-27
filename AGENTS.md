@@ -77,7 +77,7 @@ Orca reloads the plugin when its files change, so no manual reload is needed. `p
 
 ## Rules
 
-- New non-trivial logic gets a node test beside it. The panel is covered only where it is pure (`rows.ts`, `grouping.ts`, `display.ts`, `layout.ts`, `tab-rows.ts`, `tree-reader.ts`, `selection.ts`); put new arithmetic or decisions there, not in `view.ts`, and check the rest with `scripts/panel.mjs` (do not write another harness) and on the live panel.
+- New non-trivial logic gets a node test beside it. The panel is covered only where it is pure (`rows.ts`, `grouping.ts`, `display.ts`, `layout.ts`, `tab-rows.ts`, `tree-reader.ts`, `selection.ts`, `row-items.ts`); put new arithmetic or decisions there, not in `view.ts`, and check the rest with `scripts/panel.mjs` (do not write another harness) and on the live panel.
 - After a change to how the panel looks or to dragging, take a screenshot with `scripts/panel.mjs`, with the changed state reproduced in it (`openPanel` for clicks, hover and drags), and open the image and look at it before you report.
 - A change to a menu or a setting updates `README.md` in the same edit.
 - Never put secrets in code or docs. Never close or delete a user's tabs, sessions or data except test tabs you opened.

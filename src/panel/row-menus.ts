@@ -5,9 +5,8 @@ import { AGENT_REQUEST_TIMEOUT_MS, CHANGED_FILES_NOTE, CREATE_UNANSWERED, DELETE
 import { agentLabel } from './agents'
 import { needsAgentText, type DisplayOptions } from './display'
 import { copyText } from './dom'
-import { isProjectRow } from './drag-drop'
 import type { Arrangement } from './drop-settings'
-import { canonicalKey, isFavoriteCopy, isInFavoriteGroup } from './favorites'
+import { canonicalKey, isFavoriteCopy } from './favorites'
 import {
   createGroup,
   favoritesWithNewGroup,
@@ -16,7 +15,6 @@ import {
   groupKey,
   hideWithGroups,
   moveProjectToGroup,
-  projectGroupMenu,
   removeProjectFromGroupWithFavorites,
   replaceInManualOrder,
   syncGroupKeys,
@@ -31,8 +29,8 @@ import { buildChildForm, buildCloseConfirm, buildDeleteConfirm, buildDeletionCon
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { retry } from './retry'
-import { canRename, projectOf, projectsOf, workspaceChoices, type Row, type RowMarks } from './rows'
-import { deletionOf } from './selection'
+import { rowItems, severalItems } from './row-items'
+import { projectOf, projectsOf, workspaceChoices, type Row, type RowMarks } from './rows'
 import { closeQuestion, hasOpen, terminalCloseNote, type RowNode, type TabNode } from './tab-rows'
 
 /** The settings the menus change. */
@@ -140,27 +138,13 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
 
   function showSeveralMenu(node: WorkspaceNode, nodes: readonly WorkspaceNode[], x: number, y: number): void {
     void withStates(nodes, (states, settled) => {
-      const here = nodes.filter(({ local }) => local)
-      const awake = here.filter(({ workspaceId }) => isAwake(workspaceId))
-      const statuses = nodes.map(({ workspaceId }) => states[workspaceId]?.status)
-      const board = statuses.find((status) => status !== undefined)?.board
-      const shared = statuses.every((status) => status?.current === statuses[0]?.current) ? statuses[0]?.current : undefined
-      const windowOf = ({ workspaceId }: WorkspaceNode): WorkspaceMenuState['windows'] => states[workspaceId]?.windows
-      const holder = windowOf(node)?.owner
-      const isShared = holder !== undefined && holder !== 'main' && nodes.every((other) => other.local && windowOf(other)?.owner === holder)
-      // Orca also denies a new window to a workspace that has one of its own; with others it can leave it.
-      // Each answer can come too late by itself; without one, a new window would silently leave that workspace behind.
-      const movable = here.every(windowOf) ? here.filter((other) => windowOf(other)?.canOpenNew || windowOf(other)?.owner !== 'main') : []
-      // Orca denies it only to the one claim of a window, and the others there follow that one: a new window would just replace theirs.
-      const wouldSwap = movable.some((other) => !windowOf(other)?.canOpenNew) && movable.every((other) => windowOf(other)?.owner === windowOf(movable[0]!)?.owner)
-      const children = here.filter(({ workspaceId }) => states[workspaceId]?.parents?.current !== undefined)
-      const deletion = deletionOf(nodes, states)
-      if (here.length === 0 && !board && !deletion?.goes.length) {
+      const { sleep: awake, moveStatuses, sharedWindow, openInNewWindow: movable, removeFromParent: children, deletion } = severalItems(nodes, states, isAwake)
+      if (!awake && !moveStatuses && !deletion?.goes.length) {
         flash(new Error('Could not read the statuses from Orca'))
         return
       }
       const menu = buildSeveralMenu({
-        ...(here.length > 0
+        ...(awake
           ? {
               sleep: {
                 count: awake.length,
@@ -175,25 +159,25 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
               }
             }
           : {}),
-        ...(board
+        ...(moveStatuses
           ? {
-              moveStatuses: board.map(({ id, label }) => ({
+              moveStatuses: moveStatuses.board.map(({ id, label }) => ({
                 label,
-                checked: id === shared,
+                checked: id === moveStatuses.current,
                 onPick: () => {
                   popover.close()
                   // As with one workspace: Orca would store the status on one that only shows it.
-                  void moveToStatus(nodes.filter((_, i) => !settled || statuses[i]?.current !== id), id)
+                  void moveToStatus(nodes.filter(({ workspaceId }) => !settled || states[workspaceId]?.status?.current !== id), id)
                 }
               }))
             }
           : {}),
-        ...(isShared
+        ...(sharedWindow
           ? {
               sharedWindow: {
                 onShow: () => {
                   popover.close()
-                  showWindow(holder)
+                  showWindow(sharedWindow)
                 },
                 onLeave: () => {
                   popover.close()
@@ -205,7 +189,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
               }
             }
           : {}),
-        ...(movable.length > 0 && !wouldSwap
+        ...(movable
           ? {
               openInNewWindow: {
                 count: movable.length,
@@ -218,7 +202,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
               }
             }
           : {}),
-        ...(children.length > 0
+        ...(children
           ? {
               onRemoveFromParent: () => {
                 popover.close()
@@ -306,17 +290,9 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
 
   /** New tab opens the workspace menu in its place; New workspace (projects only) opens Orca's window. */
   function showRowMenu(node: WorkspaceNode, parentKey: string | null, x: number, y: number, menuState: WorkspaceMenuState, settled: boolean): void {
-    const { pinned, muted, status, renameError, comment, issue, pullRequest, descendants, deletion, windows, parents, openIn } = menuState
-    const canGroup = isProjectRow(node) && !isHiddenCopy(node.key)
-    const groupMenu = canGroup
-      ? projectGroupMenu(
-          state().groups.filter((group) => !state().hidden.includes(groupKey(group.id))),
-          node.key,
-          state().display.group,
-          new Set(projectsOf(state().tree?.nodes ?? []).map((project) => project.key))
-        )
-      : { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
-    const { path, local } = node
+    const { tree, groups, hidden, favorites, display } = state()
+    const items = rowItems(node, parentKey, menuState, { nodes: tree?.nodes ?? [], groups, hidden, favorites, groupBy: display.group, isAwake })
+    const { sleep: sleepItem, markRead, mute, pin, moveToStatus: status, showWindow: owner, reveal, copyPath, copyName, copyRenameError, parentAndChildren, edit, deleteWithDescendants } = items
     const sleep = (withDescendants: boolean) => (): void => {
       popover.close()
       void sleepWorkspaces([{ workspaceId: node.workspaceId, name: node.label }], withDescendants)
@@ -325,7 +301,6 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       popover.close()
       void run(() => orca.plugin.request('workspace.moveToWindow', { workspaceId: node.workspaceId, to }), 'Moving…').then(reloadSoon)
     }
-    const details: DetailsValues = { name: canRename(node) ? node.label : undefined, comment, issue, pullRequest }
     const setParent = (parentId: string | null, pending: string): void =>
       void run(() => orca.plugin.request('workspace.setParent', { workspaceId: node.workspaceId, parentId }), pending).then(reloadSoon)
     /** The list of possible parents, in place of the submenu of `item`. */
@@ -347,51 +322,56 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       })
       popover.flyout(item, picker, () => {})
     }
-    const parentItems = (known: NonNullable<WorkspaceMenuState['parents']>): SubmenuEntry[] => {
-      const { current, allowed } = known
-      const items: SubmenuEntry[] = [
-        {
-          label: current ? 'Change Parent Worktree…' : 'Set Parent Worktree…',
-          onPick: (item) => openParents(item, known),
-          disabled: allowed.every(({ workspaceId }) => workspaceId === current)
-        }
-      ]
-      if (current) {
-        items.push({
-          label: 'Open Parent Worktree',
-          onPick: () => {
-            popover.close()
-            void openWorkspace(current)
-          }
-        })
-      }
-      if (current !== undefined) {
-        items.push({
-          label: 'Remove from Parent',
-          onPick: () => {
-            popover.close()
-            setParent(null, 'Removing from the parent…')
-          }
-        })
-      }
-      return items
-    }
-    const family: SubmenuEntry[] = parents && local ? parentItems(parents) : []
-    if (isOpenable(node) && local && node.git) {
-      family.unshift({
-        label: 'New Child Worktree…',
-        onPick: () => {
-          popover.close()
-          showChildForm(node, x, y)
-        }
-      })
-    }
+    const familyItems = ({ newChild, chooseParent, openParent, removeFromParent }: Exclude<typeof parentAndChildren, false>): SubmenuEntry[] => [
+      ...(newChild
+        ? [
+            {
+              label: 'New Child Worktree…',
+              onPick: () => {
+                popover.close()
+                showChildForm(node, x, y)
+              }
+            }
+          ]
+        : []),
+      ...(chooseParent
+        ? [
+            {
+              label: openParent ? 'Change Parent Worktree…' : 'Set Parent Worktree…',
+              onPick: (item: HTMLElement) => openParents(item, menuState.parents!),
+              disabled: !chooseParent.isOn
+            }
+          ]
+        : []),
+      ...(openParent
+        ? [
+            {
+              label: 'Open Parent Worktree',
+              onPick: () => {
+                popover.close()
+                void openWorkspace(openParent)
+              }
+            }
+          ]
+        : []),
+      ...(removeFromParent
+        ? [
+            {
+              label: 'Remove from Parent',
+              onPick: () => {
+                popover.close()
+                setParent(null, 'Removing from the parent…')
+              }
+            }
+          ]
+        : [])
+    ]
     const menu = buildRowMenu({
       onNewTab: () => {
         popover.close()
         showWorkspaceMenu(node, x, y)
       },
-      ...(groupMenu.showNewGroup
+      ...(items.newGroup
         ? {
             onNewGroup: () => {
               popover.close()
@@ -399,7 +379,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }
           }
         : {}),
-      ...(groupMenu.showRemoveFromGroup
+      ...(items.removeFromGroup
         ? {
             onRemoveFromGroup: () => {
               popover.close()
@@ -407,9 +387,9 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }
           }
         : {}),
-      ...(groupMenu.moveToGroups.length > 0
+      ...(items.moveToGroup
         ? {
-            moveToGroup: groupMenu.moveToGroups.map((group) => ({
+            moveToGroup: items.moveToGroup.map((group) => ({
               label: group.name,
               onPick: () => {
                 popover.close()
@@ -418,10 +398,10 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }))
           }
         : {}),
-      ...(!isHiddenCopy(node.key) && !isInFavoriteGroup(parentKey)
+      ...(items.favorite
         ? {
             favorite: {
-              active: state().favorites.includes(canonicalKey(node.key)),
+              ...items.favorite,
               onToggle: () => {
                 popover.close()
                 toggleFavoriteKey(node.key)
@@ -429,10 +409,10 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }
           }
         : {}),
-      ...(isProjectRow(node)
+      ...(items.hidden
         ? {
             hidden: {
-              active: isHiddenCopy(node.key),
+              ...items.hidden,
               onToggle: () => {
                 popover.close()
                 if (isHiddenCopy(node.key)) unhideProjectKey(node.key)
@@ -441,23 +421,22 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }
           }
         : {}),
-      ...(isOpenable(node) && local
+      ...(sleepItem
         ? {
-            sleep:
-              descendants && descendants.length > 0
-                ? [
-                    { label: 'This Workspace', onPick: sleep(false), disabled: !isAwake(node.workspaceId) },
-                    { label: `With Descendants (${descendants.length})`, onPick: sleep(true), disabled: ![node.workspaceId, ...descendants].some(isAwake) }
-                  ]
-                : isAwake(node.workspaceId)
-                  ? { onPick: sleep(false) }
-                  : {}
+            sleep: sleepItem.descendants
+              ? [
+                  { label: 'This Workspace', onPick: sleep(false), disabled: !sleepItem.isOn },
+                  { label: `With Descendants (${sleepItem.descendants.count})`, onPick: sleep(true), disabled: !sleepItem.descendants.isOn }
+                ]
+              : sleepItem.isOn
+                ? { onPick: sleep(false) }
+                : {}
           }
         : {}),
-      ...(isOpenable(node)
+      ...(markRead
         ? {
             markRead: {
-              unread: Boolean(node.unread),
+              ...markRead,
               onToggle: () => {
                 popover.close()
                 const next = !node.unread
@@ -466,31 +445,35 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
                   next ? 'Marking unread…' : 'Marking read…'
                 ).then(reloadSoon)
               }
-            },
-            onCopyName: () => {
-              popover.close()
-              copy(node.name ?? node.label, 'name')
             }
           }
         : {}),
-      ...(muted !== undefined
+      ...(copyName
+        ? {
+            onCopyName: () => {
+              popover.close()
+              copy(copyName, 'name')
+            }
+          }
+        : {}),
+      ...(mute
         ? {
             mute: {
-              active: muted,
+              ...mute,
               onToggle: () => {
                 popover.close()
-                void run(() => orca.plugin.request('workspace.setMuted', { workspaceId: node.workspaceId, muted: !muted }), muted ? 'Unmuting…' : 'Muting…').then(reloadSoon)
+                void run(() => orca.plugin.request('workspace.setMuted', { workspaceId: node.workspaceId, muted: !mute.active }), mute.active ? 'Unmuting…' : 'Muting…').then(reloadSoon)
               }
             }
           }
         : {}),
-      ...(pinned !== undefined
+      ...(pin
         ? {
             pin: {
-              active: pinned,
+              ...pin,
               onToggle: () => {
                 popover.close()
-                void run(() => orca.plugin.request('workspace.setPinned', { workspaceId: node.workspaceId, pinned: !pinned }), pinned ? 'Unpinning…' : 'Pinning…').then(reloadSoon)
+                void run(() => orca.plugin.request('workspace.setPinned', { workspaceId: node.workspaceId, pinned: !pin.active }), pin.active ? 'Unpinning…' : 'Pinning…').then(reloadSoon)
               }
             }
           }
@@ -508,25 +491,19 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }))
           }
         : {}),
-      ...(windows && local
+      ...(owner
         ? {
-            ...(windows.owner !== 'main'
-              ? {
-                  onShowWindow: () => {
-                    popover.close()
-                    showWindow(windows.owner)
-                  }
-                }
-              : {}),
-            ...(windows.canOpenNew ? { onOpenInNewWindow: moveToWindow('new-window') } : {}),
-            ...(windows.destinations.length > 0
-              ? { moveToWindow: windows.destinations.map((to) => ({ label: to.label, onPick: moveToWindow(to), disabled: to.disabled })) }
-              : {})
+            onShowWindow: () => {
+              popover.close()
+              showWindow(owner)
+            }
           }
         : {}),
-      ...(openIn && local
+      ...(items.openInNewWindow ? { onOpenInNewWindow: moveToWindow('new-window') } : {}),
+      ...(items.moveToWindow ? { moveToWindow: items.moveToWindow.map((to) => ({ label: to.label, onPick: moveToWindow(to), disabled: to.disabled })) } : {}),
+      ...(items.openIn
         ? {
-            openIn: openIn.map(({ id, label }) => ({
+            openIn: items.openIn.map(({ id, label }) => ({
               label,
               onPick: () => {
                 popover.close()
@@ -535,55 +512,56 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }))
           }
         : {}),
-      ...(family.length > 0 ? { parentAndChildren: family } : {}),
-      ...(renameError
+      ...(parentAndChildren ? { parentAndChildren: familyItems(parentAndChildren) } : {}),
+      ...(copyRenameError
         ? {
             onCopyRenameError: () => {
               popover.close()
-              copy(renameError, 'error')
+              copy(copyRenameError, 'error')
             }
           }
         : {}),
-      ...(path
+      ...(copyPath
         ? {
             onCopyPath: () => {
               popover.close()
-              copy(path, 'path')
-            },
-            ...(local
-              ? {
-                  onReveal: () => {
-                    popover.close()
-                    void run(() => orca.plugin.request('workspace.reveal', { path }))
-                  }
-                }
-              : {})
+              copy(copyPath, 'path')
+            }
           }
         : {}),
-      ...(Object.values(details).some((value) => value !== undefined)
+      ...(reveal
+        ? {
+            onReveal: () => {
+              popover.close()
+              void run(() => orca.plugin.request('workspace.reveal', { path: reveal }))
+            }
+          }
+        : {}),
+      ...(edit
         ? {
             onEdit: () => {
               popover.close()
-              showEditDetails(node, x, y, details)
+              showEditDetails(node, x, y, edit)
             }
           }
         : {}),
-      ...(canRename(node)
-        ? deletion && local
-          ? {
-              onDeleteWithDescendants: () => {
-                popover.close()
-                showDeletionConfirm(node, x, y, deletion)
-              }
+      ...(deleteWithDescendants
+        ? {
+            onDeleteWithDescendants: () => {
+              popover.close()
+              showDeletionConfirm(node, x, y, deleteWithDescendants)
             }
-          : {
-              onDelete: () => {
-                popover.close()
-                showDeleteConfirm(node, x, y, descendants === undefined)
-              }
-            }
+          }
         : {}),
-      ...(isProjectRow(node) && local
+      ...(items.delete
+        ? {
+            onDelete: () => {
+              popover.close()
+              showDeleteConfirm(node, x, y, menuState.descendants === undefined)
+            }
+          }
+        : {}),
+      ...(items.removeProject
         ? {
             onRemoveProject: () => {
               popover.close()
@@ -591,14 +569,14 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }
           }
         : {}),
-      ...(node.linked
-        ? {}
-        : {
+      ...(items.newWorkspace
+        ? {
             onNewWorkspace: () => {
               popover.close()
               void run(() => orca.plugin.request('worktree.new', { workspaceId: node.workspaceId }))
             }
-          })
+          }
+        : {})
     })
     const popover = openRowMenu(node, x, y, menu)
   }

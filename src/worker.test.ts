@@ -757,6 +757,17 @@ test('a sleep whose chats Orca could not stop is a failure', async () => {
   await worker.deactivate()
 })
 
+test('a sleep whose virtual machine Orca could not suspend is a failure with its reason, beside a failed chat too, and does not stop the rest', async () => {
+  const { worker, ended } = await mountSleep((worktree) => (worktree === 'folder:f1' ? quiet() : { ...quiet(), chatFailed: worktree !== FIX.workspaceId, vmSuspendFailure: 'the provider is offline' }))
+  const suspend = 'Orca could not suspend its virtual machine: the provider is offline'
+  assert.deepEqual(await worker.request('workspace.sleep', { targets: [FIX], withDescendants: true }), {
+    failed: [{ name: 'fix/tax', reason: suspend }, { name: 'notes', reason: `Orca could not confirm that its chats stopped. ${suspend}` }],
+    left: []
+  })
+  assert.deepEqual(ended, ['identity:wt2:local:fix', 'folder:f1', 'id:r2::/ws/notes'])
+  await worker.deactivate()
+})
+
 test('a sleep that runs out of time says that it may still happen, is not repeated, and the next workspace has its turn', async () => {
   const { worker, calls, ended } = await mountSleep((worktree) => {
     if (worktree === FIX.workspaceId) throw Object.assign(new Error('Timed out waiting for the Orca runtime to respond.'), { code: 'runtime_timeout' })
@@ -1605,12 +1616,13 @@ test('the stored applications are read again when Orca starts writing during a r
   await mkdir(dirname(startFile), { recursive: true })
   // `sqlite3` runs its start file before the query: the first read ends with an error after a writer has left a `-wal` file; the next has no start file.
   await writeFile(startFile, `.shell /bin/sh ${writer}\n.exit 1\n`)
-  await writeFile(writer, `rm '${startFile}'\n/usr/bin/sqlite3 '${database}' 'update profile_state_documents set domain = domain'\n`)
+  // Without a checkpoint the new list is only in the `-wal` file, so a read that passes it over gets the old one.
+  await writeFile(writer, `rm '${startFile}'\n/usr/bin/sqlite3 '${database}' '.dbconfig no_ckpt_on_close on' "update profile_state_documents set payload = replace(payload, 'Zed', 'Zed Preview')"\n`)
   process.env.XDG_CONFIG_HOME = config
   try {
     const listed = await openInOf({})
     assert.deepEqual([existsSync(startFile), existsSync(`${database}-wal`)], [false, true], 'the writer did not run during the first read')
-    assert.deepEqual(listed, LISTED_APPS)
+    assert.deepEqual(listed, [{ id: 'zed', label: 'Zed Preview' }, LISTED_APPS[1]])
   } finally {
     if (XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME
     else process.env.XDG_CONFIG_HOME = XDG_CONFIG_HOME

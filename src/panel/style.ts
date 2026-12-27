@@ -210,6 +210,8 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
   background-image: linear-gradient(color-mix(in srgb, var(--orca-ring) 22%, transparent) 0 0);
   outline: 1px solid color-mix(in srgb, var(--orca-ring) 75%, transparent); outline-offset: -1px;
 }
+/* Orca's ring colour is dark there and comes out as the border of the open workspace's card. */
+html.dark .row.chosen:not(.tab) { outline: 2px solid color-mix(in srgb, var(--orca-foreground) 80%, transparent); outline-offset: -2px; }
 .guide.visible { border-color: color-mix(in srgb, var(--orca-foreground) 22%, transparent); }
 .guide.subtle { border-color: color-mix(in srgb, var(--orca-foreground) 8%, transparent); }
 .twistie, .glyph { display: grid; place-items: center; flex: none; width: 16px; height: 16px; }
