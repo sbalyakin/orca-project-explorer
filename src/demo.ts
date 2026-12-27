@@ -36,7 +36,7 @@ export function demoTree(now: number = Date.now()): ProjectTree {
                 git: true,
                 label: 'web-platform',
                 detail: 'main',
-                linked: false,
+                linked: true,
                 primary: true,
                 attention: 'none',
                 activeAt: now - 3 * HOUR,

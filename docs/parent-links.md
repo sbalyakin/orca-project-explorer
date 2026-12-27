@@ -9,6 +9,13 @@ How it is set and read (`src/workspace-calls.ts`, `src/lineage.ts`). The menu it
 - `--parent-worktree <selector>` sets or changes the parent (tried with `id:`; the plugin names a git worktree by `identity:`, which `--help` lists too), `--no-parent` removes the link. The `--help` allows neither on a folder workspace.
 - A loop is refused: code `LINEAGE_PARENT_CYCLE`, message `Parent selector would create a lineage cycle.` Deleting a parent removes the link from its children.
 
+## In the tree
+
+`readParents` gives each `tree.load` and `tree.status` the parents from `parentWorktreeId` alone, and `buildTree` nests by it (user request 2026-12-27). A parent of another project, a folder workspace, one that is gone or a loop leaves the worktree right under its project. A failed or slow (1 s) read keeps the last known parents.
+
+- Before, all worktrees of a project were one flat list. A parent row does not fold the worktrees under it: its one fold mark is for its tabs, which start folded and would hide the worktrees too. Only the project folds them.
+- A favorite worktree moves to `Favorites` alone; the ones under it take its place in the project.
+
 ## Reading
 
 For the parents and the descendants in `workspace.menuState`:

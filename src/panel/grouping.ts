@@ -62,10 +62,10 @@ export function compareNodes(a: TreeNode, b: TreeNode, sort: SortMode, dir: Sort
   }
 }
 
-/** Sorts a project's worktrees using the active sort mode and direction, always keeping `primary` first; in manual mode others stay alphabetical. */
+/** Sorts a project's worktrees, and those under each of them, using the active sort mode and direction, always keeping `primary` first; in manual mode others stay alphabetical. */
 function sortWorktrees(node: WorkspaceNode, sort: SortMode, dir: SortDirection, manualOrder: ReadonlyMap<string, number>): WorkspaceNode {
   if (node.children.length === 0) return node
-  const children = [...node.children]
+  const children = node.children.map((child) => (child.kind === 'workspace' ? sortWorktrees(child, sort, dir, manualOrder) : child))
   const worktreeSort: SortMode = sort === 'manual' ? 'name' : sort
   const worktreeDir: SortDirection = sort === 'manual' ? 'asc' : dir
   children.sort((a, b) => {

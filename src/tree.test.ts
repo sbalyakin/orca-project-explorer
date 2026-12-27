@@ -148,3 +148,18 @@ test('a workspace has its folder, and only one on this Mac is marked local', () 
   assert.deepEqual(at('ssh:mac'), ['/app', undefined])
   assert.deepEqual(at(null), ['/app', undefined])
 })
+
+test('a worktree stands under its parent; one with a parent of another project, or in a loop, under its project', () => {
+  const projects = [{ id: 'p1', name: 'app', path: `${HOME}/app` }, { id: 'p2', name: 'other', path: `${HOME}/other` }]
+  const linked = (id: string) => ({ id, name: id, projectId: 'p1', path: `/ws/${id}`, branch: id })
+  const workspaces = [
+    ...projects.map(({ id, name, path }) => ({ id: name, name, projectId: id, path, branch: 'main' })),
+    ...['child', 'grandchild', 'foreign', 'loop-a', 'loop-b', 'under-loop'].map(linked)
+  ]
+  const parents = new Map([['child', 'app'], ['grandchild', 'child'], ['foreign', 'other'], ['loop-a', 'loop-b'], ['loop-b', 'loop-a'], ['under-loop', 'loop-a'], ['app', 'child']])
+  const outline = (nodes: readonly TreeNode[]): string => nodes.map(({ label, children }) => (children.length > 0 ? `${label}(${outline(children)})` : label)).join(' ')
+  const drawn = (links?: Map<string, string>) => outline(buildTree(projects, workspaces, HOME, new Map(), links))
+  assert.equal(drawn(), '~(app(app child foreign grandchild loop-a loop-b under-loop) other)')
+  // The main checkout stays first whatever its own parent is.
+  assert.equal(drawn(parents), '~(app(app(child(grandchild)) foreign loop-a(under-loop) loop-b) other)')
+})

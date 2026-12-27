@@ -19,20 +19,21 @@ import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList
 import { openNewWorktreeDialog } from './newworktree'
 import { openIn } from './open-in'
 import { revealFile } from './reveal'
-import { createChildWorktree, focusWindow, moveToMainWindow, moveToWindow, openInNewWindow, readMenuState, setWorkspaceMuted, setWorkspaceParent, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
+import { createChildWorktree, focusWindow, moveToMainWindow, moveToWindow, openInNewWindow, readMenuState, readParents, setWorkspaceMuted, setWorkspaceParent, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
 import { deleteWorkspace, removeProject, setWorkspaceDetails, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
 import type { AgentText, ProjectTree } from './types'
 
 const FILE_ICONS_MAX_AGE_MS = 60_000
 
-export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, refreshLooks: boolean): Promise<ProjectTree> {
-  const [projects, workspaces] = await Promise.all([
+export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, refreshLooks: boolean, readLinks: () => Promise<ReadonlyMap<string, string>>): Promise<ProjectTree> {
+  const [projects, workspaces, parents] = await Promise.all([
     orca.host.call('project.list', {}),
-    orca.host.call('workspace.list', { includeStatus: true })
+    orca.host.call('workspace.list', { includeStatus: true }),
+    readLinks()
   ])
   const known = looks(refreshLooks)
-  const nodes = buildTree(projects.projects, workspaces.workspaces, homedir() || null, known ?? new Map())
+  const nodes = buildTree(projects.projects, workspaces.workspaces, homedir() || null, known ?? new Map(), parents)
   return known ? { nodes } : { nodes, looksPending: true as const }
 }
 
@@ -89,9 +90,12 @@ export default function activate(orca: OrcaWorkerApi): void {
 /** `activate` with its link to Orca passed in, for tests. */
 export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
   const looks = createLooksCache(() => fetchLooks(link), () => orca.panels.post('tree.changed', {}))
-  orca.panels.handle('tree.load', () => loadTree(orca, looks, true))
+  // The last ones known: a read that fails must not flatten the tree.
+  let parents: ReadonlyMap<string, string> = new Map()
+  const readLinks = async (): Promise<ReadonlyMap<string, string>> => (parents = (await readParents(link)) ?? parents)
+  orca.panels.handle('tree.load', () => loadTree(orca, looks, true, readLinks))
   // The panel asks this on a timer, so it must not read the icons, a list of hundreds of KB.
-  orca.panels.handle('tree.status', () => loadTree(orca, looks, false))
+  orca.panels.handle('tree.status', () => loadTree(orca, looks, false, readLinks))
 
   orca.panels.handle('font.face', ({ alias, index }) =>
     readFontFace(requireId(alias, 'alias'), Number.isInteger(index) && index >= 0 ? index : 0)

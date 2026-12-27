@@ -69,6 +69,7 @@ export type WorkspaceNode = {
   activeAt?: number
   /** Live terminals in this workspace (`status.terminalCount`). */
   terminals?: number
+  /** Under a project its worktrees; under a worktree, or the `primary` row, the ones it is the parent of in Orca. */
   children: TreeNode[]
 }
 

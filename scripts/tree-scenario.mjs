@@ -54,6 +54,25 @@ async function loadWithout(page, ...absent) {
   }, absent, WAIT)
 }
 
+/** Orca answers with `auth` under the main checkout and `billing` under `auth`. */
+async function nestWorktrees(page) {
+  await page.evaluate((key) => {
+    const { replies, emit } = window.panelTest
+    const tree = structuredClone(replies['tree.load'])
+    const find = (nodes) => nodes.flatMap((node) => (node.key === key ? [node] : find(node.children)))[0]
+    const project = find(tree.nodes)
+    const [main, auth, billing] = project.children
+    project.children = [main]
+    main.children = [auth]
+    auth.children = [billing]
+    replies['tree.load'] = replies['tree.status'] = tree
+    emit('tree.changed', null)
+  }, WEB)
+  await page.locator(`.row[data-key="${BILLING}"]:is([aria-level="3"], [aria-level="4"])`).waitFor(WAIT)
+}
+const NESTED = ['web-platform', '  web-platform', '    feature/oauth-pkce', '      fix/invoice-tax']
+const webRows = async (page) => (await outline(page)).slice(-NESTED.length)
+
 /** [name, options of `openPanel`, steps] */
 const CASES = [
   ['Group by folder: folders above projects, each by name', shown(FOLDERS), async (page) => {
@@ -246,6 +265,38 @@ const CASES = [
     await page.keyboard.press('ArrowLeft')
     await page.keyboard.press('ArrowLeft')
     same([await chosenByKeys(page), await tabs.count()], [[ROUTER], 0], 'left twice')
+  }],
+
+  ['worktrees stand under their parents, also while the tabs of a parent are folded', { replies: { 'tabs.load': { [AUTH]: [{ kind: 'browser', id: 'b', worktree: 'w', title: 'Docs' }] } } }, async (page) => {
+    await nestWorktrees(page)
+    const folded = NESTED.with(2, `${NESTED[2]} +`)
+    same(await webRows(page), folded, 'the project')
+    same(await said(page, 'demo:web-platform:main'), 'web-platform · main', 'the main checkout still stands for a workspace')
+    same(await said(page, AUTH), 'feature/oauth-pkce · feature/oauth-pkce · Agent working', 'a parent with folded tabs has its own mark')
+    await row(page, AUTH).locator('.tabs-fold').click()
+    same((await outline(page)).slice(-3), [NESTED[2], '      Docs', NESTED[3]], 'the tabs come before the worktree')
+    await page.locator('.projects-section .tree').focus()
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowLeft')
+    same(await chosenByKeys(page), [AUTH], 'left goes to the parent')
+    await row(page, WEB).click()
+    same((await outline(page)).at(-1), 'web-platform +', 'the folded project')
+    await focusOn(page, BILLING)
+    await row(page, BILLING).waitFor(WAIT)
+  }],
+
+  ['the filter keeps the parents of a matching worktree, not what is under it', {}, async (page) => {
+    await nestWorktrees(page)
+    const search = page.locator('input').first()
+    await search.fill('invoice')
+    same(await outline(page), NESTED, 'a match at the bottom')
+    await search.fill('oauth')
+    same(await outline(page), NESTED.slice(0, 3), 'a match above it')
+  }],
+
+  ['a favorite worktree leaves alone, and the ones under it stay in the project', { storage: { 'favorites:v1': [AUTH] } }, async (page) => {
+    await nestWorktrees(page)
+    same([await outline(page, 'fav'), (await outline(page)).slice(-3)], [['feature/oauth-pkce'], ['web-platform', '  web-platform', '    fix/invoice-tax']], 'Favorites and the project')
   }],
 
   ['agent events tell a failed turn and background work from work, and permission outranks both', shown({}), async (page) => {

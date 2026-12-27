@@ -1,5 +1,5 @@
 // The tabs under a workspace row: what each row shows and offers. Pure: no DOM.
-// Tabs are not `children` of a workspace node, since a workspace with children is a project that only folds (`isProjectFolder`).
+// Tabs are not `children` of a workspace node: those are worktrees, and they stay in sight while the tabs are folded.
 import { isOpenable, type AgentState, type Attention, type TabAgent, type TabKind, type TreeNode, type WorkspaceNode, type WorkspaceTab, type WorkspaceTabs } from '../types'
 import type { DisplayOptions } from './display'
 import type { PaneStates } from './monitoring'

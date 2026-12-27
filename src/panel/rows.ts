@@ -112,7 +112,7 @@ function ownText(node: TreeNode): string {
 }
 
 /**
- * Keeps a node that matches, or has a match below it; a matching node keeps everything under it.
+ * Keeps a node that matches, or has a match below it; a matching folder or project keeps everything under it, a worktree only its matches.
  * A status section never matches by its title ("work" must not pull in the whole `Working` section).
  */
 export function filterNodes(nodes: readonly TreeNode[], needle: string): TreeNode[] {
@@ -120,7 +120,7 @@ export function filterNodes(nodes: readonly TreeNode[], needle: string): TreeNod
   for (const node of nodes) {
     const isSection = node.kind === 'group' && node.section
     if (!isSection && ownText(node).toLowerCase().includes(needle)) {
-      kept.push(node)
+      kept.push(isOpenable(node) ? { ...node, children: filterNodes(node.children, needle) } : node)
       continue
     }
     const children = filterNodes(node.children, needle)
@@ -128,6 +128,9 @@ export function filterNodes(nodes: readonly TreeNode[], needle: string): TreeNod
   }
   return kept
 }
+
+/** Whether a row folds: a folder or a project by its children, a workspace by its tabs alone, so the worktrees under it stay in sight. */
+const folds = (node: TreeNode, tabs: TabsView): boolean => (isOpenable(node) ? shownTabs(node, tabs).length > 0 : node.children.length > 0)
 
 const OPEN_TABS = 'tabs-open:'
 
@@ -150,9 +153,9 @@ export function setFolded(collapsed: ReadonlySet<string>, keys: readonly string[
   return next
 }
 
-/** The fold keys of every row that folds: a node with children, or a workspace with tabs. */
+/** The fold keys of every row that folds. */
 export function containerKeys(nodes: readonly TreeNode[], tabs: TabsView = NO_TABS): string[] {
-  return nodes.flatMap((node) => [...(node.children.length > 0 || shownTabs(node, tabs).length > 0 ? [foldKey(node)] : []), ...containerKeys(node.children, tabs)])
+  return nodes.flatMap((node) => [...(folds(node, tabs) ? [foldKey(node)] : []), ...containerKeys(node.children, tabs)])
 }
 
 /** True when there is something to fold and every folder is folded: the toolbar then offers "expand". */
@@ -176,15 +179,13 @@ export function visibleRows(nodes: readonly TreeNode[], collapsed: ReadonlySet<s
   const rows: Row[] = []
   const walk = (level: readonly TreeNode[], depth: number, parentKey: string | null): void => {
     for (const node of level) {
-      const ownTabs = shownTabs(node, tabs)
-      const expandable = node.children.length > 0 || ownTabs.length > 0
+      const expandable = folds(node, tabs)
       const expanded = expandable && ((needle !== '' && !isOpenable(node)) || !isFolded(foldKey(node), collapsed))
       const own: Attention = node.kind === 'workspace' ? node.attention : 'none'
-      const attention = expandable && !expanded ? strongestBelow(node) : own
+      const attention = expandable && !expanded && !isOpenable(node) ? strongestBelow(node) : own
       rows.push({ node, depth, parentKey, expandable, expanded, attention })
-      if (!expanded) continue
-      for (const tab of ownTabs) rows.push({ node: tab, depth: depth + 1, parentKey: node.key, expandable: false, expanded: false, attention: tab.attention })
-      walk(node.children, depth + 1, node.key)
+      if (expanded) for (const tab of shownTabs(node, tabs)) rows.push({ node: tab, depth: depth + 1, parentKey: node.key, expandable: false, expanded: false, attention: tab.attention })
+      if (expanded || isOpenable(node)) walk(node.children, depth + 1, node.key)
     }
   }
   walk(roots, 0, null)

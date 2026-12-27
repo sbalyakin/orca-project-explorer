@@ -107,14 +107,21 @@ function indexWorkspaces(
   }
 }
 
-function cloneWithPrefix(node: WorkspaceNode, skipChildren: ReadonlySet<string>): WorkspaceNode {
-  return {
-    ...node,
-    key: `${FAV_PREFIX}${node.key}`,
-    children: node.children
-      .filter((child) => !skipChildren.has(child.key))
-      .map((child) => (child.kind === 'workspace' ? cloneWithPrefix(child, skipChildren) : child))
-  }
+/** The nodes without the ones with these keys; what was under one of them takes its place, since a favorite worktree stands alone. */
+function withoutKeys(nodes: readonly TreeNode[], keys: ReadonlySet<string>): TreeNode[] {
+  return nodes.flatMap((node) => {
+    const children = withoutKeys(node.children, keys)
+    return keys.has(node.key) ? children : [{ ...node, children }]
+  })
+}
+
+function prefixed(node: WorkspaceNode): WorkspaceNode {
+  return { ...node, key: `${FAV_PREFIX}${node.key}`, children: node.children.map((child) => (child.kind === 'workspace' ? prefixed(child) : child)) }
+}
+
+/** The copy of a favorite: a project with its worktrees but the favorite ones, a worktree by itself. */
+function favoriteCopy(node: WorkspaceNode, favorites: ReadonlySet<string>): WorkspaceNode {
+  return prefixed({ ...node, children: node.linked ? [] : withoutKeys(node.children, favorites) })
 }
 
 /** Builds the top-level Favorites section in the user's saved order, or null when empty. */
@@ -136,7 +143,7 @@ export function buildFavoritesSection(
       for (const projectKey of group.projects) {
         const entry = index.get(projectKey)
         if (!entry) continue
-        groupChildren.push(cloneWithPrefix(entry.node, favSet))
+        groupChildren.push(favoriteCopy(entry.node, favSet))
       }
       if (groupChildren.length === 0) continue
       children.push({
@@ -151,7 +158,7 @@ export function buildFavoritesSection(
     }
     const entry = index.get(key)
     if (!entry) continue
-    const cloned = cloneWithPrefix(entry.node, favSet)
+    const cloned = favoriteCopy(entry.node, favSet)
     if (entry.parentProject) {
       cloned.icon = entry.parentProject.icon
       cloned.color = entry.parentProject.color
@@ -189,12 +196,7 @@ export function excludeKeys(nodes: readonly TreeNode[], keys: ReadonlySet<string
     for (const node of list) {
       if (node.kind === 'workspace') {
         if (excluded.has(node.key)) continue
-        if (worktrees && node.children.length > 0) {
-          const children = walk(node.children)
-          kept.push({ ...node, children })
-        } else {
-          kept.push(node)
-        }
+        kept.push(worktrees && node.children.length > 0 ? { ...node, children: withoutKeys(node.children, excluded) } : node)
       } else {
         if (excluded.has(node.key)) continue
         const children = walk(node.children)

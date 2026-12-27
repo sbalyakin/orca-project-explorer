@@ -75,12 +75,37 @@ function workspaceNode(workspace: WorkspaceRow, label: string, linked: boolean):
   return node
 }
 
-/** One row per visible project (its main checkout), with linked worktrees nested under it. */
+/** Puts each worktree under its parent, in place. One whose parent is not among `nodes`, or in a loop, stays at the top. */
+function nestByParent(nodes: readonly WorkspaceNode[], parents: ReadonlyMap<string, string>): WorkspaceNode[] {
+  const byId = new Map(nodes.map((node) => [node.workspaceId, node]))
+  // The main checkout is always the first row of its project.
+  const parentOf = ({ workspaceId, primary }: WorkspaceNode): WorkspaceNode | undefined => (primary ? undefined : byId.get(parents.get(workspaceId) ?? ''))
+  const inLoop = (node: WorkspaceNode): boolean => {
+    const seen = new Set<WorkspaceNode>()
+    for (let above = parentOf(node); above && !seen.has(above); above = parentOf(above)) {
+      if (above === node) return true
+      seen.add(above)
+    }
+    return false
+  }
+  const top: WorkspaceNode[] = []
+  for (const node of nodes) {
+    const parent = inLoop(node) ? undefined : parentOf(node)
+    ;(parent?.children ?? top).push(node)
+  }
+  return top
+}
+
+/**
+ * One row per visible project (its main checkout), with its worktrees under it, each below its parent in Orca.
+ * `parents`: the parent's workspace id by the child's.
+ */
 export function buildTree(
   projects: readonly ProjectRow[],
   workspaces: readonly WorkspaceRow[],
   home: string | null,
-  looks: ReadonlyMap<string, ProjectLook> = new Map()
+  looks: ReadonlyMap<string, ProjectLook> = new Map(),
+  parents: ReadonlyMap<string, string> = new Map()
 ): TreeNode[] {
   const byProject = new Map<string, WorkspaceRow[]>()
   for (const workspace of workspaces) {
@@ -128,7 +153,7 @@ export function buildTree(
       if (main.branch) primary.detail = main.branch
       node.attention = 'none'
       delete node.detail
-      node.children = [primary, ...others.map((row) => workspaceNode(row, row.name, true))]
+      node.children = nestByParent([primary, ...others.map((row) => workspaceNode(row, row.name, true))], parents)
     }
     groupAt(folderPath(project.path, home)).push(node)
   }

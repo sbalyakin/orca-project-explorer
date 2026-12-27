@@ -82,12 +82,42 @@ test('a status read follows Orca from unread to working, keeps the icons and doe
     return node.kind === 'workspace' ? [node.attention, node.unread, node.color] : []
   }
   assert.deepEqual(marks(await worker.request('tree.load')), ['unread', true, undefined])
-  assert.deepEqual(calls, ['project.list'])
+  assert.deepEqual(calls, ['worktree.list', 'project.list'])
   unread = false
   // The first read of the icons must end: while it runs, no other one can start and the check below would see nothing.
   await new Promise((done) => setTimeout(done, 0))
   assert.deepEqual(marks(await worker.request('tree.status')), ['working', undefined, '#123456'])
-  assert.deepEqual(calls, ['project.list'])
+  assert.deepEqual(calls, ['worktree.list', 'project.list', 'worktree.list'])
+  await worker.deactivate()
+})
+
+test('the tree puts a worktree under its parent in Orca, and keeps it there when the parents cannot be read', async () => {
+  const child = { ...workspace, id: 'identity:c', name: 'child', path: '/ws/child' }
+  const grandchild = { ...workspace, id: 'identity:g', name: 'grandchild', path: '/ws/grandchild' }
+  const h = mockHost({
+    capabilities: ['workspace:read', 'storage:own'],
+    results: {
+      'project.list': { projects: [project], truncated: false },
+      'workspace.list': { workspaces: [{ ...workspace, id: 'identity:m' }, child, grandchild], truncated: false }
+    }
+  })
+  const listed = (key: string, parent: string | null) => ({ id: `p1::${key}`, identity: { key }, parentWorktreeId: parent && `p1::${parent}` })
+  let fails = false
+  const { worker, calls } = await mountLinked(() => '{}', h, async (method) => {
+    if (method !== 'worktree.list') return { projects: [] }
+    if (fails) throw new Error('no answer')
+    return { worktrees: [listed('m', null), listed('c', 'm'), listed('g', 'c')] }
+  })
+  const chain = ({ nodes }: ProjectTree): string[] => {
+    const labels: string[] = []
+    for (let node = nodes[0]?.children[0]; node; node = node.children[0]) labels.push(node.label)
+    return labels
+  }
+  const nested = ['app', 'app', 'child', 'grandchild']
+  assert.deepEqual(chain(await worker.request('tree.load')), nested)
+  fails = true
+  assert.deepEqual(chain(await worker.request('tree.status')), nested)
+  assert.deepEqual(calls, [])
   await worker.deactivate()
 })
 

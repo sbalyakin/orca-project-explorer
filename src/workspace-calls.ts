@@ -23,6 +23,9 @@ const WORKTREE_LIMIT = 10_000
 /** Passed to the command, so that the message of a timeout can name it. */
 const SET_TIMEOUT_MS = 15_000
 
+/** The tree waits for the parents, so a slow answer must not hold it. */
+const PARENTS_TIMEOUT_MS = 1000
+
 /** Orca itself waits up to 10 s for a window to get ready. Below the 30 s of a panel request, so the panel gets the worker's reason. */
 const WINDOW_TIMEOUT_MS = 20_000
 
@@ -43,6 +46,18 @@ const findWorktree = (worktrees: readonly Raw[], workspaceId: string): Raw | und
 
 /** The id the plugin host, and so the panel, has for an entry of `worktree.list`. */
 const panelIdOf = ({ id, identity }: Raw): string => (isRaw(identity) ? `identity:${identity.key}` : String(id))
+
+/** The parent of every git worktree that has one, by the panel's ids; null when Orca does not say. No command as a fallback: the panel asks this on a timer. */
+export async function readParents(link: OrcaLink): Promise<Map<string, string> | null> {
+  const answer = await link.runtime('worktree.list', { limit: WORKTREE_LIMIT }, PARENTS_TIMEOUT_MS).catch(() => null)
+  if (!isRaw(answer) || !Array.isArray(answer.worktrees)) return null
+  const worktrees = rows(answer.worktrees)
+  const ids = new Map(worktrees.map((worktree) => [worktree.id, panelIdOf(worktree)]))
+  return new Map(worktrees.flatMap((worktree) => {
+    const parent = ids.get(worktree.parentWorktreeId)
+    return parent ? [[panelIdOf(worktree), parent] as const] : []
+  }))
+}
 
 /** Orca's records of parents: `workspaces` by the child's workspace key, for both kinds of parent; `worktrees` by the child's id, the links between two worktrees, which Orca copies to the first. */
 type Links = { workspaces: Raw; worktrees: Raw }
