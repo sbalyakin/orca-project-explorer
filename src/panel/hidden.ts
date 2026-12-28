@@ -1,7 +1,7 @@
 // Hidden projects section: pure state helpers, splitting, header attention and reveal. No DOM.
 import { isOpenable, type Attention, type GroupNode, type TreeNode, type WorkspaceNode } from '../types'
 import { buildFavoritesSection, canonicalKey, excludeFavorites, excludeKeys } from './favorites'
-import { groupKey, type UserGroup } from './groups'
+import { groupKey, isUserGroupKey, type UserGroup } from './groups'
 import { pathTo, projectsOf, strongestBelow } from './rows'
 import type { RowNode } from './tab-rows'
 
@@ -38,6 +38,18 @@ export function parseHidden(stored: unknown): string[] {
     result.push(key)
   }
   return result
+}
+
+/** Everything hidden: the projects hidden in Orca, as the tree says, and the user groups among `keys`, which only the plugin knows. */
+export function hiddenKeys(nodes: readonly TreeNode[], keys: readonly string[]): string[] {
+  return [...projectsOf(nodes).filter((project) => project.hidden).map((project) => project.key), ...keys.filter(isUserGroupKey)]
+}
+
+/** The projects to hide or show in Orca, so that `next` is hidden instead of `before`; one absent from the tree is left alone. */
+export function hiddenChanges(nodes: readonly TreeNode[], before: readonly string[], next: readonly string[]): { workspaceId: string; hidden: boolean }[] {
+  return projectsOf(nodes)
+    .filter(({ key }) => before.includes(key) !== next.includes(key))
+    .map(({ key, workspaceId }) => ({ workspaceId, hidden: next.includes(key) }))
 }
 
 /** Parses stored collapsed keys; defaults to hiding the Hidden section on first run (no stored state). */

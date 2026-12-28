@@ -49,7 +49,7 @@ const row = (page, key) => page.locator(`.row[data-key="${key}"]`)
 const COVER = { storage: { 'display:v1': { detail: 'message' }, 'favorites:v1': ['ai-copilot', 'orca-project-explorer'].map(demo), 'groups:v1': GROUPS } }
 
 /**
- * `replies`: worker answers of its own, over `REPLIES`. `storage`: the saved settings the scene starts with. `current`: the open workspace. `steps`: what the user does before the picture.
+ * `replies`: worker answers of its own, over `REPLIES`. `hidden`: the projects hidden in Orca. `storage`: the saved settings the scene starts with. `current`: the open workspace. `steps`: what the user does before the picture.
  * `size` and `shotWidth`: the panel in its own pixels and its width on the slide, when the usual narrow panel is not enough.
  */
 const SCENES = [
@@ -110,7 +110,8 @@ const SCENES = [
       'Drop one project onto another to start a new group',
       'Move projects you rarely open to the Hidden section'
     ],
-    storage: { 'groups:v1': GROUPS, 'hidden:v1': [demo('docs-site')], collapsed: [demo('web-platform')] },
+    hidden: [demo('docs-site')],
+    storage: { 'groups:v1': GROUPS, collapsed: [demo('web-platform')] },
     steps: async (page) => {
       const from = await rowRect(page, demo('ai-copilot'))
       await page.mouse.move(from.left + 60, from.top + from.height / 2)
@@ -308,8 +309,8 @@ async function toWebp(page, png) {
 }
 
 /** The panel in the state of the scene, as a PNG data URI; `draw` gets it with a function that saves a page of HTML as an image. */
-async function shoot({ replies, storage, steps, current, size = { width: 400, height: 638 } }, theme, draw) {
-  const { page, errors, close } = await openPanel({ theme, ...size, scale: 3, replies: { ...REPLIES, ...replies }, storage: structuredClone(storage) })
+async function shoot({ replies, hidden, storage, steps, current, size = { width: 400, height: 638 } }, theme, draw) {
+  const { page, errors, close } = await openPanel({ theme, ...size, scale: 3, replies: { ...REPLIES, ...replies }, hidden, storage: structuredClone(storage) })
   try {
     page.setDefaultTimeout(WAIT.timeout)
     await page.waitForFunction(() => window.panelTest.storage['texts:v1'], null, WAIT)

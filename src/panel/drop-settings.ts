@@ -19,6 +19,8 @@ export type Arrangement = {
 export type Dragged = Pick<DragSource, 'container' | 'canReorder'> & {
   /** The loaded tree: a project's row lacks the worktrees shown in Favorites, and hiding it must find them. */
   nodes: readonly TreeNode[]
+  /** The hidden group the project was in when it was dropped. */
+  hiddenGroup: UserGroup | undefined
 }
 
 /** An action that changes settings by itself; `create-group` first asks for a name. */
@@ -57,7 +59,7 @@ function arrange(
     case 'hide-project':
       return hideWithGroups(hidden, favorites, groups, dragged.nodes, action.key)
     case 'unhide-project': {
-      const next = unhideWithGroups(hidden, groups, action.key)
+      const next = unhideWithGroups(hidden, groups, action.key, dragged.hiddenGroup)
       return { hidden: next.hidden, groups: next.groups }
     }
     case 'reorder-projects': {

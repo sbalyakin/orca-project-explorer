@@ -95,19 +95,19 @@ export type ProjectGroupMenu = {
 
 /**
  * Decides which group items a project row menu shows and which target groups `Move to group` lists:
- * a group with none of its projects in `loadedProjectKeys` is not drawn, so it is not offered.
+ * a group with none of its projects in `shownProjectKeys` is not drawn, so it is not offered.
  */
 export function projectGroupMenu(
   groups: readonly UserGroup[],
   projectKey: string,
   groupMode: 'folder' | 'status' | 'none',
-  loadedProjectKeys: ReadonlySet<string>
+  shownProjectKeys: ReadonlySet<string>
 ): ProjectGroupMenu {
   if (groupMode !== 'none') {
     return { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
   }
   const current = groupOfProject(groups, projectKey)
-  const drawn = groups.filter((group) => group.projects.some((key) => loadedProjectKeys.has(key)))
+  const drawn = groups.filter((group) => group.projects.some((key) => shownProjectKeys.has(key)))
   if (current) {
     return {
       showNewGroup: false,
@@ -314,24 +314,28 @@ export function hideWithGroups(
   return next.favorites.length !== favorites.length ? next : { hidden: next.hidden }
 }
 
+/** The hidden group that holds the project `key`. */
+export function hiddenGroupOf(hidden: readonly string[], groups: readonly UserGroup[], key: string): UserGroup | undefined {
+  const group = groupOfProject(groups, key)
+  return group && hidden.includes(groupKey(group.id)) ? group : undefined
+}
+
 /**
- * Unhides `key`: if `key` is a project inside a hidden group, removes it from that group
- * (and removes the group's key from `hidden` if that empties and deletes the group);
+ * Unhides `key`: a project still in `from`, the hidden group it was in when the person unhid it, leaves that group
+ * (and the group's key leaves `hidden` if that empties and deletes the group);
  * otherwise removes `key` directly from `hidden`.
  */
 export function unhideWithGroups(
   hidden: readonly string[],
   groups: readonly UserGroup[],
-  key: string
+  key: string,
+  from: UserGroup | undefined
 ): { hidden: string[]; groups: UserGroup[]; groupsChanged: boolean } {
   const canonical = canonicalHiddenKey(key)
-  if (!isUserGroupKey(canonical)) {
-    const group = groupOfProject(groups, canonical)
-    if (group && hidden.includes(groupKey(group.id))) {
-      const nextGroups = removeProjectFromGroup(groups, canonical)
-      const nextHidden = syncGroupKeys(hidden, nextGroups, canonical)
-      return { hidden: nextHidden, groups: nextGroups, groupsChanged: true }
-    }
+  if (from && groupOfProject(groups, canonical)?.id === from.id) {
+    const nextGroups = removeProjectFromGroup(groups, canonical)
+    const nextHidden = syncGroupKeys(hidden, nextGroups, canonical)
+    return { hidden: nextHidden, groups: nextGroups, groupsChanged: true }
   }
   return { hidden: hidden.filter((item) => item !== canonical), groups: [...groups], groupsChanged: false }
 }
@@ -375,10 +379,12 @@ export type UngroupState = {
 /**
  * Deletes `groupId` and leaves its projects in the section where the group was:
  * `Favorites` (at the group's position), `Hidden`, or `Projects` (expanding its slot in `manualOrder.flat`).
+ * A hidden group stays for its projects not in `loaded`: Orca cannot be asked to hide them, so only the group keeps them hidden.
  */
 export function ungroup(
   state: UngroupState,
-  groupId: string
+  groupId: string,
+  loaded: ReadonlySet<string>
 ): { groups: UserGroup[]; favorites: string[]; hidden: string[]; manualOrder: ManualOrder } {
   const group = state.groups.find((item) => item.id === groupId)
   if (!group) {
@@ -390,15 +396,18 @@ export function ungroup(
     }
   }
   const gKey = groupKey(groupId)
-  const groups = state.groups.filter((item) => item.id !== groupId)
+  const absent = state.hidden.includes(gKey) ? group.projects.filter((key) => !loaded.has(key)) : []
+  const groups = state.groups.flatMap((item) => (item.id !== groupId ? [item] : absent.length > 0 ? [{ ...item, projects: absent }] : []))
+  /** What takes the group's place in a list. */
+  const freed = [...(absent.length > 0 ? [gKey] : []), ...group.projects.filter((key) => !absent.includes(key))]
   const favorites = state.favorites.includes(gKey)
-    ? replaceOneWithMany(state.favorites, gKey, group.projects)
+    ? replaceOneWithMany(state.favorites, gKey, freed)
     : [...state.favorites]
   const hidden = state.hidden.includes(gKey)
-    ? replaceOneWithMany(state.hidden, gKey, group.projects)
+    ? replaceOneWithMany(state.hidden, gKey, freed)
     : [...state.hidden]
   const flat = state.manualOrder.flat.includes(gKey)
-    ? replaceOneWithManyAtSlot(state.manualOrder.flat, gKey, group.projects)
+    ? replaceOneWithManyAtSlot(state.manualOrder.flat, gKey, freed)
     : [...state.manualOrder.flat]
   return {
     groups,

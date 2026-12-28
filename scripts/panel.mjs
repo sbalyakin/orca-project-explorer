@@ -65,6 +65,14 @@ function standInHost({ replies, storage }) {
     ;(handlers[name] ??= []).push(handler)
     return { dispose: () => handlers[name].splice(handlers[name].indexOf(handler), 1) }
   }
+  const setHidden = ({ workspaceId, hidden }) => {
+    const mark = (nodes) =>
+      nodes.map((node) => {
+        const { hidden: was, ...rest } = { ...node, children: mark(node.children) }
+        return (node.key === workspaceId ? hidden : was) ? { ...rest, hidden: true } : rest
+      })
+    for (const name of ['tree.load', 'tree.status']) replies[name] = { ...replies[name], nodes: mark(replies[name].nodes) }
+  }
   window.panelTest = { calls: [], replies, storage, emit: (name, payload) => (handlers[name] ?? []).forEach((handler) => handler(payload)) }
   window.orca = {
     on,
@@ -72,6 +80,8 @@ function standInHost({ replies, storage }) {
       on,
       request: async (name, input) => {
         window.panelTest.calls.push([name, structuredClone(input ?? null)])
+        // Orca keeps what is hidden, so the next trees must say it.
+        if (name === 'project.setHidden') setHidden(input)
         return structuredClone(window.panelTest.replies[name] ?? null)
       }
     },
@@ -85,14 +95,21 @@ function standInHost({ replies, storage }) {
 
 /**
  * Opens the panel. `replies`: the worker's answer per request name (`src/protocol.ts`), over the demo tree, its menu states and no tabs;
- * a request without one gets `null`. `storage`: saved settings, for example `{ 'display:v1': { density: 'compact' } }`.
+ * a request without one gets `null`. `hidden`: keys of the demo projects hidden in Orca. `storage`: saved settings, for example `{ 'display:v1': { density: 'compact' } }`.
  * Returns Playwright's `page`, `errors` (page errors) and `close()`. In the page, `panelTest` has `calls` ([name, input]),
  * `replies` and `storage` (both can be changed between steps) and `emit(event, payload)` for host events.
  */
-export async function openPanel({ theme = 'dark', width = 360, height = 700, scale = 2, replies = {}, storage = {}, context = {} } = {}) {
+export async function openPanel({ theme = 'dark', width = 360, height = 700, scale = 2, replies = {}, hidden = [], storage = {}, context = {} } = {}) {
   const { chromium } = tools()
   const { demoMenuState, demoTree } = await import(join(ROOT, 'src', 'demo.ts'))
   const tree = demoTree()
+  const hide = (nodes) => {
+    for (const node of nodes) {
+      if (hidden.includes(node.key)) node.hidden = true
+      hide(node.children)
+    }
+  }
+  hide(tree.nodes)
   const script = await bundle('src', 'panel', 'main.ts')
   const colors = Object.entries(COLORS[theme]).map(([name, value]) => `--orca-${name}:${value}`).join(';')
   const head = readFileSync(join(ROOT, 'src', 'panel', 'index.html'), 'utf8').replace('./main.ts', './main.js')

@@ -16,7 +16,7 @@ import { rowMenus } from './row-menus'
 import { projectsDragOptions } from './drag-drop'
 import { FAVORITES_SECTION_KEY, canonicalKey, parseFavorites, toggleFavorite } from './favorites'
 import { GROUPS_STORAGE_KEY, groupOfProject, isUserGroupKey, parseGroups, removeProjectFromGroup, syncGroupKeys, type UserGroup } from './groups'
-import { HIDDEN_SECTION_KEY, hiddenHeaderAttention, isHiddenCopy, parseCollapsed, parseHidden, resolveReveal, splitSections } from './hidden'
+import { HIDDEN_SECTION_KEY, hiddenChanges, hiddenHeaderAttention, hiddenKeys, isHiddenCopy, parseCollapsed, parseHidden, resolveReveal, splitSections } from './hidden'
 import { glintTicks } from './layout'
 import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, type ManualOrder } from './manual-order'
 import { allCollapsed, filterNodes, foldKey, keepLooks, navigate, rowMarksOnly, setFolded, toggleAllCollapsed, visibleRows, type NavKey, type Row, type RowMarks } from './rows'
@@ -52,6 +52,7 @@ type State = RowMarks & {
   display: DisplayOptions
   manualOrder: ManualOrder
   favorites: readonly string[]
+  /** Projects hidden in Orca and user groups hidden here; only the groups are saved. */
   hidden: readonly string[]
   groups: readonly UserGroup[]
 }
@@ -474,12 +475,54 @@ function setState(next: Partial<State>, scrollToSelected = false): void {
   }
 }
 
-/** The one way for an action to change settings: draws all of `patch` at once and writes exactly its keys, so pass only what changes. */
-function saveSettings(patch: Partial<Settings>): void {
+/**
+ * The one way for an action to change settings: draws all of `patch` at once and writes exactly its keys, so pass only what changes.
+ * Projects are hidden in Orca, and that comes first: when Orca refuses, a project keeps its group and its place in Favorites.
+ * A patch that may hide or show a project is a function: it is made again once Orca has agreed, over what was changed meanwhile.
+ * Ends once Orca has answered, also when it refused.
+ */
+async function saveSettings(patch: Partial<Settings> | ((now: Settings) => Partial<Settings>)): Promise<void> {
   if (!settingsWritable(state.settings)) return
+  const make = typeof patch === 'function' ? patch : () => patch
+  const first = make(state)
+  const nodes = state.tree?.nodes ?? []
+  const before = state.hidden
+  const wanted = first.hidden ?? before
+  const changes = hiddenChanges(nodes, before, wanted)
+  if (changes.length === 0) return writeSettings(first)
+  /** Waits for every answer, then gives the first refusal. */
+  const ask = async (asked: typeof changes) => {
+    const answers = await Promise.allSettled(asked.map((change) => orca.plugin.request('project.setHidden', change)))
+    return answers.find((answer) => answer.status === 'rejected')
+  }
+  await run(async () => {
+    const refused = await ask(changes)
+    if (refused) {
+      // All or nothing: a project hidden alone would not come back with its group. Also those refused: one that ran out of time may be done.
+      const left = await ask(changes.map((change) => ({ ...change, hidden: !change.hidden })))
+      // A read meanwhile may have listed them as changed, and the same action again would then ask Orca for nothing. The next read is drawn in any case.
+      const changed = (key: string) => !isUserGroupKey(key) && before.includes(key) !== wanted.includes(key)
+      setState({ hidden: [...state.hidden.filter((key) => !changed(key)), ...before.filter(changed)], treeSignature: '' })
+      throw left ? new Error(`${errorText(refused.reason)} (some projects may stay hidden in Orca)`) : refused.reason
+    }
+    const next = make(state)
+    // What the person took back meanwhile, as by `Unhide` in a group that is being ungrouped.
+    const takenBack = hiddenChanges(nodes, wanted, next.hidden ?? state.hidden).filter(({ workspaceId }) => changes.some((change) => change.workspaceId === workspaceId))
+    writeSettings(next)
+    // The next read is drawn even if it equals the tree on screen: Orca may have changed the project back by then.
+    state = { ...state, treeSignature: '' }
+    const kept = await ask(takenBack)
+    if (kept) throw kept.reason
+  }, changes[0].hidden ? 'Hiding…' : 'Unhiding…')
+  void reload()
+}
+
+function writeSettings(patch: Partial<Settings>): void {
+  const groupsBefore = state.hidden.filter(isUserGroupKey)
   setState(patch)
   for (const name of Object.keys(patch) as (keyof Settings)[]) {
-    const value = state[name]
+    const value = name === 'hidden' ? state.hidden.filter(isUserGroupKey) : state[name]
+    if (name === 'hidden' && String(value) === String(groupsBefore)) continue
     // A set cannot be stored, and the lists are read-only here: both go as plain arrays.
     orca.storage.set(SETTING_KEYS[name], Symbol.iterator in value ? [...value] : value).catch(flash)
   }
@@ -679,7 +722,7 @@ const { request: loadTree, poll: pollTree } = treeReader({
   },
   current: () => state.treeSignature,
   draw: (tree, signature, timed) => {
-    setState({ tree, treeSignature: signature, error: null })
+    setState({ tree, treeSignature: signature, error: null, hidden: hiddenKeys(tree.nodes, state.hidden) })
     // The cache is optional: a tree past the 256 KiB storage limit is not kept, nor is an older one.
     if (!lastLoaded?.looksPending) orca.storage.set(TREE_KEY, tree).catch(() => orca.storage.delete(TREE_KEY).catch(() => {}))
     // A timed read never moves the selection.
@@ -1070,16 +1113,17 @@ async function loadSettings(): Promise<void> {
     applySidebar()
     const cachedAgents = parseStoredAgents(storedAgents)
     const loadedEarly = state.tree !== null
+    // A load that finished during the retries is newer than the cache.
+    const cached = loadedEarly ? {} : cachedTree(tree)
     setState({
       collapsed: parseCollapsed(stored),
       display: parseDisplay(display),
       manualOrder: parseManualOrder(manualOrder),
       favorites: parseFavorites(storedFavorites),
-      hidden: parseHidden(storedHidden),
+      hidden: hiddenKeys((state.tree ?? cached.tree)?.nodes ?? [], parseHidden(storedHidden)),
       groups: parseGroups(storedGroups),
       ...(cachedAgents ? { agents: cachedAgents } : {}),
-      // A load that finished during the retries is newer than the cache.
-      ...(state.tree ? {} : cachedTree(tree)),
+      ...cached,
       settings: 'ready'
     })
     // `reload` reveals only when the tree changes, and a fresh tree usually equals the cached one.

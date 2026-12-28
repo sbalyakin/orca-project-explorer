@@ -13,6 +13,7 @@ import {
   editGroup,
   groupIdFromKey,
   groupKey,
+  hiddenGroupOf,
   hideWithGroups,
   moveProjectToGroup,
   removeProjectFromGroupWithFavorites,
@@ -42,7 +43,7 @@ export type RowMenusPanel = {
   treeEl: HTMLElement
   state: () => MenuSettings & Pick<RowMarks, 'selectedKey' | 'currentWorkspaceId'> & { tree: ProjectTree | null; agents: readonly InstalledAgent[] }
   setState: (marks: Partial<RowMarks>) => void
-  saveSettings: (patch: Partial<MenuSettings>) => void
+  saveSettings: (patch: Partial<MenuSettings> | ((now: MenuSettings) => Partial<MenuSettings>)) => Promise<void>
   /** What the `Projects` section draws. */
   projectsNodes: () => TreeNode[]
   /** The row on screen with this key. */
@@ -1050,20 +1051,32 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     if (next) saveSettings({ groups: next })
   }
 
+  /** The groups whose ungrouping waits for Orca. */
+  const ungrouping = new Set<string>()
+
   function ungroupId(groupId: string): void {
-    const { groups, favorites, hidden, manualOrder } = state()
-    const next = ungroup({ groups, favorites, hidden, manualOrder }, groupId)
-    saveSettings({ groups: next.groups, favorites: next.favorites, hidden: next.hidden, manualOrder: next.manualOrder })
+    // A second one would find the group gone and take its projects for shown by the person.
+    if (ungrouping.has(groupId)) return
+    ungrouping.add(groupId)
+    // Read once: only the projects in the tree now are hidden in Orca, also when another one comes back before it answers.
+    const { tree, groups, hidden } = state()
+    const loaded = new Set(projectsOf(tree?.nodes ?? []).map((project) => project.key))
+    // A timed read may list these as hidden before Orca answers; only the group, if still hidden, decides whether they stay so.
+    const shown = groups.find(({ id }) => id === groupId)?.projects.filter((key) => !hidden.includes(key)) ?? []
+    void saveSettings((now) => ungroup({ ...now, hidden: now.hidden.filter((key) => !shown.includes(key)) }, groupId, loaded)).finally(() => ungrouping.delete(groupId))
   }
 
   function hideProjectKey(key: string): void {
-    const { hidden, favorites, groups, tree } = state()
-    saveSettings(hideWithGroups(hidden, favorites, groups, tree?.nodes ?? [], key))
+    const nodes = state().tree?.nodes ?? []
+    saveSettings(({ hidden, favorites, groups }) => hideWithGroups(hidden, favorites, groups, nodes, key))
   }
 
   function unhideProjectKey(key: string): void {
-    const next = unhideWithGroups(state().hidden, state().groups, key)
-    saveSettings({ hidden: next.hidden, ...(next.groupsChanged ? { groups: next.groups } : {}) })
+    const from = hiddenGroupOf(state().hidden, state().groups, key)
+    saveSettings(({ hidden, groups }) => {
+      const next = unhideWithGroups(hidden, groups, key, from)
+      return { hidden: next.hidden, ...(next.groupsChanged ? { groups: next.groups } : {}) }
+    })
   }
 
   function showProjectSettings(anchor: HTMLElement): void {

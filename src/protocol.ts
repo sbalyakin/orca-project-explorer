@@ -7,6 +7,8 @@ declare module 'orca' {
     'tree.load': { output: ProjectTree }
     /** The same tree for the panel's timer: icons and colours come from memory, so it starts no CLI. */
     'tree.status': { output: ProjectTree }
+    /** Hides the project of this workspace in Orca, or shows it again. */
+    'project.setHidden': { input: { workspaceId: string; hidden: boolean }; output: { ok: true } }
     /** Shows a workspace, as clicking it in Orca's own sidebar does. */
     'workspace.open': { input: { workspaceId: string }; output: { opened: true } }
     /** Renames a workspace in Orca's sidebar; the answer is the name Orca kept. */

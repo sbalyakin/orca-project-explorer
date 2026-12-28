@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Drags rows of the real panel in headless Chromium and checks what is drawn and saved.
 //   node scripts/drag-scenario.mjs     exits 1 on a difference or a page error, naming each failed case
-import { demo, frames, rect, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
+import { answerHidden, demo, frames, holdHidden, rect, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
 
 /** Listed directly in `Projects`; `web-platform` is open, with its three worktree rows under it. */
 const ORDER = ['web-platform', 'api-gateway', 'analytics-db', 'design-system', 'mobile-app', 'tiny-router', 'cli-tools', 'ai-copilot', 'docs-site', 'orca-project-explorer'].map(demo)
@@ -13,6 +13,8 @@ const TEAM = { id: 'team', name: 'Team', projects: ['demo:docs-site'] }
 const CLEAN = { lines: [], into: [], hints: [], lit: [], revealed: [], faded: [], chips: [], grabbing: false }
 
 const opened = (page) => page.evaluate(() => window.panelTest.calls.filter(([name]) => name === 'workspace.open').map(([, input]) => input.workspaceId))
+/** Which projects the panel asked Orca to hide (true) or show. */
+const hiddenInOrca = (page) => page.evaluate(() => window.panelTest.calls.filter(([name]) => name === 'project.setHidden').map(([, { workspaceId, hidden }]) => [workspaceId, hidden]))
 const scrollTop = (page) => page.locator('.scroll').evaluate((list) => list.scrollTop)
 
 /** Everything a drag draws. A line counts only when its pseudo-element is really there; `left` is where it starts. */
@@ -223,7 +225,8 @@ const CASES = [
     await overSection(page, 'hidden')
     same((await marks(page)).lit, ['hidden-section'], 'Hidden is lit')
     await dropHere(page)
-    same(await saved(page), [['hidden:v1', ['demo:mobile-app']]], 'the saved hidden projects')
+    await page.locator('.hidden-section .section-count', { hasText: '1' }).waitFor(WAIT)
+    same([await hiddenInOrca(page), await saved(page)], [[['demo:mobile-app', true]], []], 'what is asked and saved')
     same((await rowKeys(page, 'projects')).includes('demo:mobile-app'), false, 'the project is still in Projects')
   }],
 
@@ -284,14 +287,15 @@ const CASES = [
     same([await outline(page, 'fav'), await outline(page, 'hidden'), (await outline(page))[0]], [[], ['Pair', '  ai-copilot', '  docs-site', 'Solo', '  cli-tools'], 'web-platform'], 'the three sections')
   }],
 
-  ['drop out of Hidden', { storage: { ...GROUPED, 'hidden:v1': ['demo:mobile-app', 'group:solo'] } }, async (page) => {
+  ['drop out of Hidden', { hidden: ['demo:mobile-app'], storage: { ...GROUPED, 'hidden:v1': ['group:solo'] } }, async (page) => {
     await grab(page, 'hidden:demo:mobile-app')
     await over(page, 'demo:design-system', 0.5)
     same([(await marks(page)).lit, (await marks(page)).hints], [['projects-section'], []], 'what is lit')
     await dropHere(page)
-    same(await saved(page), [['hidden:v1', ['group:solo']]], 'the saved hidden')
+    await page.locator('.row[data-key="demo:mobile-app"]').waitFor(WAIT)
+    same([await hiddenInOrca(page), await saved(page)], [[['demo:mobile-app', false]], []], 'what is asked and saved')
     await dropOn(page, 'hidden:group:solo', 'demo:design-system', 0.5)
-    same((await saved(page)).slice(1), [['hidden:v1', []]], 'the saved hidden after the group')
+    same(await saved(page), [['hidden:v1', []]], 'the saved hidden after the group')
     same((await outline(page)).includes('  cli-tools'), true, 'the project is back in its group')
   }],
 
@@ -349,13 +353,36 @@ const CASES = [
     same(await saved(page), [['manualOrder:v1', { folder: ['orca-project-explorer', 'tiny-router', 'cli-tools'].map(demo), flat: ORDER }]], 'the saved order')
   }],
 
-  ['a project dropped on Hidden leaves its group and Favorites, with its worktrees', { storage: { ...GROUPED, 'favorites:v1': ['demo:web-platform:auth', 'demo:tiny-router', 'demo:docs-site'], 'hidden:v1': ['demo:mobile-app'] } }, async (page) => {
+  ['a project dropped on Hidden leaves its group and Favorites, with its worktrees', { hidden: ['demo:mobile-app'], storage: { ...GROUPED, 'favorites:v1': ['demo:web-platform:auth', 'demo:tiny-router', 'demo:docs-site'] } }, async (page) => {
     await dropOn(page, 'demo:web-platform', 'hidden:demo:mobile-app', 0.5)
-    same(await settings(page), { 'hidden:v1': ['demo:mobile-app', 'demo:web-platform'], 'favorites:v1': ['demo:tiny-router', 'demo:docs-site'] }, 'what is saved for a project with a favorite worktree')
+    await page.locator('.row[data-key="hidden:demo:web-platform"]').waitFor(WAIT)
+    same(await hiddenInOrca(page), [['demo:web-platform', true]], 'what is asked')
+    same(await settings(page), { 'favorites:v1': ['demo:tiny-router', 'demo:docs-site'] }, 'what is saved for a project with a favorite worktree')
     await dropOn(page, 'demo:cli-tools', 'hidden:demo:mobile-app', 0.5)
+    await page.locator('.row[data-key="hidden:demo:cli-tools"]').waitFor(WAIT)
     same((await settings(page))['groups:v1'], [PAIR], 'the groups without the emptied one')
     await dropOn(page, 'group:pair', 'hidden:demo:mobile-app', 0.5)
     same((await settings(page))['favorites:v1'], ['demo:tiny-router'], 'the saved favorites after a drop of a group')
+  }],
+
+  ['a group dropped on Hidden while a dropped project waits for Orca stays hidden', { hidden: ['demo:mobile-app'], storage: GROUPED }, async (page) => {
+    await holdHidden(page)
+    await dropOn(page, 'demo:web-platform', 'hidden:demo:mobile-app', 0.5)
+    await dropOn(page, 'group:pair', 'hidden:demo:mobile-app', 0.5)
+    same([await hiddenInOrca(page), await saved(page)], [[['demo:web-platform', true]], [['hidden:v1', ['group:pair']]]], 'what is asked and saved before the answer')
+    await answerHidden(page)
+    await page.locator('.row[data-key="hidden:demo:web-platform"]').waitFor(WAIT)
+    same(await saved(page), [['hidden:v1', ['group:pair']]], 'what is saved after it')
+  }],
+
+  ['a project dragged out of Hidden stays in its group when the group is hidden before Orca answers', { hidden: ['demo:mobile-app', 'demo:docs-site'], storage: GROUPED }, async (page) => {
+    await holdHidden(page)
+    await dropOn(page, 'hidden:demo:docs-site', 'demo:design-system', 0.5)
+    await dropOn(page, 'group:pair', 'hidden:demo:mobile-app', 0.5)
+    same([await hiddenInOrca(page), await saved(page)], [[['demo:docs-site', false]], [['hidden:v1', ['group:pair']]]], 'what is asked and saved before the answer')
+    await answerHidden(page)
+    await page.waitForFunction(() => document.querySelector('.footer').hidden, null, WAIT)
+    same(await saved(page), [['hidden:v1', ['group:pair']]], 'what is saved after it')
   }],
 
   ['only projects, groups and favorites can be dragged, and nothing while the list is filtered', { storage: { ...GROUPED, 'hidden:v1': ['group:solo'], 'display:v1': { group: 'folder' } }, height: 900 }, async (page) => {

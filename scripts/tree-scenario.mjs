@@ -137,7 +137,7 @@ const CASES = [
     same((await outline(page)).slice(-3), ['~/work/backend', '  analytics-db', '  api-gateway'], 'the end of Projects')
   }],
 
-  ['Hidden starts folded with the strongest mark below it, and opens to a list by name with its groups', { storage: { 'hidden:v1': [ROUTER, COPILOT, 'group:team'], 'favorites:v1': [COPILOT], 'groups:v1': [TEAM] } }, async (page) => {
+  ['Hidden starts folded with the strongest mark below it, and opens to a list by name with its groups', { hidden: [ROUTER, COPILOT], storage: { 'hidden:v1': ['group:team'], 'favorites:v1': [COPILOT], 'groups:v1': [TEAM] } }, async (page) => {
     const header = page.locator('.hidden-section .header')
     same([await outline(page, 'hidden'), await header.locator('.section-count').textContent()], [[], '3'], 'its rows and count')
     same(await header.locator('.hidden-status > *').count(), 1, 'the marks of the folded header')
@@ -148,7 +148,27 @@ const CASES = [
     same(await colour(page, 'hidden:group:team'), RED, 'the colour of the group')
   }],
 
-  ['the filter keeps matches with all above and below them, in every section', { storage: { 'display:v1': FOLDERS, collapsed: ['g/~/work'], 'favorites:v1': [AUTH], 'hidden:v1': [DOCS] } }, async (page) => {
+  ['a project hidden in Orca leaves its group and Favorites at the next timed read, and is back in both once Orca shows it', shown({}, { 'groups:v1': [TEAM], 'favorites:v1': [CLI] }), async (page) => {
+    const all = async () => [await outline(page, 'fav'), (await outline(page)).filter((name) => /Team|docs-site|api-gateway/.test(name)), await outline(page, 'hidden')]
+    const before = await all()
+    same(before, [['cli-tools'], ['Team', '  api-gateway', '  docs-site'], []], 'the sections')
+    const inOrca = (hidden) =>
+      page.evaluate(([keys, hidden]) => {
+        const { replies } = window.panelTest
+        const mark = (nodes) => nodes.map(({ hidden: was, ...node }) => ({ ...node, ...((keys.includes(node.key) ? hidden : was) ? { hidden: true } : {}), children: mark(node.children) }))
+        // Only what the timer reads: nothing else tells the panel.
+        replies['tree.status'] = { nodes: mark(replies['tree.status'].nodes) }
+      }, [[DOCS, CLI], hidden])
+    await inOrca(true)
+    await row(page, `hidden:${DOCS}`).waitFor({ timeout: 8000 })
+    same(await all(), [[], ['Team', '  api-gateway'], ['cli-tools', 'docs-site']], 'the sections once Orca hides them')
+    await inOrca(false)
+    await row(page, `hidden:${DOCS}`).waitFor({ state: 'detached', timeout: 8000 })
+    same(await all(), before, 'the sections once Orca shows them')
+    same(await saved(page), [], 'what is saved')
+  }],
+
+  ['the filter keeps matches with all above and below them, in every section', { hidden: [DOCS], storage: { 'display:v1': FOLDERS, collapsed: ['g/~/work'], 'favorites:v1': [AUTH] } }, async (page) => {
     const search = page.locator('input').first()
     await search.fill(' GATE ')
     same(await outline(page), ['~/work', '  backend', '    api-gateway'], 'a match in a folded folder')
@@ -200,7 +220,7 @@ const CASES = [
     same((await outline(page)).slice(0, 8), ['~/labs', '  ai-copilot', '  docs-site', '~/oss', '  cli-tools', '  orca-project-explorer', '  tiny-router', '    Chat'], 'Projects opened')
   }],
 
-  ['the workspace opened in Orca is shown: folds open above it, Favorites first, never in Hidden', { storage: { 'display:v1': FOLDERS, collapsed: ['g/~/work', 'g/~/work/backend', 'g/~/oss', 'section:hidden', 'section:favorites'], 'favorites:v1': [CLI], 'hidden:v1': [DOCS] } }, async (page) => {
+  ['the workspace opened in Orca is shown: folds open above it, Favorites first, never in Hidden', { hidden: [DOCS], storage: { 'display:v1': FOLDERS, collapsed: ['g/~/work', 'g/~/work/backend', 'g/~/oss', 'section:hidden', 'section:favorites'], 'favorites:v1': [CLI] } }, async (page) => {
     await focusOn(page, GATEWAY)
     same([await chosenByKeys(page), await outline(page)], [[GATEWAY], ['~/labs', '  ai-copilot', '~/oss +', '~/work', '  backend', '    analytics-db', '    api-gateway', '  clients', '    design-system', '    mobile-app', ...WEB_ROWS.map((name) => `  ${name}`)]], 'a workspace in a folded folder')
     await focusOn(page, CLI)
@@ -215,7 +235,7 @@ const CASES = [
     same(await chosenByKeys(page), [], 'the selected row after the next read of the tree: the switch from before is forgotten')
   }],
 
-  ['a project absent from the tree returns to its group, Favorites and Hidden', shown({ sort: 'manual' }, { 'groups:v1': [TEAM], 'favorites:v1': [CLI, AUTH, MOBILE], 'hidden:v1': [ROUTER], 'manualOrder:v1': { folder: [], flat: [DESIGN, 'group:team', COPILOT] } }), async (page) => {
+  ['a project absent from the tree returns to its group, Favorites and Hidden', { hidden: [ROUTER], ...shown({ sort: 'manual' }, { 'groups:v1': [TEAM], 'favorites:v1': [CLI, AUTH, MOBILE], 'manualOrder:v1': { folder: [], flat: [DESIGN, 'group:team', COPILOT] } }) }, async (page) => {
     const all = async () => [await outline(page, 'fav'), await outline(page), await outline(page, 'hidden')]
     const before = await all()
     same(before, [['cli-tools', 'feature/oauth-pkce', 'mobile-app'], ['design-system', 'Team', '  api-gateway', '  docs-site', 'ai-copilot', 'analytics-db', 'orca-project-explorer', 'web-platform', '  web-platform', '  fix/invoice-tax'], ['tiny-router']], 'the sections')

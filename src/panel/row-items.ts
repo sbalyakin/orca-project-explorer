@@ -31,7 +31,7 @@ export function rowItems(node: WorkspaceNode, parentKey: string | null, menuStat
   const isHidden = isHiddenCopy(node.key)
   const group =
     isProject && !isHidden
-      ? projectGroupMenu(groups.filter(({ id }) => !hidden.includes(groupKey(id))), node.key, groupBy, new Set(projectsOf(nodes).map(({ key }) => key)))
+      ? projectGroupMenu(groups.filter(({ id }) => !hidden.includes(groupKey(id))), node.key, groupBy, new Set(projectsOf(nodes).map(({ key }) => key).filter((key) => !hidden.includes(key))))
       : undefined
   const details: DetailsValues = { name: canRename(node) ? node.label : undefined, comment, issue, pullRequest }
   const known = local && parents

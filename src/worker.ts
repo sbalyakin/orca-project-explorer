@@ -323,12 +323,22 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, cacheTtl: () =
     return { ok: true as const }
   })
 
-  orca.panels.handle('project.remove', async ({ workspaceId }) => {
+  const projectIdOf = async (workspaceId: unknown): Promise<string> => {
     const id = requireId(workspaceId, 'workspaceId')
     const { workspaces } = await orca.host.call('workspace.list', {})
     const projectId = workspaces.find((workspace) => workspace.id === id)?.projectId
     if (!projectId) throw new Error('Orca no longer lists this project')
-    await removeProject(link, projectId)
+    return projectId
+  }
+
+  orca.panels.handle('project.remove', async ({ workspaceId }) => {
+    await removeProject(link, await projectIdOf(workspaceId))
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('project.setHidden', async ({ workspaceId, hidden }) => {
+    if (typeof hidden !== 'boolean') throw invalidParams('hidden must be a boolean')
+    await orca.host.call('project.setHidden', { projectId: await projectIdOf(workspaceId), hidden })
     return { ok: true as const }
   })
 

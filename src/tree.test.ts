@@ -32,7 +32,8 @@ test('builds the folder tree: folders first, then projects, each sorted', () => 
   const tree = buildTree(projects, workspaces, HOME)
   assert.deepEqual(labels(tree), ['/Volumes/disk/Courses', '~/Space'])
   const dev = (tree[1].children[0] as GroupNode).children
-  assert.deepEqual(labels(dev), ['projects', 'Alpha', 'zeta'])
+  assert.deepEqual(labels(dev), ['projects', 'Alpha', 'secret', 'zeta'])
+  assert.deepEqual(dev.map((node) => node.kind === 'workspace' && node.hidden), [false, undefined, true, undefined])
 })
 
 test('a project with other worktrees folds: the main checkout is its first child, then the linked ones', () => {

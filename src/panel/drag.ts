@@ -4,6 +4,7 @@ import type { ProjectTree, WorkspaceNode } from '../types'
 import type { DisplayOptions } from './display'
 import { dropBand, dropHint, dropLineDepth, dropLine, dropMovesNothing, dropOwnerIndex, lastRowUnder, resolveDropAction, sameDrop, type DragSection, type DragSource, type DrawnDrop, type DropTargetInfo } from './drag-drop'
 import { dropSettings, type Arrangement } from './drop-settings'
+import { hiddenGroupOf } from './groups'
 import { icon } from './icons'
 import { rowLayout } from './layout'
 import type { Row } from './rows'
@@ -20,11 +21,11 @@ export type RowDragPanel = {
   hidden: SectionFrame
   /** The rows on screen, in the order of their elements. */
   rows: () => readonly Row[]
-  state: () => Arrangement & { display: Pick<DisplayOptions, 'group'>; tree: ProjectTree | null }
+  state: () => Pick<Arrangement, 'hidden' | 'groups'> & { tree: ProjectTree | null }
   render: (scrollToSelected: boolean) => void
   /** Ends the selection of several workspaces: a drag moves only the pressed row. */
   clearChosen: () => void
-  save: (patch: Partial<Arrangement>) => void
+  save: (patch: (now: Arrangement & { display: Pick<DisplayOptions, 'group'> }) => Partial<Arrangement>) => void
   /** Asks for the name of a new group of `target` and the dragged project. */
   newGroup: (target: WorkspaceNode, x: number, y: number, draggedKey: string) => void
 }
@@ -379,9 +380,10 @@ export function rowDrag(panel: RowDragPanel): RowDrag {
       }
       return
     }
-    const { container, canReorder } = activeDrag
-    const state = panel.state()
-    panel.save(dropSettings(state, activeAction, { container, canReorder, nodes: state.tree?.nodes ?? [] }, rows))
+    const { key, container, canReorder } = activeDrag
+    const { tree, hidden, groups } = panel.state()
+    const dragged = { container, canReorder, nodes: tree?.nodes ?? [], hiddenGroup: hiddenGroupOf(hidden, groups, key) }
+    panel.save((now) => dropSettings(now, activeAction, dragged, rows))
   }
 
   return {

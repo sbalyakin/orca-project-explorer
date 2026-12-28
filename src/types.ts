@@ -57,6 +57,8 @@ export type WorkspaceNode = {
   linked: boolean
   /** The project's main checkout listed as the first child of a project that has other worktrees. */
   primary?: true
+  /** The project is hidden in Orca; set on the project's own row only. */
+  hidden?: true
   /** The project's icon and badge colour; set on a main checkout only. */
   icon?: ProjectIcon
   color?: string

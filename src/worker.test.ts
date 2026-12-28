@@ -396,6 +396,24 @@ test('removing a project is one internal call for the project of the workspace',
   await worker.deactivate()
 })
 
+test('hiding a project asks the host by the project of the workspace', async () => {
+  const asked: unknown[] = []
+  const h = mockHost({
+    capabilities: ['workspace:read', 'workspace:write', 'terminal:send', 'storage:own'],
+    results: {
+      'workspace.list': { workspaces: [workspace], truncated: false },
+      'project.setHidden': (params: unknown) => (asked.push(params), { hostId: 'local', hidden: true })
+    }
+  })
+  const { worker } = await mountLinked(() => '', h)
+  assert.deepEqual(await worker.request('project.setHidden', { workspaceId: 'w1', hidden: true }), { ok: true })
+  assert.deepEqual(asked, [{ projectId: 'p1', hidden: true }])
+  await assert.rejects(() => worker.request('project.setHidden', { workspaceId: 'gone', hidden: true }), /Orca no longer lists this project/)
+  await assert.rejects(() => worker.request('project.setHidden', { workspaceId: 'w1', hidden: 'yes' as never }), /hidden must be a boolean/)
+  assert.equal(asked.length, 1)
+  await worker.deactivate()
+})
+
 /** Why removing a project failed, as the panel gets it, when Orca answered the one call with this error. */
 async function removalError(error: Error): Promise<string> {
   let asked = 0

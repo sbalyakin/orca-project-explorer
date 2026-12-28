@@ -45,6 +45,23 @@ function withPageErrors(error, errors) {
 export const saved = (page) => page.evaluate(() => window.panelTest.saved)
 export const rowKeys = (page, section) => page.locator(`.${section}-section .row`).evaluateAll((rows) => rows.map((row) => row.dataset.key))
 
+/** From now on Orca hides or shows a project at once but answers only on `answerHidden`, the oldest request first; hiding the project `refused` fails at once, but only after Orca has done it, as when time runs out. */
+export const holdHidden = (page, refused) =>
+  page.evaluate((refused) => {
+    const { plugin } = window.orca
+    const { request } = plugin
+    const held = []
+    window.answerHidden = () => held.shift()()
+    plugin.request = async (name, input, options) => {
+      const answer = await request(name, input, options)
+      if (name === 'project.setHidden' && input.hidden && input.workspaceId === refused) throw new Error('Orca is away')
+      if (name === 'project.setHidden') await new Promise((done) => held.push(done))
+      return answer
+    }
+  }, refused)
+/** Fails when no request waits. */
+export const answerHidden = (page) => page.evaluate(() => window.answerHidden())
+
 export async function rect(page, selector) {
   return page.locator(selector).evaluate((el) => {
     const { left, right, top, bottom, width, height } = el.getBoundingClientRect()

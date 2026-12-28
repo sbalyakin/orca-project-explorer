@@ -11,7 +11,7 @@ Read this before you answer "can the plugin do X?" or plan a menu item that chan
 | `workspace.open` | `workspace:write` | Shows a workspace. |
 | `workspace.rename` | `workspace:write` | Name only, at most 200 characters, one line. Used by `Edit Details…`. |
 | `workspace.create` | `workspace:create` | No UI; `agent` param also needs `agent:launch`. |
-| `project.setHidden` | `workspace:write` | Hide or show a project. |
+| `project.setHidden` | `workspace:write` | `{projectId, hidden}`; hides or shows a project in Orca's sidebar. Used by `Hide` (`hidden.md`); not run live. |
 | `terminal.list` | `workspace:read` | |
 | `terminal.create`, `terminal.close` | `terminal:send` | `terminal.focus` is `workspace:write`. |
 | `terminal.read` | `terminal:read` | |
