@@ -27,6 +27,7 @@ import { agentIcon, icon, projectIcon } from './icons'
 import { buildLauncher, type LauncherChoice } from './launcher'
 import { manualOrderBucket } from './manual-order'
 import { buildChildForm, buildCloseConfirm, buildDeleteConfirm, buildDetailsForm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildSeveralMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
+import { isProjectRow } from './drag-drop'
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
 import { retry } from './retry'
@@ -354,6 +355,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
         : [])
     ]
     const menu = buildRowMenu({
+      isProject: isProjectRow(node),
       onNewTab: () => {
         popover.close()
         showWorkspaceMenu(node, x, y)

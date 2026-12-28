@@ -13,4 +13,5 @@ The rows themselves are in `tab-rows.md`; the calls behind the menu items in `ta
   - Groups and their order follow the menu of Orca's own tab (user request 2026-12-24): `Open` (as in Orca's sidebar menu of an agent, same request), mark and pin; the two copies, apart from them (user request 2026-12-24); `Close`; `Rename` and the `Tab Color` row last.
   - `Continue in terminal` was left out: no single call for it (`tab-calls.md`).
 - On hover a tab row shows a close cross where other rows show `…`; the menu opens by right click (or `Shift+F10`). The user chose the cross over `…` after seeing the live panel (2026-12-22). A tab without `Close` in its menu has no cross. The cross has no background under the pointer, unlike other buttons; only its colour changes (user request 2026-12-23).
+- A middle click on a tab row closes it as the cross does, with the same questions (user request 2026-12-28).
 - The filter does not look at tab titles (user decision): it stays a filter of projects and branches. So a filter opens folders but not tabs.

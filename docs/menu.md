@@ -4,6 +4,7 @@ What the menu of a row holds and why. The look of the new-tab menu and its flyou
 
 ## Workspace items from Orca's own menu (user request 2026-12-26)
 
+- On a project row they are behind `Main Workspace` (user request 2026-12-28). It replaces the menu, not a flyout: several of them have submenus, and there is one flyout.
 - Only on rows that open a workspace: a project that only folds has none of them. Order, with a line between groups: the plugin's own items; `Sleep`, read mark, mute; `Edit Details…`, `Pin`, `Move to Status`; `Show Window`, `Open in New Window`, `Move to Window`, `Open in`; `Open in Finder` and the copies; `Parent & Children`; the red items last.
 - `Pin`/`Unpin` is Orca's pin; the plugin's `Favorites` is separate, and neither changes the other. `Mute Notifications`/`Unmute Notifications` has Orca's icons, unlike those of the read mark. The tree shows neither state. The calls: `workspace-calls.md`.
 - `Sleep` closes what is open in the workspace, without a question, as in Orca. Absent on another host (not tried there). The call: `sleep.md`.
@@ -13,13 +14,13 @@ What the menu of a row holds and why. The look of the new-tab menu and its flyou
   - Not `Group by: Status`, which is what the agents are doing. The tree does not show the board status.
   - Picking the marked one only closes the menu: Orca would store it on a workspace that has none.
   - Moves, of one workspace or several, wait for each other, so the last choice wins. A menu opened before a move ended may mark the old status, so there the marked one is sent too.
-  - Plain labels, without Orca's coloured icons, as in the plugin's other submenus.
+  - Plain labels, without Orca's coloured icons.
 - The window items follow Orca's `window.destinations` (`windows.md`); the plugin does not work out by itself what is allowed. Absent on another host: the calls are sent with `hostId: "local"`.
   - `Show Window` only when a window other than the main one holds the workspace.
   - `Open in New Window` only when Orca allows it (`canOpenInNewWindow`).
   - `Move to Window` lists Orca's destinations by their labels and in their order, the main window among them when Orca offers it. Without destinations the item is absent.
-  - A destination Orca marks as disabled stays in the list, dimmed, so the person sees that the window exists.
-  - A refusal is told in the plugin's words, since Orca mostly gives only a code; an unknown code gets a general sentence.
+  - A disabled destination stays, dimmed, so the person sees the window exists.
+  - A refusal is in the plugin's words: Orca mostly gives only a code.
 - `Copy Name` copies the workspace's own name. A main checkout is labelled with its project's name, so the tree carries the other one as `name`.
 - `Copy Auto-Name Error` stands only on a workspace whose automatic name failed, and copies Orca's text.
 - What the items name is read when the menu opens (`workspace.menuState`), not with the tree, which is read every 5 s.

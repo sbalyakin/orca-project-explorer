@@ -27,6 +27,8 @@ export type Popover = {
   measureFlyout: (content: HTMLElement) => number
   /** The open flyout's frame, if any. */
   flyoutElement: () => HTMLElement | null
+  /** From now on the menu stands where it is now, not where it was opened: shorter content must not move it down. */
+  keepTop: () => void
 }
 
 const EDGE = FLYOUT_EDGE
@@ -54,10 +56,11 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
   frame.appendChild(content)
   document.body.appendChild(frame)
 
+  let { y } = options
   const place = (): void => {
     const { width, height } = frame.getBoundingClientRect()
     frame.style.left = `${Math.max(EDGE, Math.min(options.x, window.innerWidth - width - EDGE))}px`
-    frame.style.top = `${Math.max(EDGE, Math.min(options.y, window.innerHeight - height - EDGE))}px`
+    frame.style.top = `${Math.max(EDGE, Math.min(y, window.innerHeight - height - EDGE))}px`
   }
   place()
   const resize = new ResizeObserver(place)
@@ -152,7 +155,9 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
     if (event.key !== 'Escape' || event.isComposing) return
     event.preventDefault()
     event.stopPropagation()
+    const back = frame.querySelector<HTMLElement>('.menu-back')
     if (flyoutFrame) closeFlyout(true)
+    else if (back) back.click()
     else close()
   }
   const close = (): void => {
@@ -175,7 +180,10 @@ export function openPopover(options: { x: number; y: number; onClose: () => void
     closeFlyout: (restoreFocus) => closeFlyout(restoreFocus),
     flyoutCovers,
     measureFlyout,
-    flyoutElement: () => flyoutFrame
+    flyoutElement: () => flyoutFrame,
+    keepTop: () => {
+      y = frame.getBoundingClientRect().top
+    }
   }
   current = popover
   document.addEventListener('pointerdown', onPointerDown, true)
@@ -235,11 +243,13 @@ export type RowMenuOptions = {
   onRemoveProject?: () => void
   /** The item texts; the `+` button's menu says "Create new …". */
   labels?: { tab: string; workspace: string }
+  /** A project row: the items of its workspace stand behind `Main Workspace`. */
+  isProject?: boolean
 }
 
 /** The menu of a project or worktree row: plain items, laid out like Orca's popup menu. */
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
-  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, moveToStatus, onShowWindow, onOpenInNewWindow, moveToWindow, openIn, onReveal, onCopyPath, onCopyName, onCopyRenameError, parentAndChildren, onDelete, onRemoveProject } = options
+  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, moveToStatus, onShowWindow, onOpenInNewWindow, moveToWindow, openIn, onReveal, onCopyPath, onCopyName, onCopyRenameError, parentAndChildren, onDelete, onRemoveProject, isProject } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
   const top: PlainEntry[] = [['add', labels.tab, onNewTab]]
   if (onNewWorkspace) top.push(['branch', labels.workspace, onNewWorkspace])
@@ -272,7 +282,58 @@ export function buildRowMenu(options: RowMenuOptions): HTMLElement {
   const danger: PlainEntry[] = []
   if (onDelete) danger.push(['trash', 'Delete', onDelete, true])
   if (onRemoveProject) danger.push(['trash', 'Remove Project from Orca', onRemoveProject, true])
-  return buildPlainMenu(top, place, attention, details, elsewhere, folder, family, danger)
+  const workspace = [attention, details, elsewhere, folder, family]
+  if (!isProject || workspace.every((group) => group.length === 0)) return buildPlainMenu(top, place, ...workspace, danger)
+
+  // In place of the menu, not beside it: these items have submenus of their own, and there is one flyout.
+  const inner = buildPlainMenu(...workspace)
+  const enter = (): void => {
+    current?.closeFlyout()
+    // Or the second click of a double-click would fall on the tree under a shorter list.
+    inner.style.minHeight = `${menu.offsetHeight}px`
+    menu.replaceWith(inner)
+    inner.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+  }
+  const menu = buildPlainMenu(top, place, [['home', 'Main Workspace', enter]], danger)
+  const item = [...menu.querySelectorAll<HTMLElement>('.menu-item')].find((each) => each.textContent === 'Main Workspace')!
+  item.append(icon('chevron'))
+  const leave = (): void => {
+    current?.closeFlyout()
+    // Or the second click of a double-click on `Back` would fall on the tree.
+    current?.keepTop()
+    inner.replaceWith(menu)
+    item.focus()
+  }
+  item.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowRight') return
+    event.preventDefault()
+    enter()
+  })
+  const { back, separator } = backRow(leave)
+  back.classList.add('menu-back')
+  inner.prepend(back, separator)
+  // The second click of a double-click on `Main Workspace` or `Back` must not pick the item that came under the pointer.
+  for (const list of [menu, inner]) list.addEventListener('click', (event) => event.detail > 1 && event.stopPropagation(), true)
+  inner.addEventListener('keydown', (event) => {
+    // Enter still held after it opened this list must not pick `Sleep`.
+    if (event.key === 'Enter' && event.repeat) event.preventDefault()
+    // Prevented: Left has just closed a submenu.
+    if (event.key === 'ArrowLeft' && !event.defaultPrevented) leave()
+  })
+  return menu
+}
+
+/** The `Back` row on top of a list that stands where its menu was, with the line under it. */
+function backRow(onBack: () => void): { back: HTMLElement; separator: HTMLElement } {
+  const back = el('button', 'menu-item')
+  back.type = 'button'
+  back.tabIndex = -1
+  back.setAttribute('aria-label', 'Back to menu')
+  back.append(icon('back'), el('span', 'launch-label', 'Back'))
+  back.addEventListener('click', onBack)
+  const separator = el('div', 'menu-separator')
+  separator.setAttribute('role', 'separator')
+  return { back, separator }
 }
 
 export type SeveralMenuOptions = {
@@ -581,14 +642,8 @@ function buildSubmenu({ item: anchor, entries }: Submenu, showBack: boolean, onB
     menu.append(separator)
   }
   if (showBack) {
-    const back = el('button', 'menu-item')
-    back.type = 'button'
-    back.tabIndex = -1
-    back.setAttribute('aria-label', 'Back to menu')
-    back.append(icon('back'), el('span', 'launch-label', 'Back'))
-    back.addEventListener('click', onBack)
-    menu.append(back)
-    addSeparator()
+    const { back, separator } = backRow(onBack)
+    menu.append(back, separator)
   }
   const items: HTMLElement[] = []
   for (const entry of entries) {

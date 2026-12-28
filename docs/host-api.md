@@ -53,7 +53,7 @@ Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run
 | Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide` |
 | Project groups (create, rename, delete, move a project) | No host method, no CLI. Internal `projectGroup.list/create/update/delete/moveProject` † |
 | Sleep | Internal `worktree.sleep` `{worktree}`, one workspace per call (`sleep.md`) |
-| Pin | Internal `worktree.set` `{worktree, isPinned}` (`workspace-calls.md`). Tabs: `session.tabs.setTabProps` (`tab-calls.md`) |
+| Pin | Internal `worktree.set` `{worktree, isPinned}` (`workspace-calls.md`). Tabs: `session.tabs.setTabProps` (`tab-calls.md`). Projects and project groups have no pin: none in `repos:update`, `projects:update`, `projectGroups:update`, `repo.list`, `project.list` (1.4.324, 2026-12-28), so the plugin's Favorites cannot be synced for them |
 | Mute Notifications | Internal `ui.setWorkspaceNotificationMuted` `{worktreeId, muted}` (`workspace-calls.md`) |
 | Open in New Window, Move to Window | Internal `window.*`; tried live 2026-12-26 on Orca 1.4.323 (`windows.md`; several workspaces: `workspace-calls.md`) |
 | Copy path or branch | Not needed; `tree.load` carries both |
@@ -72,5 +72,5 @@ Orca's project groups (checked 2026-12-10, Orca 1.4.304):
 
 Project properties:
 
-- Name, icon (`repoIcon`) and colour (`badgeColor`): read-only through `orca project list --json`; no way to change them.
+- Name, icon (`repoIcon`) and colour (`badgeColor`): read through `repo.list` or `orca project list --json`. No host method or CLI command changes them; internal `repo.update` `{repo: "id:<repoId>", updates}` does (schema read from 1.4.324, 2026-12-28; not tried live). `updates`: `displayName`, `badgeColor`, `repoIcon`, `upstream`, `hookSettings`, `setupAgentStartupPolicy`, `editorFormatter`, `worktreeBaseRef`, `worktreeBasePath`, `kind`, `symlinkPaths`, `dictationTerms`, `issueSourcePreference`, `defaultJiraProject`, `ghAccount`, `forkSyncMode`, `agentWorkspaceTrust`, `externalWorktreeVisibility`, and possibly more.
 - CLI that does change a project: `orca repo set-base-ref --ref <ref>`, `orca repo set --external-worktree-visibility show|hide|inherit`, `orca repo set --browser-profile <id>|inherit`. `orca project setup-update --display-name` is a host setup name; not checked whether it changes what the tree shows.

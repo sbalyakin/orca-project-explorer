@@ -878,6 +878,26 @@ scrollEl.addEventListener('click', (event) => {
   activate(row)
 })
 
+/** The tab under a press of the middle button, if it can be closed. */
+function middleTab(event: MouseEvent) {
+  if (event.button !== 1 || !(event.target instanceof Element)) return undefined
+  const node = rowFor(event.target.closest<HTMLElement>('.row')?.dataset.key)?.node
+  return node?.kind === 'tab' && node.close !== 'never' ? node : undefined
+}
+
+// A middle click closes a tab, as in Orca's tab bar.
+scrollEl.addEventListener('auxclick', (event) => {
+  const node = middleTab(event)
+  if (!node) return
+  clearChosen()
+  menus.closeTabRow(node, event.clientX, event.clientY)
+})
+
+// Otherwise a middle press starts autoscroll on Windows and Linux, and no auxclick follows.
+scrollEl.addEventListener('mousedown', (event) => {
+  if (middleTab(event)) event.preventDefault()
+})
+
 for (const type of ['pointerover', 'pointerleave']) scrollEl.addEventListener(type, () => lightGroups(scrollEl))
 
 scrollEl.addEventListener('contextmenu', (event) => {

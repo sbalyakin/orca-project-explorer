@@ -32,6 +32,8 @@ const BOARD = [{ id: 'todo', label: 'Todo' }, { id: 'blocked', label: 'Waiting f
 const STATUS = { board: BOARD, current: 'blocked' }
 const UNSET = { pinned: false, muted: false, comment: '', issue: null, pullRequest: null, status: STATUS }
 const FOLDER_TREE = { nodes: [workspace('demo:notes', 'notes', { linked: false, children: [workspace(MAIN, 'notes', { primary: true }), workspace(FOLDER, 'drafts', { git: undefined }), workspace(LINKED, 'fix/tax')] })] }
+/** With enough projects under the first to have a row behind all of its menu. */
+const LONG_TREE = { nodes: [...FOLDER_TREE.nodes, ...Array.from({ length: 20 }, (_, at) => workspace(`demo:z${at}`, `z${at}`, { linked: false }))] }
 const NAMED_TREE = { nodes: [workspace('demo:app', 'app', { linked: false, children: [workspace('demo:main', 'app', { name: 'trunk', primary: true }), workspace('demo:linked', 'fix/tax')] })] }
 
 /** What follows the read mark in the menu of a row that opens a workspace, when it is a project's own and when it is linked. */
@@ -66,6 +68,14 @@ const clickWith = (page, key, rowKey) => row(page, rowKey).click({ modifiers: [k
 /** The rows told as selected to assistive technology. */
 const chosen = (page) => page.locator('.row[aria-selected="true"]').evaluateAll((rows) => rows.map((el) => el.dataset.key))
 const openMenu = (page, key) => row(page, key).click({ button: 'right' })
+/** Cancelled means no autoscroll: only where a tab is closed. */
+const middlePressCancelled = (page, key) => row(page, key).evaluate((el) => !el.dispatchEvent(new MouseEvent('mousedown', { button: 1, bubbles: true, cancelable: true })))
+/** Opens the menu of a row and, on a project row, the items of its workspace. */
+async function openWorkspaceItems(page, key) {
+  await openMenu(page, key)
+  const main = page.locator('.popover').getByRole('menuitem', { name: 'Main Workspace', exact: true })
+  if (await main.count()) await main.click()
+}
 /** Selects these rows and opens their menu on the first. */
 async function openSeveral(page, ...keys) {
   for (const key of keys) await clickWith(page, 'Meta', key)
@@ -125,7 +135,7 @@ const focusedField = (page) => page.evaluate(() => (document.activeElement.label
 
 /** Opens `Edit Details…` of a row. */
 async function openDetails(page, key) {
-  await openMenu(page, key)
+  await openWorkspaceItems(page, key)
   await pick(page, 'Edit Details…')
   await page.locator('.popover .edit-input').first().waitFor()
 }
@@ -320,16 +330,21 @@ const CASES = [
   // ------------------------------------------------------------ items
   ['the menu of a project', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
     await openMenu(page, GATEWAY)
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Sleep', 'Mark Read', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'a project with one checkout')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'a project with one checkout')
     same(await page.locator('.row.selected.menu-target').evaluateAll((rows) => rows.map((el) => el.dataset.key)), [GATEWAY], 'the row of the menu')
     same(await focused(page), 'New tab', 'the focus')
     await page.keyboard.press('Escape')
     await openMenu(page, 'demo:web-platform')
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Open in Finder', 'Copy Path', '-', 'Remove Project from Orca'], 'a project with worktrees, which only folds')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'a project with worktrees, which only folds')
+    await pick(page, 'Main Workspace')
+    same(await items(page), ['Back', '-', 'Open in Finder', 'Copy Path'], 'its workspace items')
+    await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await row(page, DOCS).hover()
     await row(page, DOCS).locator('.more').click()
-    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', '-', 'Sleep', 'Mark Unread', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'a project in the only group, by its button')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'a project in the only group, by its button')
+    await pick(page, 'Main Workspace')
+    same(await items(page), ['Back', '-', 'Sleep', 'Mark Unread', ...WORKSPACE_ITEMS], 'its workspace items')
   }],
 
   ['the menu of a linked worktree', {}, async (page) => {
@@ -378,13 +393,14 @@ const CASES = [
 
   ['a part missing from the state removes only its own items', { replies: { 'workspace.menuState': { [AUTH]: { pinned: false }, [GATEWAY]: { muted: true }, [MOBILE]: { status: STATUS } } } }, async (page) => {
     const stateItems = async () => (await items(page)).filter((item) => /pin|mute|status/i.test(item))
-    await openMenu(page, MOBILE)
+    await openWorkspaceItems(page, MOBILE)
     same(await stateItems(), ['Move to Status'], 'the items with the status alone')
+    await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await openMenu(page, AUTH)
     same(await items(page), LINKED_ITEMS.filter((item) => item !== 'Mute Notifications' && item !== 'Move to Status'), 'the items without the mute and the status')
     await pick(page, 'Pin')
-    await openMenu(page, GATEWAY)
+    await openWorkspaceItems(page, GATEWAY)
     same(await stateItems(), ['Unmute Notifications'], 'the items without the pin and the status')
     await pick(page, 'Unmute Notifications')
     await asked(page, [['workspace.setPinned', { workspaceId: AUTH, pinned: true }], ['workspace.setMuted', { workspaceId: GATEWAY, muted: false }]], 'the requests')
@@ -460,8 +476,66 @@ const CASES = [
 
   ['the menu of a workspace on another host', { replies: { 'tree.load': REMOTE_TREE, 'tree.status': REMOTE_TREE, 'workspace.menuState': { 'demo:far': { openIn: APPS, parents: { allowed: PARENTS } } } } }, async (page) => {
     await openMenu(page, 'demo:far')
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Add to Favorites', 'Hide', '-', 'Mark Unread', '-', 'Copy Path', 'Copy Name'], 'the items')
+    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Add to Favorites', 'Hide', '-', 'Main Workspace'], 'the items')
+    await pick(page, 'Main Workspace')
+    same(await items(page), ['Back', '-', 'Mark Unread', '-', 'Copy Path', 'Copy Name'], 'the items of its workspace')
   }],
+
+  ['Main Workspace of a project by keys, and back', {}, async (page) => {
+    await openMenu(page, DOCS)
+    await keyTo(page, 'Main Workspace')
+    for (const back of ['ArrowLeft', 'Escape']) {
+      await page.keyboard.press('ArrowRight')
+      // `Sleep` is off here, so the first item that takes the focus is the next one.
+      same(await focused(page), 'Mark Unread', 'the focus in the workspace items')
+      await page.keyboard.press(back)
+      same([await popovers(page), await focused(page)], [1, 'Main Workspace'], `the menu and the focus after ${back}`)
+    }
+    await page.keyboard.press('Enter')
+    await press(page, 'Back to menu')
+    same(await focused(page), 'Main Workspace', 'the focus after Back')
+    await pick(page, 'Main Workspace')
+    await keyTo(page, 'Parent & Children')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowLeft')
+    same([await submenu(page), await focused(page)], [null, 'Parent & Children'], 'the submenu and the focus after Left in it')
+  }],
+
+  ['a double-click on Main Workspace only opens its items', {}, async (page) => {
+    await openMenu(page, GATEWAY)
+    await page.getByRole('menuitem', { name: 'Main Workspace', exact: true }).dblclick()
+    await asked(page, [], 'the requests')
+    same((await items(page))[0], 'Back', 'the first item')
+  }],
+
+  ['a double-click on Main Workspace of a project that only folds does not reach the tree', { replies: { 'tree.load': LONG_TREE, 'tree.status': LONG_TREE } }, async (page) => {
+    await openMenu(page, 'demo:notes')
+    const at = await middle(page, 'Main Workspace')
+    await page.mouse.click(...at)
+    // The menu takes its place in the next frame.
+    await frames(page, 2)
+    const last = await page.getByRole('menuitem', { name: 'Copy Path', exact: true }).boundingBox()
+    same(last.y + last.height < at[1], true, 'the pointer is under the last item')
+    await page.mouse.down({ clickCount: 2 })
+    await page.mouse.up({ clickCount: 2 })
+    await asked(page, [], 'the requests')
+    same([await popovers(page), await items(page)], [1, ['Back', '-', 'Open in Finder', 'Copy Path']], 'the menu after the second click')
+  }],
+
+  // In the low panel the longer list stands higher than its menu was opened.
+  ...[700, 420].map((height) => [`a double-click on Back only returns to the menu, in a panel ${height} px high`, { height }, async (page) => {
+    await openWorkspaceItems(page, GATEWAY)
+    const back = await page.getByRole('button', { name: 'Back to menu', exact: true }).boundingBox()
+    const at = [back.x + back.width / 2, back.y + back.height / 2]
+    await page.mouse.click(...at)
+    // The menu takes its place in the next frame.
+    await frames(page, 2)
+    same((await items(page))[0], 'New tab', 'the first item after one click')
+    await page.mouse.down({ clickCount: 2 })
+    await page.mouse.up({ clickCount: 2 })
+    await asked(page, [], 'the requests')
+    same([await popovers(page), (await items(page))[0]], [1, 'New tab'], 'the menu after the second click')
+  }]),
 
   ['the menu of a tab with an agent', TABS, async (page) => {
     await openMenu(page, tabKey(CHAT))
@@ -599,7 +673,7 @@ const CASES = [
     await openDetails(page, AUTH)
     same(await fields(page), [['Name', 'feature/oauth-pkce']], 'the form with nothing known')
     await page.keyboard.press('Escape')
-    await openMenu(page, GATEWAY)
+    await openWorkspaceItems(page, GATEWAY)
     same((await items(page)).includes('Edit Details…'), false, 'the item without a field to edit')
   }],
 
@@ -754,6 +828,25 @@ const CASES = [
     same(await popovers(page), 0, 'questions')
   }],
 
+  ['a middle click on a tab that cannot be closed does nothing', { ...TABS, replies: { 'tabs.load': { [ROUTER]: [{ ...TERMINAL, terminal: undefined }] } } }, async (page) => {
+    await clickWith(page, 'Meta', GATEWAY)
+    await row(page, tabKey(TERMINAL)).click({ button: 'middle' })
+    same([await chosen(page), await middlePressCancelled(page, tabKey(TERMINAL))], [[GATEWAY], false], 'the selection, and whether the press is cancelled')
+    await asked(page, [], 'the requests')
+  }],
+
+  ['close a tab with the middle button', TABS, async (page) => {
+    await row(page, ROUTER).click({ modifiers: ['Meta'] })
+    same(await middlePressCancelled(page, tabKey(FILE)), true, 'a middle press on a tab row')
+    same(await middlePressCancelled(page, ROUTER), false, 'a middle press on a project row')
+    await row(page, tabKey(FILE)).click({ button: 'middle' })
+    await asked(page, [['tab.close', { tab: FILE }]], 'the request of the middle click')
+    same(await chosen(page), [], 'the selection after the middle click')
+    await row(page, tabKey(BUSY_CHAT)).click({ button: 'middle' })
+    same(await popovers(page), 1, 'the question of a working chat')
+    await asked(page, [['tab.close', { tab: FILE }]], 'the requests before the answer')
+  }],
+
   ['close the tab of a working agent with a question', TABS, async (page) => {
     const text = ['Close “Write tests”?', 'Its agent is working or waiting for you; closing stops the turn.', 'Cancel', 'Close']
     await openMenu(page, tabKey(BUSY_CHAT))
@@ -803,10 +896,10 @@ const CASES = [
   }],
 
   ['pin and mute a workspace', { storage: { 'favorites:v1': [MOBILE] } }, async (page) => {
-    await openMenu(page, GATEWAY)
+    await openWorkspaceItems(page, GATEWAY)
     await pick(page, 'Pin')
     await watchLimit(page, 'workspace.setMuted')
-    await openMenu(page, GATEWAY)
+    await openWorkspaceItems(page, GATEWAY)
     await pick(page, 'Mute Notifications')
     const requests = [['workspace.setPinned', { workspaceId: GATEWAY, pinned: true }], ['workspace.setMuted', { workspaceId: GATEWAY, muted: true }]]
     await asked(page, requests, 'the requests')
@@ -855,15 +948,15 @@ const CASES = [
     const item = page.getByRole('menuitem', { name: 'Sleep', exact: true })
     // Its terminal is asleep: the tab is still there, but the tree counts no live one.
     await row(page, ROUTER).locator('.tabs-fold').waitFor({ state: 'attached' })
-    await openMenu(page, ROUTER)
+    await openWorkspaceItems(page, ROUTER)
     same(await item.isDisabled(), true, 'the item of a workspace with a terminal asleep and a file')
     await page.mouse.click(...(await middle(page, 'Sleep')))
     same(await popovers(page), 1, 'the menu after a press on the item')
-    await keyTo(page, 'Hide')
     await page.keyboard.press('ArrowDown')
-    same(await focused(page), 'Mark Unread', 'the focus after Down over the item')
+    await page.keyboard.press('ArrowUp')
+    same(await focused(page), 'Mark Unread', 'the focus after Up under the item')
     await page.keyboard.press('Escape')
-    await openMenu(page, DOCS)
+    await openWorkspaceItems(page, DOCS)
     same(await item.isDisabled(), false, 'the item of a workspace with a chat')
     await page.keyboard.press('Escape')
     await asked(page, [], 'the requests')
@@ -871,19 +964,20 @@ const CASES = [
     await page.getByRole('button', { name: 'Display options' }).click()
     await page.getByRole('switch', { name: 'Tabs', exact: true }).click()
     await page.keyboard.press('Escape')
-    await openMenu(page, ROUTER)
+    await openWorkspaceItems(page, ROUTER)
     same(await item.isDisabled(), false, 'the item while the tabs are off')
   }],
 
   ['Sleep is not off when the tabs cannot be read', {}, async (page) => {
     const item = page.getByRole('menuitem', { name: 'Sleep', exact: true })
-    await openMenu(page, ROUTER)
+    await openWorkspaceItems(page, ROUTER)
     same(await item.isDisabled(), true, 'the item while the tabs are known')
+    await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await refuse(page, 'tabs.load', 'moved')
     await rereadTree(page)
     await footerIs(page, 'Could not read tabs: moved')
-    await openMenu(page, ROUTER)
+    await openWorkspaceItems(page, ROUTER)
     same(await item.isDisabled(), false, 'the item after the failed read')
   }],
 
@@ -1240,7 +1334,7 @@ const CASES = [
   }],
 
   ['mark a workspace read', {}, async (page) => {
-    await openMenu(page, GATEWAY)
+    await openWorkspaceItems(page, GATEWAY)
     await pick(page, 'Mark Read')
     await asked(page, [['workspace.setUnread', { workspaceId: GATEWAY, unread: false }]], 'the request')
   }],
@@ -1311,7 +1405,7 @@ const CASES = [
 
   ['unhide', { hidden: [DOCS, MOBILE], storage: { collapsed: [] } }, async (page) => {
     await openMenu(page, `hidden:${DOCS}`)
-    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', '-', 'Sleep', 'Mark Unread', ...WORKSPACE_ITEMS, '-', 'Remove Project from Orca'], 'the items of a hidden project')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'the items of a hidden project')
     await pick(page, 'Unhide')
     await row(page, DOCS).waitFor(WAIT)
     await asked(page, [['project.setHidden', { workspaceId: DOCS, hidden: false }]], 'the request of Unhide')
