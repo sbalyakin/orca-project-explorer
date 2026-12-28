@@ -74,6 +74,17 @@ export async function deleteWorkspace(link: OrcaLink, workspaceId: string, force
   })
 }
 
+/** Changes a project's name or badge colour; only the internal call can. */
+export async function updateProject(link: OrcaLink, projectId: string, updates: { displayName?: string; badgeColor?: string }): Promise<void> {
+  await link.runtime('repo.update', { repo: `id:${projectId}`, updates }).catch((error: Error) => {
+    throw new Error(
+      mayHaveHappened(error)
+        ? 'Orca did not answer in time and may still have changed the project. The tree is read again to show what happened.'
+        : `Could not change the project: ${error.message}`
+    )
+  })
+}
+
 /** Makes Orca forget a project. Without a fallback: why not `orca project setup-delete` is in `docs/menu.md`. */
 export async function removeProject(link: OrcaLink, projectId: string): Promise<void> {
   await link.runtime('repo.rm', { repo: `id:${projectId}` }).catch((error: Error) => {

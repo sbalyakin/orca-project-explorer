@@ -62,6 +62,8 @@ export type WorkspaceNode = {
   /** The project's icon and badge colour; set on a main checkout only. */
   icon?: ProjectIcon
   color?: string
+  /** The badge colour Orca stores, when `color` is another one it only draws: the project's colour is automatic. */
+  badgeColor?: string
   /** The folders above a project, for its tooltip when the tree is not grouped by folder. Set by the panel. */
   folder?: string
   /** The parent project's name, set on a favorited worktree so it stays identifiable outside its project. */

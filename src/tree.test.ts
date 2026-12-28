@@ -90,6 +90,13 @@ test('a project without other worktrees is one row that opens its workspace', ()
   assert.equal(project.kind === 'workspace' && project.detail, 'main')
 })
 
+test('a project carries the colour Orca draws and the one it stores', () => {
+  const projects = [{ id: 'p1', name: 'app', path: `${HOME}/app` }]
+  const workspaces = [{ id: 'w1', name: 'app', projectId: 'p1', path: `${HOME}/app`, branch: 'main' }]
+  const [project] = buildTree(projects, workspaces, HOME, new Map([['p1', { color: '#ef4444', badgeColor: '#737373' }]]))[0].children
+  assert.deepEqual(project.kind === 'workspace' && [project.color, project.badgeColor], ['#ef4444', '#737373'])
+})
+
 test('folder workspaces have no branch, and the tree stays plain JSON', () => {
   const projects = [{ id: 'p1', name: 'notes', path: `${HOME}/Space/notes` }]
   const workspaces = [{ id: 'w1', name: 'notes', projectId: 'p1', path: `${HOME}/Space/notes`, branch: null }]

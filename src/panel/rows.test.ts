@@ -13,11 +13,11 @@ const tree = [group('g1', [group('g2', [ws('a', 'alpha', 'unread'), ws('b', 'bet
 const NO_MARKS: RowMarks = { selectedKey: null, chosen: new Set(), currentWorkspaceId: null, menuKey: null }
 
 test('a tree without looks takes them from the earlier tree by row key', () => {
-  const earlier = [group('g', [{ ...ws('a', 'alpha'), icon: { type: 'emoji', emoji: '📚' }, color: '#8b5cf6' } as TreeNode])]
+  const earlier = [group('g', [{ ...ws('a', 'alpha'), icon: { type: 'emoji', emoji: '📚' }, color: '#8b5cf6', badgeColor: '#737373' } as TreeNode])]
   const fresh = [group('g', [ws('a', 'alpha', 'unread'), ws('b', 'beta')])]
   keepLooks(fresh, earlier)
   const [a, b] = fresh[0].children
-  assert.deepEqual(a, { ...ws('a', 'alpha', 'unread'), icon: { type: 'emoji', emoji: '📚' }, color: '#8b5cf6' })
+  assert.deepEqual(a, { ...ws('a', 'alpha', 'unread'), icon: { type: 'emoji', emoji: '📚' }, color: '#8b5cf6', badgeColor: '#737373' })
   assert.deepEqual(b, ws('b', 'beta'))
 })
 

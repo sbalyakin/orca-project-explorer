@@ -35,6 +35,9 @@ const FOLDER_TREE = { nodes: [workspace('demo:notes', 'notes', { linked: false, 
 /** With enough projects under the first to have a row behind all of its menu. */
 const LONG_TREE = { nodes: [...FOLDER_TREE.nodes, ...Array.from({ length: 20 }, (_, at) => workspace(`demo:z${at}`, `z${at}`, { linked: false }))] }
 const NAMED_TREE = { nodes: [workspace('demo:app', 'app', { linked: false, children: [workspace('demo:main', 'app', { name: 'trunk', primary: true }), workspace('demo:linked', 'fix/tax')] })] }
+const TEAL_TREE = { nodes: [workspace('demo:teal', 'teal', { linked: false, color: '#14b8a6' })] }
+/** A project without a colour of its own, which Orca draws red. */
+const AUTO_TREE = { nodes: [workspace('demo:auto', 'auto', { linked: false, color: '#ef4444', badgeColor: '#737373' })] }
 
 /** What follows the read mark in the menu of a row that opens a workspace, when it is a project's own and when it is linked. */
 const WORKSPACE_ITEMS = ['Mute Notifications', '-', 'Edit Details…', 'Pin', 'Move to Status', '-', 'Open in Finder', 'Copy Path', 'Copy Name', '-', 'Parent & Children']
@@ -126,6 +129,9 @@ async function stopClock(page) {
 const fields = (page) => page.locator('.popover .edit-label').evaluateAll((labels) => labels.map((label) => [label.firstChild.textContent, label.querySelector('.edit-input').value]))
 
 const field = (page, label) => page.locator('.popover').getByLabel(label, { exact: true })
+
+/** The names of the checked colours of the open form. */
+const checkedColors = (page) => page.locator('.popover [role="radio"][aria-checked="true"]').evaluateAll((swatches) => swatches.map((el) => el.getAttribute('aria-label')))
 
 /** Why the open form was not saved. */
 const problem = (page) => page.locator('.popover [role="alert"]').textContent()
@@ -330,19 +336,19 @@ const CASES = [
   // ------------------------------------------------------------ items
   ['the menu of a project', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
     await openMenu(page, GATEWAY)
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'a project with one checkout')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Edit Project…', 'Add to Favorites', 'Hide', 'New group from project', 'Move to group', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'a project with one checkout')
     same(await page.locator('.row.selected.menu-target').evaluateAll((rows) => rows.map((el) => el.dataset.key)), [GATEWAY], 'the row of the menu')
     same(await focused(page), 'New tab', 'the focus')
     await page.keyboard.press('Escape')
     await openMenu(page, 'demo:web-platform')
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Move to group', 'Add to Favorites', 'Hide', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'a project with worktrees, which only folds')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Edit Project…', 'Add to Favorites', 'Hide', 'New group from project', 'Move to group', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'a project with worktrees, which only folds')
     await pick(page, 'Main Workspace')
     same(await items(page), ['Back', '-', 'Open in Finder', 'Copy Path'], 'its workspace items')
     await page.keyboard.press('Escape')
     await page.keyboard.press('Escape')
     await row(page, DOCS).hover()
     await row(page, DOCS).locator('.more').click()
-    same(await items(page), ['New tab', 'New workspace', '-', 'Remove from group', 'Add to Favorites', 'Hide', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'a project in the only group, by its button')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Edit Project…', 'Add to Favorites', 'Hide', 'Remove from group', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'a project in the only group, by its button')
     await pick(page, 'Main Workspace')
     same(await items(page), ['Back', '-', 'Sleep', 'Mark Unread', ...WORKSPACE_ITEMS], 'its workspace items')
   }],
@@ -476,7 +482,7 @@ const CASES = [
 
   ['the menu of a workspace on another host', { replies: { 'tree.load': REMOTE_TREE, 'tree.status': REMOTE_TREE, 'workspace.menuState': { 'demo:far': { openIn: APPS, parents: { allowed: PARENTS } } } } }, async (page) => {
     await openMenu(page, 'demo:far')
-    same(await items(page), ['New tab', 'New workspace', '-', 'New group from project', 'Add to Favorites', 'Hide', '-', 'Main Workspace'], 'the items')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Add to Favorites', 'Hide', 'New group from project', '-', 'Main Workspace'], 'the items')
     await pick(page, 'Main Workspace')
     same(await items(page), ['Back', '-', 'Mark Unread', '-', 'Copy Path', 'Copy Name'], 'the items of its workspace')
   }],
@@ -1405,7 +1411,7 @@ const CASES = [
 
   ['unhide', { hidden: [DOCS, MOBILE], storage: { collapsed: [] } }, async (page) => {
     await openMenu(page, `hidden:${DOCS}`)
-    same(await items(page), ['New tab', 'New workspace', '-', 'Unhide', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'the items of a hidden project')
+    same(await items(page), ['New tab', 'New workspace', '-', 'Edit Project…', 'Unhide', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'the items of a hidden project')
     await pick(page, 'Unhide')
     await row(page, DOCS).waitFor(WAIT)
     await asked(page, [['project.setHidden', { workspaceId: DOCS, hidden: false }]], 'the request of Unhide')
@@ -2307,6 +2313,65 @@ const CASES = [
     same(text.endsWith('stops its sessions. The workspaces under it stay.'), true, `the text: ${text}`)
     await press(page, 'Delete')
     await asked(page, [['workspace.delete', { workspaceId: AUTH, force: false }]], 'the request')
+  }],
+
+  ['Edit Project… sends only what changed', {}, async (page) => {
+    const open = async () => {
+      await openMenu(page, GATEWAY)
+      await pick(page, 'Edit Project…')
+      await page.locator('.popover .edit-input').waitFor()
+    }
+    await open()
+    same(await page.locator('.popover .options-title').textContent(), 'Edit project', 'the form')
+    await press(page, 'Save')
+    await asked(page, [], 'the requests after saving nothing')
+    await open()
+    await page.locator('.popover .edit-input').fill('dropped')
+    await press(page, 'Cancel')
+    same(await popovers(page), 0, 'forms after Cancel')
+    await asked(page, [], 'the requests after Cancel')
+    await open()
+    await page.locator('.popover .edit-input').fill('  gateway  ')
+    await page.locator('.popover [aria-label="Teal"]').click()
+    await press(page, 'Save')
+    await asked(page, [['project.update', { workspaceId: GATEWAY, name: 'gateway', color: '#14b8a6' }]], 'the request')
+  }],
+
+  ['Edit Project… gives a project the automatic colour', { replies: { 'tree.load': TEAL_TREE, 'tree.status': TEAL_TREE } }, async (page) => {
+    await openMenu(page, 'demo:teal')
+    await pick(page, 'Edit Project…')
+    same(await checkedColors(page), ['Teal'], 'the colour before')
+    await press(page, 'Save')
+    await asked(page, [], 'the requests after saving the same colour')
+    await openMenu(page, 'demo:teal')
+    await pick(page, 'Edit Project…')
+    const automatic = page.getByRole('radio', { name: 'Automatic', exact: true })
+    same(await automatic.evaluate((el) => getComputedStyle(el).backgroundImage.startsWith('conic-gradient')), true, 'the swatch is drawn in many colours')
+    await automatic.click()
+    await press(page, 'Save')
+    await asked(page, [['project.update', { workspaceId: 'demo:teal', color: '#737373' }]], 'the request')
+  }],
+
+  ['Edit Project… can keep the colour Orca only draws', { replies: { 'tree.load': AUTO_TREE, 'tree.status': AUTO_TREE } }, async (page) => {
+    await openMenu(page, 'demo:auto')
+    await pick(page, 'Edit Project…')
+    same(await checkedColors(page), ['Automatic'], 'the colour before')
+    await page.getByRole('radio', { name: 'Red', exact: true }).click()
+    await press(page, 'Save')
+    await asked(page, [['project.update', { workspaceId: 'demo:auto', color: '#ef4444' }]], 'the request')
+  }],
+
+  ['the arrows in the colours of Edit Project… when none is checked', {}, async (page) => {
+    for (const [key, name] of [['ArrowLeft', 'Pink'], ['ArrowRight', 'Automatic']]) {
+      await openMenu(page, GATEWAY)
+      await pick(page, 'Edit Project…')
+      await page.locator('.popover .edit-input').waitFor()
+      await page.keyboard.press('Tab')
+      same([await focused(page), await checkedColors(page)], ['Automatic', []], 'the focus and the colour before')
+      await page.keyboard.press(key)
+      same([await focused(page), await checkedColors(page)], [name, [name]], `the focus and the colour after ${key}`)
+      await press(page, 'Cancel')
+    }
   }],
 
   ['a question before a project is removed', {}, async (page) => {

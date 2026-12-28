@@ -1,7 +1,7 @@
 // Project icons and badge colours. The plugin host API leaves them out of `project.list`, so they
 // come from `orca project list --json`, whose rows carry `repoIcon` and `badgeColor`.
 import { readList, type OrcaLink } from './orca-link'
-import { assignMarks } from './repo-mark'
+import { assignMarks, DEFAULT_BADGE_COLOR, normalizeBadgeColor } from './repo-mark'
 import type { ProjectLook } from './tree'
 import type { ProjectIcon } from './types'
 
@@ -44,6 +44,8 @@ export function parseLooks(stdout: string): Map<string, ProjectLook> {
   )
   for (const [index, row] of list.entries()) {
     const look: ProjectLook = { ...marks.get(keyOf(row, index)) }
+    const stored = normalizeBadgeColor(row.badgeColor) ?? DEFAULT_BADGE_COLOR
+    if (stored !== look.color) look.badgeColor = stored
     const ids = Array.isArray(row.sourceRepoIds) ? row.sourceRepoIds : []
     for (const id of [row.id, ...ids]) if (typeof id === 'string') looks.set(id.replace(/^repo:/, ''), look)
   }
@@ -96,7 +98,8 @@ const lookSignature = (looks: Map<string, ProjectLook>): string => JSON.stringif
  * Looks change almost never, but loading them reads a list of hundreds of KB, and favicons from the network.
  * Every call answers from memory at once, `null` until the first load is done, and refreshes in the
  * background; `onChange` fires when a refresh brings different looks. A failed refresh (empty result)
- * keeps the earlier looks. `refresh: false` only answers from memory.
+ * keeps the earlier looks. A refresh asked during a load, which may have read the list before a change,
+ * starts one more load after it. `refresh: false` only answers from memory.
  */
 export function createLooksCache(
   load: LooksLoader,
@@ -113,13 +116,20 @@ export function createLooksCache(
     signature = next
     if (changed) onChange()
   }
-  return (refresh = true) => {
-    if (refresh) running ??= load()
+  let again = false
+  const start = (): void => {
+    again = false
+    running = load()
       .catch(() => new Map<string, ProjectLook>())
       .then(settle)
       .finally(() => {
         running = null
+        if (again) start()
       })
+  }
+  return (refresh = true) => {
+    if (refresh && running) again = true
+    else if (refresh) start()
     return looks
   }
 }

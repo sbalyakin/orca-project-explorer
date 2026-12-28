@@ -1,6 +1,7 @@
 // The right-click menu, drawn the way Orca draws its new-tab menu: a search field, a row of icon
 // buttons, agent rows with a chevron segment, and a flyout for the chosen agent. A plugin cannot
 // draw outside its frame, so both live inside the panel and are kept in view.
+import { DEFAULT_BADGE_COLOR, PALETTE } from '../repo-mark'
 import { el } from './dom'
 import { agentFlyoutWidth, fitFlyoutWidth, FLYOUT_EDGE, flyoutCovers as coversMenu, flyoutLeft, flyoutTop } from './flyout'
 import { icon, type IconName } from './icons'
@@ -209,6 +210,8 @@ export type RowMenuOptions = {
   moveToGroup?: readonly SubmenuEntry[]
   /** Present for a project or worktree row, except a project inside a favorited group: adds `Add to Favorites` / `Remove from Favorites` below a separator. */
   favorite?: { active: boolean; onToggle: () => void }
+  /** Present for a project row on this Mac: adds `Edit Project…` before the favorite and group items. */
+  onEditProject?: () => void
   /** Present for a project row: adds `Hide` (outside Hidden) or `Unhide` (inside Hidden) below a separator. */
   hidden?: { active: boolean; onToggle: () => void }
   /** Present when Orca answered whether the workspace is muted: adds `Mute Notifications` or `Unmute Notifications` after the read mark. */
@@ -249,16 +252,17 @@ export type RowMenuOptions = {
 
 /** The menu of a project or worktree row: plain items, laid out like Orca's popup menu. */
 export function buildRowMenu(options: RowMenuOptions): HTMLElement {
-  const { onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, moveToStatus, onShowWindow, onOpenInNewWindow, moveToWindow, openIn, onReveal, onCopyPath, onCopyName, onCopyRenameError, parentAndChildren, onDelete, onRemoveProject, isProject } = options
+  const { onEditProject, onNewTab, onNewWorkspace, onNewGroup, onRemoveFromGroup, moveToGroup, favorite, hidden, sleep, markRead, mute, onEdit, pin, moveToStatus, onShowWindow, onOpenInNewWindow, moveToWindow, openIn, onReveal, onCopyPath, onCopyName, onCopyRenameError, parentAndChildren, onDelete, onRemoveProject, isProject } = options
   const labels = options.labels ?? { tab: 'New tab', workspace: 'New workspace' }
   const top: PlainEntry[] = [['add', labels.tab, onNewTab]]
   if (onNewWorkspace) top.push(['branch', labels.workspace, onNewWorkspace])
   const place: PlainEntry[] = []
+  if (onEditProject) place.push(['edit', 'Edit Project…', onEditProject])
+  if (favorite) place.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', favorite.onToggle])
+  if (hidden) place.push([hidden.active ? 'eye' : 'eye-off', hidden.active ? 'Unhide' : 'Hide', hidden.onToggle])
   if (onNewGroup) place.push(['folderPlus', 'New group from project', onNewGroup])
   if (onRemoveFromGroup) place.push(['folderOutput', 'Remove from group', onRemoveFromGroup])
   if (moveToGroup) place.push(['folderInput', 'Move to group', moveToGroup])
-  if (favorite) place.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', favorite.onToggle])
-  if (hidden) place.push([hidden.active ? 'eye' : 'eye-off', hidden.active ? 'Unhide' : 'Hide', hidden.onToggle])
   const attention: PlainEntry[] = []
   if (sleep) attention.push(['sleep', 'Sleep', 'length' in sleep ? sleep : (sleep.onPick ?? null)])
   if (markRead) attention.push([markRead.unread ? 'bellOff' : 'bell', markRead.unread ? 'Mark Read' : 'Mark Unread', markRead.onToggle])
@@ -483,16 +487,21 @@ function addColorRow(menu: HTMLElement, title: string, { selected, onPick }: Col
 }
 
 /** A round button for each of `TAB_COLORS`, `None` first. */
-function colorSwatches(role: 'menuitemradio' | 'radio'): { swatch: HTMLButtonElement; value: string | null }[] {
-  return TAB_COLORS.map(({ value, name }) => {
-    const swatch = el('button', value ? 'swatch' : 'swatch none')
+function colorSwatches(role: 'menuitemradio' | 'radio', colors = TAB_COLORS): { swatch: HTMLButtonElement; value: string | null }[] {
+  return colors.map(({ value, name }) => {
+    const automatic = value === DEFAULT_BADGE_COLOR
+    const swatch = el('button', automatic ? 'swatch automatic' : value ? 'swatch' : 'swatch none')
     swatch.type = 'button'
     swatch.setAttribute('role', role)
     swatch.setAttribute('aria-label', name)
-    if (value) swatch.style.backgroundColor = value
+    if (value && !automatic) swatch.style.backgroundColor = value
     return { swatch, value }
   })
 }
+
+/** Names of `PALETTE`. Its first, the default, is no gray: Orca draws letters and lucide icons with it in a colour no other project has chosen. */
+const PROJECT_COLOR_NAMES = ['Automatic', 'Red', 'Orange', 'Yellow', 'Green', 'Teal', 'Purple', 'Pink']
+const PROJECT_COLORS = PALETTE.map((value, i) => ({ value, name: PROJECT_COLOR_NAMES[i]! }))
 
 /** An item's icon, text and what it does: an action, the submenu it opens, or null for an item that is off; true at the end makes it red. */
 type PlainEntry = readonly [IconName, string, (() => void) | readonly SubmenuEntry[] | null, boolean?]
@@ -677,18 +686,24 @@ function buildSubmenu({ item: anchor, entries }: Submenu, showBack: boolean, onB
   return menu
 }
 
+export { PROJECT_COLORS }
+
 export type EditFormOptions = {
   name: string
   title: string
   submitLabel?: string
   /** The `New group` form: adds a `Color` swatch row with this colour selected (null: `None`), and Tab moves focus instead of closing. */
   color?: string | null
+  /** The swatches of that row, when not Orca's tab colours. */
+  palette?: typeof TAB_COLORS
+  /** Adds `Cancel` before the save button, as in Orca's dialogs. */
+  cancel?: true
   /** Called with the trimmed name when it is not blank, and the selected colour in `New group`. */
   onSave: (name: string, color: string | null) => void
 }
 
 /** The `Color` row of a group form: Orca's tab colours as round swatches, one selected (a radio group). */
-function buildSwatchRow(selected: string | null): { field: HTMLElement; row: HTMLElement; value: () => string | null } {
+function buildSwatchRow(selected: string | null, palette = TAB_COLORS): { field: HTMLElement; row: HTMLElement; value: () => string | null } {
   const field = el('div', 'edit-label')
   const caption = el('span', '')
   caption.id = 'group-color-label'
@@ -696,28 +711,29 @@ function buildSwatchRow(selected: string | null): { field: HTMLElement; row: HTM
   const row = el('div', 'swatches color-row')
   row.setAttribute('role', 'radiogroup')
   row.setAttribute('aria-labelledby', caption.id)
-  const colors = colorSwatches('radio')
+  const colors = colorSwatches('radio', palette)
   const swatches = colors.map(({ swatch }) => swatch)
-  let at = Math.max(0, colors.findIndex(({ value }) => value === selected))
+  // -1: a colour outside the row, so nothing is checked and Save leaves it alone.
+  let at = colors.findIndex(({ value }) => value === selected)
   const select = (index: number): void => {
     at = index
     swatches.forEach((swatch, i) => {
       swatch.setAttribute('aria-checked', String(i === at))
       // Roving tab stop: Tab enters the row once, on the selected swatch.
-      swatch.tabIndex = i === at ? 0 : -1
+      swatch.tabIndex = i === Math.max(0, at) ? 0 : -1
     })
   }
   swatches.forEach((swatch, i) => swatch.addEventListener('click', () => select(i)))
   row.addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
     event.preventDefault()
-    select((at + (event.key === 'ArrowRight' ? 1 : swatches.length - 1)) % swatches.length)
+    select((event.key === 'ArrowRight' ? at + 1 : Math.max(0, at) + swatches.length - 1) % swatches.length)
     swatches[at].focus()
   })
   select(at)
   row.append(...swatches)
   field.append(caption, row)
-  return { field, row, value: () => colors[at].value }
+  return { field, row, value: () => colors[at]?.value ?? null }
 }
 
 /**
@@ -730,7 +746,16 @@ export function buildEditForm(options: EditFormOptions): HTMLElement {
   title.textContent = options.title
   const save = saveButton(options.submitLabel ?? 'Save')
   const input = nameInput(options.name, save)
-  const swatches = options.color === undefined ? null : buildSwatchRow(options.color)
+  const swatches = options.color === undefined ? null : buildSwatchRow(options.color, options.palette)
+  let cancel: HTMLButtonElement | null = null
+  let actions: HTMLElement = save
+  if (options.cancel) {
+    cancel = el('button', 'btn ghost', 'Cancel')
+    cancel.type = 'button'
+    cancel.addEventListener('click', () => closePopover())
+    actions = el('div', 'confirm-actions')
+    actions.append(cancel, save)
+  }
   form.addEventListener('submit', (event) => {
     event.preventDefault()
     const name = input.value.trim()
@@ -749,9 +774,9 @@ export function buildEditForm(options: EditFormOptions): HTMLElement {
       closePopover()
       return
     }
-    moveFocus(event, [input, swatches.row.querySelector<HTMLElement>('[tabindex="0"]'), save])
+    moveFocus(event, [input, swatches.row.querySelector<HTMLElement>('[tabindex="0"]'), cancel, save])
   })
-  form.append(title, formField('Name', input), ...(swatches ? [swatches.field] : []), save)
+  form.append(title, formField('Name', input), ...(swatches ? [swatches.field] : []), actions)
   return form
 }
 

@@ -14,13 +14,14 @@ import { probeModels } from './catalog/probe'
 import { launchAgent } from './launch'
 import { orcaLink, type OrcaLink } from './orca-link'
 import { TAB_COLORS } from './tab-colors'
+import { PALETTE } from './repo-mark'
 import { agentSessionId, closeTab, loadCacheEnds, loadTabs, parseTabAgents, renameTab, setTabColor, setTabPinned, setTabUnread, showTab, soon, tabActivity } from './tabs'
 import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
 import { openIn } from './open-in'
 import { revealFile } from './reveal'
 import { createChildWorktree, focusWindow, moveToMainWindow, moveToWindow, openInNewWindow, readMenuState, readParents, setWorkspaceMuted, setWorkspaceParent, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
-import { deleteWorkspace, removeProject, setWorkspaceDetails, setWorkspaceUnread } from './worktree'
+import { deleteWorkspace, removeProject, updateProject, setWorkspaceDetails, setWorkspaceUnread } from './worktree'
 import { readFontFace } from './pluginfont'
 import type { AgentText, ProjectTree } from './types'
 
@@ -333,6 +334,14 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, cacheTtl: () =
 
   orca.panels.handle('project.remove', async ({ workspaceId }) => {
     await removeProject(link, await projectIdOf(workspaceId))
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('project.update', async ({ workspaceId, name, color }) => {
+    if (color !== undefined && !PALETTE.includes(color)) throw invalidParams('color is not a project color')
+    const displayName = name === undefined ? undefined : requireName(name)
+    if (displayName === undefined && color === undefined) throw invalidParams('nothing to change')
+    await updateProject(link, await projectIdOf(workspaceId), { ...(displayName === undefined ? {} : { displayName }), ...(color === undefined ? {} : { badgeColor: color }) })
     return { ok: true as const }
   })
 

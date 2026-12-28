@@ -70,6 +70,7 @@ export function rowItems(node: WorkspaceNode, parentKey: string | null, menuStat
     copyRenameError: renameError,
     parentAndChildren: Boolean(family.newChild || family.chooseParent) && family,
     delete: canRename(node),
+    editProject: isProject && Boolean(local),
     removeProject: isProject && Boolean(local)
   }
 }

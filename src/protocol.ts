@@ -44,6 +44,8 @@ declare module 'orca' {
     'worktree.createChild': { input: { workspaceId: string; name: string }; output: { workspaceId: string; warning?: string } }
     /** Deletes a linked worktree or non-root folder workspace via `orca worktree rm`; `force` adds `--force`. */
     'workspace.delete': { input: { workspaceId: string; force?: boolean }; output: { ok: true } }
+    /** Changes the name or the badge colour (one of `PALETTE`) of the project of a workspace in Orca. */
+    'project.update': { input: { workspaceId: string; name?: string; color?: string }; output: { ok: true } }
     /** Makes Orca forget the project of a workspace; everything on disk stays. */
     'project.remove': { input: { workspaceId: string }; output: { ok: true } }
     /** Shows a workspace's folder in Finder; rejects when the folder is gone. */

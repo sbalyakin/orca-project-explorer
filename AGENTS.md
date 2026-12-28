@@ -24,7 +24,7 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/parent-links.md` | Changing how worktrees are nested in the tree, how a workspace's parent is set, or how its parent, its descendants or its possible parents are found |
 | `docs/sleep.md` | Changing how a workspace is put to sleep |
 | `docs/board-status.md` | Changing how a workspace is moved to a status of Orca's board, or which one its menu marks |
-| `docs/edit-details.md` | Changing the `Edit Details…` form, or how a workspace's name, comment and links are saved |
+| `docs/edit-details.md` | Changing the `Edit Project…` or `Edit Details…` form, or how a workspace's name, comment and links are saved |
 | `docs/windows.md` | Changing how a workspace is moved between Orca's windows or its window is shown |
 | `docs/open-in.md` | Changing the `Open in` submenu, where the applications of `Open in` are read, how one is found and started, or what its process gets |
 | `docs/tab-menu.md` | Changing a tab row's menu, when it has a cross, or whether the filter sees tabs |

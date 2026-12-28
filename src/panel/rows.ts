@@ -336,14 +336,14 @@ function hasWorkspace(nodes: readonly TreeNode[], workspaceId: string): boolean 
   return nodes.some((node) => (node.kind === 'workspace' && node.workspaceId === workspaceId) || hasWorkspace(node.children, workspaceId))
 }
 
-type Look = Pick<WorkspaceNode, 'icon' | 'color'>
+type Look = Pick<WorkspaceNode, 'icon' | 'color' | 'badgeColor'>
 
 /** Gives the workspaces of a tree that came without icons and colours the ones they had in an earlier tree. In place. */
 export function keepLooks(nodes: TreeNode[], earlier: readonly TreeNode[]): void {
   const looks = new Map<string, Look>()
   const collect = (list: readonly TreeNode[]): void => {
     for (const node of list) {
-      if (node.kind === 'workspace' && (node.icon || node.color)) looks.set(node.key, { icon: node.icon, color: node.color })
+      if (node.kind === 'workspace' && (node.icon || node.color)) looks.set(node.key, { icon: node.icon, color: node.color, badgeColor: node.badgeColor })
       collect(node.children)
     }
   }
@@ -353,6 +353,7 @@ export function keepLooks(nodes: TreeNode[], earlier: readonly TreeNode[]): void
       if (node.kind === 'workspace' && look) {
         if (look.icon) node.icon = look.icon
         if (look.color) node.color = look.color
+        if (look.badgeColor) node.badgeColor = look.badgeColor
       }
       apply(node.children)
     }

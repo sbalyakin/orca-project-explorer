@@ -396,6 +396,29 @@ test('removing a project is one internal call for the project of the workspace',
   await worker.deactivate()
 })
 
+test('changing a project is one internal call with only what is given', async () => {
+  const runtime: unknown[] = []
+  const { worker } = await mountLinked(() => '', host(), async (method, params) => void runtime.push([method, params]))
+  assert.deepEqual(await worker.request('project.update', { workspaceId: 'w1', name: ' New ', color: '#14b8a6' }), { ok: true })
+  assert.deepEqual(runtime, [['repo.update', { repo: 'id:p1', updates: { displayName: 'New', badgeColor: '#14b8a6' } }]])
+  await assert.rejects(() => worker.request('project.update', { workspaceId: 'w1', color: 'red' }), /color is not a project color/)
+  await assert.rejects(() => worker.request('project.update', { workspaceId: 'w1' }), /nothing to change/)
+  assert.equal(runtime.length, 1)
+  await worker.deactivate()
+})
+
+test('a change of a project that runs out of time says that it may have happened, a refused one gives the reason of Orca', async () => {
+  const timeout = Object.assign(new Error('Timed out waiting for the Orca runtime to respond.'), { code: 'runtime_timeout' })
+  for (const [error, text] of [
+    [timeout, 'Orca did not answer in time and may still have changed the project. The tree is read again to show what happened.'],
+    [new Error('repo_not_found'), 'Could not change the project: repo_not_found']
+  ] as const) {
+    const { worker } = await mountLinked(() => '', host(), async () => Promise.reject(error))
+    await assert.rejects(() => worker.request('project.update', { workspaceId: 'w1', name: 'New' }), (failure) => (failure as Error).message === text)
+    await worker.deactivate()
+  }
+})
+
 test('hiding a project asks the host by the project of the workspace', async () => {
   const asked: unknown[] = []
   const h = mockHost({

@@ -1,9 +1,9 @@
 // Turns Orca's flat project and workspace lists into the folder tree the panel draws.
 // Pure: no Orca calls, so the layout rules are testable in Node.
-import type { Attention, GroupNode, ProjectIcon, TreeNode, WorkspaceNode } from './types'
+import type { Attention, GroupNode, TreeNode, WorkspaceNode } from './types'
 
 export type ProjectRow = { id: string; name: string; path: string; hidden?: boolean }
-export type ProjectLook = { icon?: ProjectIcon; color?: string }
+export type ProjectLook = Pick<WorkspaceNode, 'icon' | 'color' | 'badgeColor'>
 export type WorkspaceRow = {
   id: string
   name: string
@@ -144,6 +144,7 @@ export function buildTree(
     const look = looks.get(project.id)
     if (look?.icon) node.icon = look.icon
     if (look?.color) node.color = look.color
+    if (look?.badgeColor) node.badgeColor = look.badgeColor
     const others = rows.filter((row) => row !== main)
     if (others.length > 0) {
       // The project row only folds; the main checkout moves into the first child and takes the status and the branch.

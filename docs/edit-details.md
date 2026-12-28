@@ -22,3 +22,14 @@ Fields: name, comment, GitHub issue, GitHub pull request.
 - All of them keep the workspace's parent.
 - On a `folder:` workspace the comment works, but `--issue` is refused (`invalid_argument`) before anything is saved. The CLI refuses `--pr` there by the same rule (read in its `folder-workspace-mutations.js`, not tried).
 - The worker stops the command after 15 s. Orca may have saved the change by then, so the message says so, the command is not repeated and the tree is read again.
+
+## `Edit Project…` (user request 2026-12-28)
+
+On a project row, before the favorite, hide and group items (order set by the user); absent on another host (not tried there). Name and badge colour, by internal `repo.update` (`host-api.md`).
+
+- Only changed fields are sent. The colours are Orca's eight (`PALETTE`); a colour outside them checks no swatch and stays.
+- The first of them, `#737373`, is `Automatic`, not a gray: Orca stores it and draws letters and lucide icons in a palette colour no other project has chosen (`host-data.md`). Orca's own picker calls it `Automatic color (kept distinct from other projects)` (1.4.324, checked 2026-12-28).
+- The checked swatch is the stored colour, not the drawn one: a project drawn red by itself has `Automatic` checked, so picking `Red` saves red.
+- The form closes on `Save`; a failure goes under the tree.
+- Icon editing was left for later (user decision).
+- `Cancel` stands before `Save`, ghost as in Orca (user request 2026-12-28); the other forms have none.

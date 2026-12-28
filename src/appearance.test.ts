@@ -24,8 +24,8 @@ test('a project without an icon (or with an unknown type) gets generated letters
       { id: 'repo:y', displayName: 'hackathon', createdAt: 2, badgeColor: '#737373', repoIcon: { type: 'weird' } }
     ])
   )
-  assert.deepEqual(looks.get('x'), { icon: { type: 'letters', text: 'HA' }, color: '#ef4444' })
-  assert.deepEqual(looks.get('y'), { icon: { type: 'letters', text: 'HC' }, color: '#f97316' })
+  assert.deepEqual(looks.get('x'), { icon: { type: 'letters', text: 'HA' }, color: '#ef4444', badgeColor: '#737373' })
+  assert.deepEqual(looks.get('y'), { icon: { type: 'letters', text: 'HC' }, color: '#f97316', badgeColor: '#737373' })
 })
 
 test('output that is not JSON gives no looks', () => {
@@ -75,6 +75,29 @@ test('one load at a time', async () => {
   assert.equal(calls, 1)
   release()
   await settle()
+})
+
+test('a refresh asked during a load reads once more after it', async () => {
+  let stored = '#000001'
+  let calls = 0
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const get = createLooksCache(async () => {
+    calls++
+    const read = lookMap(stored)
+    await gate
+    return read
+  })
+  get()
+  stored = '#000002'
+  get()
+  get()
+  assert.equal(calls, 1)
+  release()
+  await settle()
+  await settle()
+  assert.equal(get(false)?.get('r1')?.color, '#000002')
+  assert.equal(calls, 2)
 })
 
 test('a refresh that finds nothing keeps the earlier looks', async () => {

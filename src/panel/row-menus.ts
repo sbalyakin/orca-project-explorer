@@ -26,7 +26,7 @@ import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, icon, projectIcon } from './icons'
 import { buildLauncher, type LauncherChoice } from './launcher'
 import { manualOrderBucket } from './manual-order'
-import { buildChildForm, buildCloseConfirm, buildDeleteConfirm, buildDetailsForm, buildEditForm, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildSeveralMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
+import { buildChildForm, buildCloseConfirm, buildDeleteConfirm, buildDetailsForm, buildEditForm, PROJECT_COLORS, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildSeveralMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
 import { isProjectRow } from './drag-drop'
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
@@ -542,6 +542,14 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
             }
           }
         : {}),
+      ...(items.editProject
+        ? {
+            onEditProject: () => {
+              popover.close()
+              showEditProject(node, x, y)
+            }
+          }
+        : {}),
       ...(items.removeProject
         ? {
             onRemoveProject: () => {
@@ -971,6 +979,27 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       }
     })
     const popover = openRowMenu(node, x, y, dialog)
+  }
+
+  /** `Edit Project…`: the name and the badge colour; only what changed is sent. */
+  function showEditProject(node: WorkspaceNode, x: number, y: number): void {
+    const color = node.badgeColor ?? node.color ?? ''
+    const form = buildEditForm({
+      title: 'Edit project',
+      name: node.label,
+      color,
+      palette: PROJECT_COLORS,
+      cancel: true,
+      onSave: (name, picked) => {
+        popover.close()
+        const changes = { ...(name === node.label ? {} : { name }), ...(picked === null || picked === color ? {} : { color: picked }) }
+        if (Object.keys(changes).length === 0) return
+        const owner = showFooter('Saving…', false)
+        // Read again after a failure too: a change that ran out of time may still have happened.
+        orca.plugin.request('project.update', { workspaceId: node.workspaceId, ...changes }).then(() => clearFooter(owner), showDeleteError).then(reloadSoon)
+      }
+    })
+    const popover = openRowMenu(node, x, y, form, undefined, true, true)
   }
 
   /** Asks, then makes Orca forget the project. Its saved settings stay, as for any project that leaves the tree (`docs/decisions.md`). */

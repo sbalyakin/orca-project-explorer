@@ -543,6 +543,7 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
 .btn.destructive, html.dark .btn.destructive { color: #fff; background: var(--orca-destructive); border-color: transparent; box-shadow: none; }
 .btn.destructive:hover, html.dark .btn.destructive:hover { background: color-mix(in srgb, var(--orca-destructive) 90%, transparent); }
 .edit-save { align-self: flex-end; margin: 0 6px 4px; }
+.confirm-actions .edit-save { margin: 0; }
 .edit-save:disabled { opacity: .5; pointer-events: none; }
 /* Colour swatches of a tab's and a group's menu and of New group, after Orca's RepositoryIconColorSection (gap-2, ring-2 ring-foreground ring-offset-2 when selected,
    hover:ring-1 muted-foreground) but round. */
@@ -562,6 +563,8 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
   border: 1px solid var(--orca-muted-foreground);
   background: linear-gradient(to top right, transparent calc(50% - .5px), var(--orca-muted-foreground) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px));
 }
+/* As Orca's compact picker: its palette without the default gray. */
+.swatch.automatic { background: conic-gradient(#ef4444, #f97316, #eab308, #22c55e, #14b8a6, #8b5cf6, #ec4899, #ef4444); }
 .setup { display: flex; flex-direction: column; width: 100%; min-height: 0; }
 .cmd-input { display: flex; align-items: center; flex: none; height: 40px; padding: 0 10px; border-bottom: 1px solid var(--orca-border); }
 .cmd-input svg { flex: none; width: 14px; height: 14px; margin-right: 8px; opacity: .5; }
@@ -615,6 +618,9 @@ html.dark .btn { background: color-mix(in srgb, var(--orca-input) 30%, transpare
 .btn:focus-visible { border-color: var(--orca-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent); }
 .btn.primary, html.dark .btn.primary { color: var(--orca-primary-foreground); background: var(--orca-primary); border-color: transparent; box-shadow: none; }
 .btn.primary:hover, html.dark .btn.primary:hover { color: var(--orca-primary-foreground); background: color-mix(in srgb, var(--orca-primary) 90%, transparent); }
+.btn.ghost, html.dark .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
+.btn.ghost:hover, html.dark .btn.ghost:hover { background: var(--orca-accent); }
+.btn.ghost:focus-visible { border-color: var(--orca-ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-ring) 50%, transparent); }
 .btn svg { flex: none; width: 16px; height: 16px; }
 .btn-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .keys { display: inline-flex; align-items: center; gap: 2px; flex: none; font-size: 11px; line-height: 1; opacity: .6; }
