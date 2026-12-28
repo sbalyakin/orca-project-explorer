@@ -1100,6 +1100,8 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       onTime: (time) => setDisplay({ time }),
       wave: display.wave,
       onWave: (wave) => setDisplay({ wave }),
+      cacheTimer: display.cacheTimer,
+      onCacheTimer: (cacheTimer) => setDisplay({ cacheTimer }),
       tabs: display.tabs,
       onTabs: (tabs) => {
         setDisplay({ tabs })

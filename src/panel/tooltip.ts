@@ -9,11 +9,15 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let current: HTMLElement | null = null
 const richTips = new WeakMap<HTMLElement, () => HTMLElement>()
 
-/** Sets the text a tooltip shows for `element`; the accessible name stays the caller's job. */
+/** Sets the text a tooltip shows for `element`, also in its open bubble; the accessible name stays the caller's job. */
 export function setTip(element: HTMLElement, text: string): void {
   richTips.delete(element)
   delete element.dataset.richTip
   element.dataset.tip = text
+  if (bubble && element === current) {
+    bubble.firstChild!.textContent = text
+    place(bubble, element)
+  }
 }
 
 /** Sets a popover-styled rich tooltip for `element`, built lazily when shown. */
@@ -44,12 +48,15 @@ function show(target: HTMLElement): void {
   node.setAttribute('role', 'tooltip')
   if (buildRich) node.appendChild(buildRich())
   else node.textContent = target.dataset.tip ?? ''
-  const arrow = document.createElement('span')
-  arrow.className = 'tooltip-arrow'
-  node.appendChild(arrow)
+  node.appendChild(document.createElement('span')) // the arrow, dressed by `place`
   document.body.appendChild(node)
   bubble = node
+  place(node, target)
+}
 
+function place(node: HTMLElement, target: HTMLElement): void {
+  const arrow = node.lastElementChild as HTMLElement
+  node.style.left = '' // the old place of an open bubble would squeeze a longer text
   const anchor = target.getBoundingClientRect()
   const size = node.getBoundingClientRect()
   const spaceAbove = anchor.top - GAP - EDGE
@@ -62,7 +69,7 @@ function show(target: HTMLElement): void {
   node.style.top = `${top}px`
   node.style.left = `${left}px`
   arrow.style.left = `${Math.max(8, Math.min(center - left, size.width - 8))}px`
-  arrow.classList.add(above ? 'below-bubble' : 'above-bubble')
+  arrow.className = `tooltip-arrow ${above ? 'below-bubble' : 'above-bubble'}`
 }
 
 function sameRow(a: HTMLElement | null, b: HTMLElement | null): boolean {

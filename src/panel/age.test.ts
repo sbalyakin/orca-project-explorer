@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { longAge, shortAge } from './age'
+import { cacheClock, longAge, shortAge } from './age'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
@@ -17,6 +17,16 @@ test('age steps through now, minutes, hours and days', () => {
 
 test('a time ahead of the clock reads as now', () => {
   assert.equal(shortAge(2_000, 1_000), 'now')
+})
+
+test('the cache timer appears with exactly a minute left and ends with none', () => {
+  const now = 10_000_000_000
+  assert.deepEqual([60_001, 60_000, 1, 0].map((left) => cacheClock(now + left, now)), [
+    { state: 'hidden', text: '' },
+    { state: 'soon', text: '1:00' },
+    { state: 'soon', text: '0:01' },
+    { state: 'expired', text: '' }
+  ])
 })
 
 test('longAge adds ago and uses just now under one minute', () => {

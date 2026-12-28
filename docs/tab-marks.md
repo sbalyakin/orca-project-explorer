@@ -22,3 +22,16 @@ The pin, colour flag, icons, git letter and running mark of a tab. The place, si
   - Before it: a play triangle, then from 2026-12-23 a green `Activity`, dropped because a monitoring agent has the same glyph, then on 2026-12-25 a green dot in a 12px halo, dropped the same day: it outweighed the unread dot; then a 7px green ring, replaced the same day too. Shown and not chosen 2026-12-25: `>_`, a block cursor, green equalizer bars, chevrons, three dots, a dot in a ring, a bolt, a circled play, output lines, a wave, a gear, a broadcast sign, a plain green dot, other grey marks (dots, a dot in a halo), the word `run`.
   - Only in a terminal without a known agent: the agent is itself a running program, and its status or age says more.
   - The mark needs proof of work, the close without a question needs proof of none; a failed check gives neither.
+
+## Cache timer
+
+Orca's `Cache timer` in the panel (2026-12-28, user request): only the last minute and the expired mark, since a countdown of a whole hour distracts.
+
+- `Cache timer` in Display options only hides it. Whether and how long comes from Orca: the worker reads `promptCacheTimerEnabled` and `promptCacheTtlMs` from the profile database (`readCacheTtl`), and keeps it for 30 s. Internal `settings.get` lacks both, and `orca-data.json` is an old export (checked 2026-12-28). When the setting or the tab list cannot be read, the last known marks stay, and the plugin's log says why once per run of failures.
+- The end is the turn's end (`mainAgent.stateStartedAt` of a `claude` agent) plus that setting, as Orca's `CacheTimer` counts it (read in the bundle 2026-12-28). Orca does not know the real cache.
+- A chat's tab row shows its own; a workspace row, only while its tabs do not, and the agent that runs out first, so an old chat's red mark hides a fresh countdown, as in Orca.
+  - With tabs open the workspace shows only the end of a tab whose kind is switched off, if it comes first. It takes that from the tab list: the tree is read apart, and its older end would jump to the workspace when a chat starts to work.
+- A quit agent's status stays on its terminal's pane as `done` with `resumeRetired` (`tab-calls.md`); it gets no timer.
+- A failed turn with neither `prompt` nor `lastAssistantMessage` gets none in Orca (read in the bundle 2026-12-28), nor here in a terminal. A chat's failed turn keeps its timer: `chatStatus` never has these texts.
+- A terminal agent's `agentStatus.agentType` was only read in the bundle; no live one was seen (2026-12-28).
+

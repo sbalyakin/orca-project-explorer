@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Uses the tree of the real panel in headless Chromium as a person does: grouping, sorting, filter, folding, keys, sections, tabs and marks.
 //   node scripts/tree-scenario.mjs     exits 1 on a difference or a page error, naming each failed case
-import { demo, runCases, same, saved, WAIT } from './scenario.mjs'
+import { demo, rect, runCases, same, saved, WAIT } from './scenario.mjs'
 
 const [WEB, AUTH, BILLING, GATEWAY, ANALYTICS, DESIGN, MOBILE, EXPLORER, ROUTER, CLI, COPILOT, DOCS] = [
   'web-platform', 'web-platform:auth', 'web-platform:billing', 'api-gateway', 'analytics-db', 'design-system', 'mobile-app', 'orca-project-explorer', 'tiny-router', 'cli-tools', 'ai-copilot', 'docs-site'
@@ -318,5 +318,80 @@ const CASES = [
     same(await said(page, COPILOT), 'ai-copilot · exp/tool-streaming · ~/labs · Waiting for permission · Unread', 'a failed turn where another agent asks')
   }]
 ]
+
+/** Orca answers with a workspace whose cache is gone and with these agents in it: `left` is the time to the end of a cache, none while the agent works. */
+const loadTimers = (page, agents) =>
+  page.evaluate(([key, agents]) => {
+    const { replies, emit } = window.panelTest
+    const now = Date.now()
+    const tree = structuredClone(replies['tree.load'])
+    const find = (nodes) => nodes.flatMap((node) => (node.key === key ? [node] : find(node.children) ?? []))[0]
+    find(tree.nodes).cacheEndsAt = now - 1000
+    replies['tree.load'] = replies['tree.status'] = tree
+    replies['tabs.load'] = {
+      [key]: agents.map(({ id, kind = 'chat', left }) => ({ kind, id, worktree: 'w', title: id, agent: 'claude', sessionId: id, activeAt: now, ...(left ? { state: 'done', cacheEndsAt: now + left } : { state: 'working' }) }))
+    }
+    emit('tree.changed', null)
+  }, [ROUTER, agents])
+const timers = (page) => page.locator('.row .cache').evaluateAll((all) => all.filter((el) => el.offsetParent).map((el) => `${el.closest('.row').querySelector('.label').textContent}: ${el.className.split(' ')[1]} ${el.textContent}`.trim()))
+const openTabs = async (page) => {
+  await row(page, ROUTER).locator('.cache.expired').waitFor(WAIT)
+  await row(page, ROUTER).locator('.tabs-fold').click()
+  await page.locator('.row.tab').first().waitFor(WAIT)
+}
+
+CASES.push(
+  ['the cache timer shows only in the last minute and after the cache is gone, on the chat or, with tabs folded, on the workspace', {}, async (page) => {
+    await loadTimers(page, [{ id: 'soon', left: 40_000 }, { id: 'gone', left: -1000 }, { id: 'fresh', left: 3_000_000 }])
+    await row(page, ROUTER).locator('.cache.expired').waitFor(WAIT)
+    same(await timers(page), ['tiny-router: expired'], 'folded: the workspace tells of it')
+    await openTabs(page)
+    const [soon, ...rest] = await timers(page)
+    same([/^soon: soon 0:[34]\d$/.test(soon), rest], [true, ['gone: expired']], `open: each chat tells its own, ${soon}`)
+    const before = await page.locator('.row.tab .cache.soon').textContent()
+    await page.waitForFunction((before) => document.querySelector('.row.tab .cache.soon').textContent !== before, before, WAIT)
+    await page.getByRole('button', { name: 'Display options' }).click()
+    await page.getByRole('switch', { name: 'Cache timer' }).click()
+    same([await timers(page), (await saved(page)).at(-1)[1].cacheTimer], [[], 'hide'], 'switched off in Display options')
+  }],
+
+  ['with terminal tabs hidden an open workspace tells of a terminal whose cache runs out before the chats', shown({ terminalTabs: 'hide' }), async (page) => {
+    await loadTimers(page, [{ id: 'chat', left: 3_000_000 }, { id: 'terminal', kind: 'terminal', left: -1000 }])
+    await openTabs(page)
+    same(await timers(page), ['tiny-router: expired'], 'the terminal ends first')
+    await loadTimers(page, [{ id: 'chat', left: -1000 }, { id: 'terminal', kind: 'terminal', left: 40_000 }])
+    await page.locator('.row.tab .cache.expired').waitFor(WAIT)
+    same(await timers(page), ['chat: expired'], 'the chat ends first')
+  }],
+
+  ['a chat that works again loses its timer, and the open workspace does not take it over from an older tree', {}, async (page) => {
+    await loadTimers(page, [{ id: 'chat', left: -1000 }])
+    await openTabs(page)
+    same(await timers(page), ['chat: expired'], 'the chat is done')
+    await loadTimers(page, [{ id: 'chat' }])
+    await page.locator('.row.tab .cache').waitFor({ ...WAIT, state: 'detached' })
+    same(await timers(page), [], 'the chat works')
+  }],
+
+  ['an open tooltip of the cache timer follows it', {}, async (page) => {
+    await loadTimers(page, [{ id: 'chat', left: 40_000 }])
+    await openTabs(page)
+    const { right, top, height } = await rect(page, '.row.tab .cache')
+    await page.mouse.move(right - 6, top + height / 2) // on the icon also once it stands there alone
+    await page.locator('.tooltip', { hasText: 'Prompt cache expires in 0:' }).waitFor(WAIT)
+    await page.evaluate(() => {
+      const { now } = Date
+      Date.now = () => now() + 60_000
+    })
+    await page.locator('.tooltip', { hasText: 'The next message will re-send the full context as uncached tokens' }).waitFor(WAIT)
+    const bubble = await rect(page, '.tooltip')
+    same(bubble.bottom <= top, true, `the longer text stays above the timer, which starts at ${top}: ${JSON.stringify(bubble)}`)
+    await page.mouse.move(0, 0)
+    await page.locator('.tooltip').waitFor({ ...WAIT, state: 'detached' })
+    await page.mouse.move(right - 6, top + height / 2)
+    await page.locator('.tooltip').waitFor(WAIT)
+    same(bubble.width, (await rect(page, '.tooltip')).width, 'the longer text is as wide as in a tooltip opened anew')
+  }]
+)
 
 await runCases(CASES, 4)

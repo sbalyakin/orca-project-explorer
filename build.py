@@ -34,7 +34,7 @@ REPO_ICON_LIST = RENDERER / "repo/repo-icon.tsx"
 PANEL_LUCIDE = [
     "ChevronRight", "Folder", "FolderOpen", "Book", "GitBranch", "Terminal", "ExternalLink", "ListFilter",
     "ChevronsDownUp", "ChevronsUpDown", "ChevronsRight", "ChevronsDown", "Ellipsis", "ArrowLeft", "Check", "MessageSquare",
-    "Search", "SquareTerminal", "CornerDownLeft", "X",
+    "Search", "Timer", "SquareTerminal", "CornerDownLeft", "X",
     "SlidersHorizontal", "Plus", "Pencil", "MessageCircleQuestion", "Activity", "House", "ChevronDown", "Clock", "Bell", "BellOff", "BellRing", "BellMinus", "Moon", "Trash2",
     "ArrowUp", "ArrowDown", "ListX", "Star", "Eye", "EyeOff",
     "FolderPlus", "FolderInput", "FolderOutput", "FolderX", "CircleX",

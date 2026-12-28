@@ -4,7 +4,7 @@ import { TAB_COLORS } from '../tab-colors'
 import { ATTENTION_LEVELS, isOpenable, type Attention, type ParentChoice, type TreeNode, type WorkspaceNode } from '../types'
 import { detailFor } from './display'
 import { isChosen, type Chosen } from './selection'
-import { NO_TABS, runningText, shownTabs, type RowNode, type TabsView } from './tab-rows'
+import { hiddenCacheEnd, NO_TABS, runningText, shownTabs, type RowNode, type TabsView } from './tab-rows'
 import type { ViewState } from './view'
 
 export type Row = {
@@ -15,6 +15,8 @@ export type Row = {
   expanded: boolean
   /** The node's own status, or the strongest one below it while the node is folded shut. */
   attention: Attention
+  /** The cache timer of a workspace's own row. With its tabs open they tell of theirs, and the tree's value can be older than the tab list. */
+  cacheEndsAt?: number
 }
 
 export type RowMarks = {
@@ -60,12 +62,12 @@ export function rowMarksChanged(node: RowNode, before: RowMarks, after: RowMarks
 export function rowRenderKey(row: Row, state: ViewState, isFavorite: boolean): string {
   const { node } = row
   return JSON.stringify([
-    node.kind === 'tab' ? node : { ...node, children: node.children.length }, row.depth, row.parentKey, row.expandable, row.expanded, row.attention,
+    node.kind === 'tab' ? node : { ...node, children: node.children.length }, row.depth, row.parentKey, row.expandable, row.expanded, row.attention, row.cacheEndsAt,
     node.kind === 'group' && node.userGroup ? latestActiveAt(node) : null,
     node.kind === 'tab' ? null : detailFor(node, state.detailMode, state.titles), isFavorite,
     node.key === state.selectedKey, node.key === state.menuKey, isChosen(node, state.chosen), isInChosen(node, state.chosen), isCurrentRow(node, state.currentWorkspaceId),
     isInCurrentCard(node, state.currentWorkspaceId),
-    state.folderMark, state.guides, state.showTime, state.showWave, state.showTabIcons, state.draggable,
+    state.folderMark, state.guides, state.showTime, state.showWave, state.showCacheTimer, state.showTabIcons, state.draggable,
     state.favoritesDraggable, state.hiddenDraggable, state.groupsDraggable
   ])
 }
@@ -189,7 +191,8 @@ export function visibleRows(nodes: readonly TreeNode[], collapsed: ReadonlySet<s
       const expanded = expandable && ((needle !== '' && !isOpenable(node)) || !isFolded(foldKey(node), collapsed))
       const own: Attention = node.kind === 'workspace' ? node.attention : 'none'
       const attention = expandable && !expanded && !isOpenable(node) ? strongestBelow(node) : own
-      rows.push({ node, depth, parentKey, expandable, expanded, attention })
+      const cacheEndsAt = !isOpenable(node) ? undefined : expanded ? hiddenCacheEnd(node.workspaceId, tabs) : node.cacheEndsAt
+      rows.push({ node, depth, parentKey, expandable, expanded, attention, ...(cacheEndsAt ? { cacheEndsAt } : {}) })
       if (expanded) for (const tab of shownTabs(node, tabs)) rows.push({ node: tab, depth: depth + 1, parentKey: node.key, expandable: false, expanded: false, attention: tab.attention })
       if (expanded || isOpenable(node)) walk(node.children, depth + 1, node.key)
     }

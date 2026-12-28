@@ -1,6 +1,6 @@
 // Draws rows into the tree element. Text only ever goes in through textContent.
 import { isOpenable, isProjectFolder, type AgentText, type Attention, type TabKind, type TreeNode, type WorkspaceNode } from '../types'
-import { longAge, shortAge } from './age'
+import { cacheClock, longAge, shortAge } from './age'
 import { agentLabel } from './agents'
 import { detailFor, type DetailMode, type FolderMark, type GuideMode } from './display'
 import { classifyDraggable, dragContainer } from './drag-drop'
@@ -26,6 +26,8 @@ export type ViewState = RowMarks & {
   showTime: boolean
   /** The wave over a working row's name (`Display options`, `Activity animation`). */
   showWave: boolean
+  /** The prompt cache timer (`Display options`, `Cache timer`). */
+  showCacheTimer: boolean
   /** The icon before a tab's title (`Display options`, `Tab icons`); hidden, it leaves no cell. */
   showTabIcons: boolean
   /** True in `Sort by: Manual` when no filter is active: project rows can be dragged within their container. */
@@ -364,6 +366,8 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
   const end = node.kind === 'tab' ? document.createElement('span') : el
   if (node.kind === 'tab' ? node.close !== 'never' : hasRowActions(node)) end.appendChild(actionSlot(row, isFav))
   const activeAt = node.kind === 'tab' ? node.activeAt : isUserGroup ? latestActiveAt(node) : isOpenable(node) ? node.activeAt : undefined
+  const cacheEndsAt = node.kind === 'tab' ? node.tab.cacheEndsAt : row.cacheEndsAt
+  if (state.showCacheTimer && cacheEndsAt) el.appendChild(cacheMark(cacheEndsAt))
   // The status (a row's own, or what a folded row sums up) takes the place of the age.
   if (row.attention !== 'none' || (node.kind === 'tab' && node.running)) {
     const status = document.createElement('span')
@@ -441,6 +445,31 @@ export function refreshAges(container: HTMLElement, now = Date.now()): void {
     const text = shortAge(Number(age.dataset.at), now)
     if (age.textContent !== text) age.textContent = text
   }
+}
+
+/** The prompt cache timer of a row; `tickCacheTimers` keeps it up to date. */
+function cacheMark(endsAt: number): HTMLElement {
+  const mark = document.createElement('span')
+  mark.dataset.ends = String(endsAt)
+  mark.setAttribute('role', 'img')
+  mark.append(icon('timer'), document.createElement('span'))
+  paintCacheMark(mark, Date.now())
+  return mark
+}
+
+function paintCacheMark(mark: HTMLElement, now: number): void {
+  const { state, text } = cacheClock(Number(mark.dataset.ends), now)
+  const className = `cache ${state}`
+  if (mark.className === className && mark.lastElementChild!.textContent === text) return
+  mark.className = className
+  mark.lastElementChild!.textContent = text
+  const words = state === 'expired' ? 'The next message will re-send the full context as uncached tokens' : `Prompt cache expires in ${text}`
+  setTip(mark, words)
+  mark.setAttribute('aria-label', words)
+}
+
+export function tickCacheTimers(container: HTMLElement, now = Date.now()): void {
+  for (const mark of container.querySelectorAll<HTMLElement>('.cache')) paintCacheMark(mark, now)
 }
 
 /** Builds the attention indicator (icon or dot) used on project/workspace rows and collapsed section headers. */

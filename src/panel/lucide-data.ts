@@ -40,6 +40,7 @@ export const LUCIDE: Record<string, readonly Shape[]> = {
   Check: [['path', {"d": "M20 6 9 17l-5-5"}]],
   MessageSquare: [['path', {"d": "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"}]],
   Search: [['path', {"d": "m21 21-4.34-4.34"}], ['circle', {"cx": "11", "cy": "11", "r": "8"}]],
+  Timer: [['line', {"x1": "10", "x2": "14", "y1": "2", "y2": "2"}], ['line', {"x1": "12", "x2": "15", "y1": "14", "y2": "11"}], ['circle', {"cx": "12", "cy": "14", "r": "8"}]],
   CornerDownLeft: [['path', {"d": "M20 4v7a4 4 0 0 1-4 4H4"}], ['path', {"d": "m9 10-5 5 5 5"}]],
   X: [['path', {"d": "M18 6 6 18"}], ['path', {"d": "m6 6 12 12"}]],
   SlidersHorizontal: [['path', {"d": "M10 5H3"}], ['path', {"d": "M12 19H3"}], ['path', {"d": "M14 3v4"}], ['path', {"d": "M16 17v4"}], ['path', {"d": "M21 12h-9"}], ['path', {"d": "M21 19h-5"}], ['path', {"d": "M21 5h-7"}], ['path', {"d": "M8 10v4"}], ['path', {"d": "M8 12H3"}]],

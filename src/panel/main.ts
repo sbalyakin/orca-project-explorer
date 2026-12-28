@@ -28,7 +28,7 @@ import { hiddenTabKinds, NO_TABS, tabReader, type TabNode, type TabsView } from 
 import { shrinkImages } from './thumbs'
 import { installTooltips, setTip } from './tooltip'
 import { signatureOf, treeReader } from './tree-reader'
-import { createStatusMark, lightGroups, refreshAges, refreshRowMarks, renderMessage, renderRows, type ViewState } from './view'
+import { createStatusMark, lightGroups, refreshAges, refreshRowMarks, renderMessage, renderRows, tickCacheTimers, type ViewState } from './view'
 
 /** Bump the version when `ProjectTree` changes shape, so an old cache is not drawn. */
 const TREE_KEY = 'tree:v2' // v1 had no primary child under a project with worktrees
@@ -369,6 +369,7 @@ function render(scrollToSelected = false): void {
     guides: 'none',
     showTime: display.time === 'show',
     showWave: display.wave === 'show',
+    showCacheTimer: display.cacheTimer === 'show',
     showTabIcons: display.tabIcons === 'show',
     draggable: false,
     favorites: favoritesSet,
@@ -406,6 +407,7 @@ function render(scrollToSelected = false): void {
       guides: display.group === 'folder' ? display.guides : 'none',
       showTime: display.time === 'show',
       showWave: display.wave === 'show',
+      showCacheTimer: display.cacheTimer === 'show',
       showTabIcons: display.tabIcons === 'show',
       draggable: dragOpts.manualReorder,
       favorites: favoritesSet,
@@ -944,6 +946,7 @@ function reloadOnLook(): void {
 // Ages are drawn at render time, so a panel left open needs a tick, as Orca's sidebar has.
 const AGE_TICK_MS = 30_000
 setInterval(() => refreshAges(scrollEl), AGE_TICK_MS)
+setInterval(() => tickCacheTimers(scrollEl), 1000)
 setInterval(pollTabs, TABS_POLL_MS)
 setInterval(pollTree, STATUS_POLL_MS)
 // Orca forgets an event subscription it refused (`too many panel requests`) and tells only its log. Another `orca.on` asks

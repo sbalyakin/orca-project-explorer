@@ -119,6 +119,12 @@ export const readSettings = (database: string = join(homedir(), PROFILE_DB)): Pr
 export const readStoredApplications = async (): Promise<unknown> =>
   (await query(join(homedir(), PROFILE_DB), `select json_object('list', json_extract(payload, '$.openInApplications')) from profile_state_documents where domain = 'settings'`))?.list
 
+/** How long Orca's `Cache timer` counts for, in milliseconds; 0 when it is off. Rejects when the database cannot be read. */
+export async function readCacheTtl(database: string = join(homedir(), PROFILE_DB)): Promise<number> {
+  const found = await query(database, `select json_object('on', json_extract(payload, '$.promptCacheTimerEnabled'), 'ttl', json_extract(payload, '$.promptCacheTtlMs')) from profile_state_documents where domain = 'settings'`)
+  return found?.on && typeof found.ttl === 'number' && found.ttl > 0 ? found.ttl : 0
+}
+
 export type ReadJson = (path: string) => Promise<unknown>
 
 export const readJsonFile: ReadJson = async (path) => JSON.parse(await readFile(path, 'utf8'))

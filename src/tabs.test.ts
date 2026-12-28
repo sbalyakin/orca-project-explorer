@@ -47,7 +47,7 @@ async function mount(answers: { snapshots?: unknown; runtime?: Record<string, un
       }
     }
   })
-  const worker = await mountWorker({ default: (orca) => activateWith(orca, link) }, { host })
+  const worker = await mountWorker({ default: (orca) => activateWith(orca, link, async () => 0) }, { host })
   return { worker, order }
 }
 

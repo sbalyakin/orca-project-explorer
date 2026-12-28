@@ -38,6 +38,8 @@ export type ProjectIcon =
 /** A workspace Orca can open: a project's main checkout, or a linked worktree under it. */
 export type WorkspaceNode = {
   kind: 'workspace'
+  /** When the prompt cache of its Claude agent that runs out first does; absent with Orca's `Cache timer` off. */
+  cacheEndsAt?: number
   key: string
   workspaceId: string
   /** The workspace's folder; absent only in a tree cached by an older version. */
@@ -214,6 +216,8 @@ export type GitMark = 'M' | 'A' | 'D' | 'R' | 'U' | 'C'
 /** One tab of a workspace, as Orca's tab bar shows it (a split terminal is one tab). */
 export type WorkspaceTab = {
   kind: TabKind
+  /** When the prompt cache of its Claude agent runs out; absent while the agent works and with Orca's `Cache timer` off. */
+  cacheEndsAt?: number
   /** The tab id Orca's calls take; a terminal's parent tab id. */
   id: string
   /** Orca's own name for the tab's workspace; it differs from `WorkspaceNode.workspaceId`. */

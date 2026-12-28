@@ -7,7 +7,7 @@ import { demo, frames, rect, rowKeys, rowRect, runCases, same, saved, WAIT } fro
 const [ROUTER, GATEWAY, MOBILE, DOCS, AUTH] = ['tiny-router', 'api-gateway', 'mobile-app', 'docs-site', 'web-platform:auth'].map(demo)
 const DISPLAY = {
   group: 'none', sort: 'name', sortDir: 'asc', detail: 'branch', folders: 'arrows', guides: 'none', density: 'comfort', time: 'show',
-  wave: 'show', tabs: 'show', tabIcons: 'show', terminalTabs: 'show', browserTabs: 'show', fileTabs: 'show'
+  wave: 'show', cacheTimer: 'show', tabs: 'show', tabIcons: 'show', terminalTabs: 'show', browserTabs: 'show', fileTabs: 'show'
 }
 const AGENTS = { 'agents:v1': [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }] }
 const OPUS = { id: 'opus', label: 'Opus', efforts: ['low', 'high'], defaultEffort: 'low', isDefault: true }
@@ -544,7 +544,7 @@ const CASES = [
       await settings(page),
       [
         'Display options', 'Density', 'Compact rows', '* Normal rows', 'Spacious rows', 'Details', 'Nothing', '* Git branch', 'Latest agent title', 'Last agent message',
-        '* Activity time', '* Activity animation', '* Tabs', '* Tab icons', '* Terminal tabs', '* Browser tabs', '* File tabs'
+        '* Activity time', '* Activity animation', '* Cache timer', '* Tabs', '* Tab icons', '* Terminal tabs', '* Browser tabs', '* File tabs'
       ],
       'the window'
     )

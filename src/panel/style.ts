@@ -104,7 +104,7 @@ body.row-dragging, body.row-dragging * { cursor: grabbing !important; }
 /* While dragging, that gap still counts as the last tab, or the line would go out under the pointer. */
 body.row-dragging .row.tab:not(:has(+ .row.tab)) .tab-panel::before { content: ''; position: absolute; inset: 0 0 -5px; }
 .row.drop-into { outline: 1.5px solid var(--orca-ring); background: color-mix(in srgb, var(--orca-ring) 10%, transparent); }
-.row.drop-hinted :is(.age, .status, .slot), .row:has(.age, .status).drop-hinted:is(:hover, .menu-target) .slot { display: none; }
+.row.drop-hinted :is(.age, .status, .slot, .cache), .row:has(.age, .status).drop-hinted:is(:hover, .menu-target) .slot { display: none; }
 .drop-hint {
   display: inline-flex; align-items: center; gap: 3px; flex: none; margin: 0 8px 0 4px; padding: 2px 6px;
   border-radius: var(--orca-radius); background: var(--orca-ring);
@@ -257,6 +257,15 @@ html.dark .project-badge.project-letters { background: var(--mark-bg-dark); colo
 .spacer { flex: 1; }
 /* Orca's card time (WorktreeCardSlot): text-3xs (10px, checked against the user's screenshot 2026-11-19), min-w-[22px], right-aligned; colour as the text after the name (.detail); it ends 16px inside the card. */
 .age { flex: none; min-width: 22px; margin: 0 12px 0 4px; text-align: right; font-size: 10px; line-height: 14px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--orca-muted-foreground) 65%, transparent); } /* same colour as .detail */
+/* Orca's cache timer (CacheTimer): 10px mono; here only in the last minute (yellow) and once the cache is gone (red). */
+.cache { display: flex; align-items: center; gap: 3px; flex: none; margin-left: 4px; font-family: var(--orca-font-mono, ui-monospace, monospace); font-size: 10px; line-height: 14px; font-variant-numeric: tabular-nums; }
+.cache svg { width: 11px; height: 11px; }
+.cache.hidden { display: none; }
+.cache.soon { color: #b45309; }
+html.dark .cache.soon { color: #fbbf24; }
+.cache.expired { color: var(--orca-destructive); }
+/* A tab's countdown hides its age and stands left of the age's column, which stays for the cross on hover. */
+.row.tab:has(> .cache.soon) .tab-end > .age { display: none; }
 /* With an age or a status the hover actions sit to its left instead of covering it, hidden until hovered so text reaches the right. */
 .row:has(> .age, > .status) .slot { display: none; }
 .row:has(> .age, > .status):hover .slot, .row:has(> .age, > .status).menu-target .slot { display: flex; }

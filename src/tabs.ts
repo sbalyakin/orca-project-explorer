@@ -86,6 +86,41 @@ function endedTurn(entry: Raw, snapshot: Raw): { paneKey: string; endedAt: numbe
   return paneKey !== '' && typeof main.stateStartedAt === 'number' ? { paneKey, endedAt: main.stateStartedAt } : null
 }
 
+/** When the cache of a Claude agent among these entries runs out first: `ttlMs` after its turn ended. */
+function cacheEnd(entries: readonly Raw[], ttlMs: number): number | undefined {
+  if (!ttlMs) return undefined
+  const ends = entries.flatMap((entry) => {
+    const isChat = entry.type === 'agent-session'
+    const status = isChat ? entry.chatStatus : entry.agentStatus
+    if (!isRaw(status) || text(isChat ? entry.agent : status.agentType) !== 'claude') return []
+    const main = isRaw(status.mainAgent) ? status.mainAgent : status
+    if (agentState(text(main.state)) !== 'done' || status.restoredUnconfirmed === true || status.sessionBoundary === true) return []
+    // A quit agent: its status stays on the pane, which is a plain shell now.
+    if (status.resumeRetired === true) return []
+    // As Orca's own timer. Not for a chat: its `chatStatus` never has the texts.
+    if (!isChat && main.outcome === 'failure' && !text(status.prompt) && !text(status.lastAssistantMessage)) return []
+    return typeof main.stateStartedAt === 'number' ? [main.stateStartedAt + ttlMs] : []
+  })
+  return ends.length > 0 ? Math.min(...ends) : undefined
+}
+
+/** `cacheEnd` of each workspace by its id, for the tree: the tab list alone, without the checks of `loadTabs`. */
+export async function loadCacheEnds(link: OrcaLink, workspaces: readonly { id: string; path: string }[], ttlMs: number): Promise<Map<string, number>> {
+  const answer = await link.runtime('session.tabs.listAll', {})
+  if (!isRaw(answer) || !Array.isArray(answer.snapshots)) throw new Error('Orca answered with an unknown tab list')
+  const byKey = new Map<string, Raw[]>()
+  for (const snapshot of rows(answer.snapshots)) {
+    const key = await snapshotKey(text(snapshot.worktree))
+    if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), ...rows(snapshot.tabs)])
+  }
+  const found = new Map<string, number>()
+  for (const { id, path } of workspaces) {
+    const end = cacheEnd(byKey.get(await agentKey(path, workspaceSuffix(id))) ?? [], ttlMs)
+    if (end !== undefined) found.set(id, end)
+  }
+  return found
+}
+
 /** Only an image Orca has ready: the panel cannot load a web address, and `data:,` stands for a page without an icon. */
 function faviconField({ faviconUrl }: Raw): Pick<WorkspaceTab, 'favicon'> {
   return typeof faviconUrl === 'string' && faviconUrl.startsWith('data:image/') ? { favicon: faviconUrl } : {}
@@ -122,7 +157,7 @@ function plainTab(entry: Raw, id: string, worktree: string): WorkspaceTab {
 /** The path of a file tab in its workspace, or ''. A combined diff stands for many files, so it has no mark or path of one. */
 const markedPath = (entry: Raw): string => (KINDS[text(entry.type)] === 'file' && !text(entry.diffSource).startsWith('combined') ? text(entry.relativePath) : '')
 
-async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null, isLocal: boolean, fileIcon?: FileIcon, gitStatus?: GitStatus): Promise<WorkspaceTab[]> {
+async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, seen: Raw | null, isLocal: boolean, fileIcon?: FileIcon, gitStatus?: GitStatus, ttlMs = 0): Promise<WorkspaceTab[]> {
   const entries = new Map<string, Raw[]>()
   for (const entry of rows(snapshot.tabs)) {
     const id = text(entry.parentTabId) || text(entry.id)
@@ -138,16 +173,18 @@ async function snapshotTabs(link: OrcaLink, snapshot: Raw, worktree: string, see
     const panes = entries.get(id) ?? []
     // Orca has not started a terminal without a handle, so nothing can run in it.
     const started = panes.filter((entry) => entry.type === 'terminal' && text(entry.terminal))
-    const { running, programs } = started.length > 0 ? await soon(panesActivity(link, started)) : UNKNOWN
+    const { running, programs } = started.length > 0 ? await soon(panesActivity(link, started), UNKNOWN) : UNKNOWN
     const paneKey = panes[0].type === 'agent-session' ? chatPaneKey(panes[0], snapshot) : ''
     const tab = panes[0].type === 'terminal' ? terminalTab(panes, id, worktree) : plainTab(panes[0], id, worktree)
     // A diff keeps Orca's compare mark, so only a plain file asks the icon theme.
     const image = tab.kind === 'file' && !tab.diff && text(panes[0].filePath) ? await fileIcon?.(text(panes[0].filePath)) : undefined
     const ended = seen ? panes.flatMap((entry) => endedTurn(entry, snapshot) ?? []) : []
     const git = (await marks)?.get(markedPath(panes[0]))
+    const cacheEndsAt = cacheEnd(panes, ttlMs)
     return {
       ...tab,
       ...(git ? { git } : {}),
+      ...(cacheEndsAt ? { cacheEndsAt } : {}),
       ...(tab.kind === 'file' && isLocal ? { local: true as const } : {}),
       ...(tab.kind === 'file' && panes[0].isDirty === true ? { unsaved: true as const } : {}),
       ...(image ? { fileIcon: image } : {}),
@@ -252,11 +289,11 @@ async function panesActivity(link: OrcaLink, panes: readonly Raw[]): Promise<Ter
   }
 }
 
-/** The answer, or `UNKNOWN` when it takes too long: a stuck terminal must not hold up the whole tab list. */
-function soon(activity: Promise<TerminalActivity>): Promise<TerminalActivity> {
+/** The answer, or `fallback` when it takes too long: a stuck terminal must not hold up the whole tab list, nor the cache timer the tree. */
+export function soon<T>(answer: Promise<T>, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<TerminalActivity>((done) => (timer = setTimeout(() => done(UNKNOWN), POLL_CHECK_MS)))
-  return Promise.race([activity, late]).finally(() => clearTimeout(timer))
+  const late = new Promise<T>((done) => (timer = setTimeout(() => done(fallback), POLL_CHECK_MS)))
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer))
 }
 
 /** What Orca lists now for the tab's workspace; the panel's own list can be 3 s old. */
@@ -339,7 +376,7 @@ async function closeUnpinned(link: OrcaLink, tab: WorkspaceTab, discard: boolean
 }
 
 /** Reads every open tab. Workspaces are matched as agent texts are: by real folder path plus `::workspace:` suffix. */
-export async function loadTabs(link: OrcaLink, workspaces: readonly { id: string; path: string; projectId?: string | null; hostId: string | null }[], fileIcon?: FileIcon, gitStatus?: GitStatus): Promise<WorkspaceTabs> {
+export async function loadTabs(link: OrcaLink, workspaces: readonly { id: string; path: string; projectId?: string | null; hostId: string | null }[], fileIcon?: FileIcon, gitStatus?: GitStatus, ttlMs = 0): Promise<WorkspaceTabs> {
   const [answer, seen] = await Promise.all([link.runtime('session.tabs.listAll', {}), readTimes(link)])
   if (!isRaw(answer) || !Array.isArray(answer.snapshots)) throw new Error('Orca answered with an unknown tab list')
   // By repo id and path: another host may use the same path, or the same repo id, and marks from this Mac are not its own.
@@ -352,7 +389,7 @@ export async function loadTabs(link: OrcaLink, workspaces: readonly { id: string
       const worktree = text(snapshot.worktree)
       const key = await snapshotKey(worktree)
       const isLocal = local.has(`${worktree.slice(0, worktree.indexOf('::'))}::${key}`)
-      return { key, tabs: key === null ? [] : await snapshotTabs(link, snapshot, worktree, seen, isLocal, fileIcon, isLocal ? gitStatus : undefined) }
+      return { key, tabs: key === null ? [] : await snapshotTabs(link, snapshot, worktree, seen, isLocal, fileIcon, isLocal ? gitStatus : undefined, ttlMs) }
     })
   )
   for (const { key, tabs } of read) if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), ...tabs])

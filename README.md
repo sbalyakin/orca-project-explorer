@@ -24,6 +24,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 ### Live agent status and activity
 - Status dots on each row: blue for unread, amber for waiting on permission, and pulsing while an agent is working.
 - Folded folders and projects inherit the highest-priority status dot from inside them, and a collapsed **Hidden** header shows the strongest agent attention mark among hidden projects; hovering any row shows the status in a tooltip.
+- With `Cache timer` on in Orca (Settings → Agents), shows Orca's prompt cache timer for Claude, but only when it matters: a yellow countdown in the last minute, then a red stopwatch once the cache is gone. It stands on each chat's row, or on the workspace's row while its tabs are folded or hidden (the chat that runs out first). `Cache timer` in the gear menu hides it in the panel.
 - Optional relative activity time (`now`, `5m`, `3h`, `2d`) on the right side of each workspace row, updated automatically every 30 seconds.
 
 ### Right-click menu and agent launcher
@@ -54,7 +55,7 @@ Orca's built-in sidebar lists projects one by one. When you work across dozens o
 - **Sort by** (in the `Project settings` window): sort by `Name`, `Recent` (last activity), `Status` (attention priority), or `Manual` (drag-and-drop projects with separate saved orders for folder and flat views, plus a reset option).
 - **Group by** (settings button that appears on hover over the `Projects` header): `None` (flat list, the default), `Folder` (directory tree), or `Status` (collapsible sections for Permission, Failed, Unread, Working, Monitoring, and Idle: what the agents are doing, not the statuses of your Orca board).
 - **Details**: choose what appears after each workspace name (`None`, git `Branch`, latest agent `Title`, or latest agent `Message` as a single line).
-- **Visual tuning**: configure folder markers (`None`, `Arrows`, `Icons`, `Both`), `Tree guides` (`none`, `subtle`, `visible`), row `Density` (`compact`, `normal`, `spacious`), `Activity time` visibility, `Activity animation` over the names of working agents, and `Tabs` under each workspace, with switches for tab icons and for terminal, browser and file tabs.
+- **Visual tuning**: configure folder markers (`None`, `Arrows`, `Icons`, `Both`), `Tree guides` (`none`, `subtle`, `visible`), row `Density` (`compact`, `normal`, `spacious`), `Activity time` visibility, `Activity animation` over the names of working agents, the `Cache timer` of Claude, and `Tabs` under each workspace, with switches for tab icons and for terminal, browser and file tabs.
 
 ## Privacy
 

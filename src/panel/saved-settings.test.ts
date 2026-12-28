@@ -14,7 +14,7 @@ test('settings may be saved only after they were read', () => {
 
 test('Display options: a known choice is read, anything else gives the default', () => {
   const chosen = {
-    group: 'status', sort: 'recent', sortDir: 'asc', detail: 'title', folders: 'both', guides: 'subtle', density: 'compact', time: 'hide', wave: 'hide',
+    group: 'status', sort: 'recent', sortDir: 'asc', detail: 'title', folders: 'both', guides: 'subtle', density: 'compact', time: 'hide', wave: 'hide', cacheTimer: 'hide',
     tabs: 'hide', tabIcons: 'hide', terminalTabs: 'hide', browserTabs: 'hide', fileTabs: 'hide'
   } as const
   assert.deepEqual(parseDisplay(chosen), chosen)

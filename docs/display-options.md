@@ -54,6 +54,10 @@ The toolbar gear (to the right of the filter field, since options apply to both 
 
 `show` (default) / `hide` (`wave`, 2026-12-23, user request): a switch row like `Activity time`. The wave over the name of a row whose agent works (`tree.md`, `timing.md`). Off, the spinner stays and still turns in 15 steps a second.
 
+### `Cache timer`
+
+`show` (default) / `hide` (`cacheTimer`, 2026-12-28, user request): a switch row. `hide` draws no timer whatever Orca's own setting says; with Orca's off there is none either way. See `tab-marks.md`, `Cache timer`.
+
 ### `Tabs`
 
 `show` (default since 2026-12-22, user request; `hide` before) / `hide` (`TabsMode`): a switch row like `Activity time`. `show` lists each workspace's open tabs under its row (`tab-rows.md`; data and polling in `tabs.md`). `hide` sends no `tabs.load` at all. The whole display object is saved at once, so anyone who changed any option while the default was `hide` keeps `hide`. The ages on tab rows follow `Activity time`. Not checked on the live panel.

@@ -142,6 +142,13 @@ export function shownTabs(node: TreeNode, tabs: TabsView): TabNode[] {
   return isOpenable(node) ? (tabs.byWorkspace[node.workspaceId] ?? []).filter(({ kind }) => !tabs.hidden?.has(kind)).map((tab) => tabNode(node, tab, tabs)) : []
 }
 
+/** The cache end that a workspace with open tabs shows itself: the one that comes first, when its tab has no row. */
+export function hiddenCacheEnd(workspaceId: string, tabs: TabsView): number | undefined {
+  const timed = (tabs.byWorkspace[workspaceId] ?? []).flatMap(({ kind, cacheEndsAt }) => (cacheEndsAt ? [{ kind, cacheEndsAt }] : []))
+  const [first] = timed.sort((a, b) => a.cacheEndsAt - b.cacheEndsAt)
+  return first && tabs.hidden?.has(first.kind) ? first.cacheEndsAt : undefined
+}
+
 /** The tree's row that opens this workspace. */
 function findWorkspace(nodes: readonly TreeNode[], workspaceId: string): WorkspaceNode | undefined {
   for (const node of nodes) {

@@ -3,7 +3,7 @@
 import { homedir } from 'node:os'
 import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol'
-import { readSidebarLooks } from './apptheme'
+import { readCacheTtl, readSidebarLooks } from './apptheme'
 import { createGitStatus } from './gitstatus'
 import { createFileIcons } from './icontheme'
 import { createLooksCache, fetchLooks, type LooksCache } from './appearance'
@@ -14,7 +14,7 @@ import { probeModels } from './catalog/probe'
 import { launchAgent } from './launch'
 import { orcaLink, type OrcaLink } from './orca-link'
 import { TAB_COLORS } from './tab-colors'
-import { agentSessionId, closeTab, loadTabs, parseTabAgents, renameTab, setTabColor, setTabPinned, setTabUnread, showTab, tabActivity } from './tabs'
+import { agentSessionId, closeTab, loadCacheEnds, loadTabs, parseTabAgents, renameTab, setTabColor, setTabPinned, setTabUnread, showTab, soon, tabActivity } from './tabs'
 import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
 import { openIn } from './open-in'
@@ -25,15 +25,27 @@ import { readFontFace } from './pluginfont'
 import type { AgentText, ProjectTree } from './types'
 
 const FILE_ICONS_MAX_AGE_MS = 60_000
+/** How late a change of Orca's `Cache timer` setting may show. */
+const CACHE_TTL_MAX_AGE_MS = 30_000
 
-export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, refreshLooks: boolean, readLinks: () => Promise<ReadonlyMap<string, string>>): Promise<ProjectTree> {
-  const [projects, workspaces, parents] = await Promise.all([
+export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, refreshLooks: boolean, readLinks: () => Promise<ReadonlyMap<string, string>>, readEnds: (workspaces: readonly { id: string; path: string }[]) => Promise<ReadonlyMap<string, number>> = async () => new Map()): Promise<ProjectTree> {
+  const listed = orca.host.call('workspace.list', { includeStatus: true })
+  const [projects, workspaces, parents, ends] = await Promise.all([
     orca.host.call('project.list', {}),
-    orca.host.call('workspace.list', { includeStatus: true }),
-    readLinks()
+    listed,
+    readLinks(),
+    listed.then((list) => readEnds(list.workspaces))
   ])
   const known = looks(refreshLooks)
   const nodes = buildTree(projects.projects, workspaces.workspaces, homedir() || null, known ?? new Map(), parents)
+  const mark = (list: typeof nodes): void => {
+    for (const node of list) {
+      const end = node.kind === 'workspace' ? ends.get(node.workspaceId) : undefined
+      if (node.kind === 'workspace' && end) node.cacheEndsAt = end
+      mark(node.children)
+    }
+  }
+  mark(nodes)
   return known ? { nodes } : { nodes, looksPending: true as const }
 }
 
@@ -88,14 +100,56 @@ export default function activate(orca: OrcaWorkerApi): void {
 }
 
 /** `activate` with its link to Orca passed in, for tests. */
-export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
+export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, cacheTtl: () => Promise<number> = readCacheTtl): void {
   const looks = createLooksCache(() => fetchLooks(link), () => orca.panels.post('tree.changed', {}))
   // The last ones known: a read that fails must not flatten the tree.
   let parents: ReadonlyMap<string, string> = new Map()
   const readLinks = async (): Promise<ReadonlyMap<string, string>> => (parents = (await readParents(link)) ?? parents)
-  orca.panels.handle('tree.load', () => loadTree(orca, looks, true, readLinks))
+  // Kept a while: each read starts `sqlite3`, and the tabs and the tree are asked every few seconds.
+  let ttlRead: { done: Promise<void>; at: number } | undefined
+  // The last ones known, as the parents: a read that fails or is late must not take the marks away.
+  let ttl = 0
+  let ends: ReadonlyMap<string, number> = new Map()
+  /** What failed at its last read: a run of failures is logged once. */
+  const failing = new Set<string>()
+  const warnOnce = (what: string, error: unknown): void => {
+    if (!failing.has(what)) console.warn(`Could not read ${what} for the cache timer: ${error}`)
+    failing.add(what)
+  }
+  const keptTtl = async (): Promise<number> => {
+    if (!ttlRead || Date.now() - ttlRead.at >= CACHE_TTL_MAX_AGE_MS) {
+      // After a failure the next call reads again.
+      const done = cacheTtl().then(
+        (value) => {
+          ttl = value
+          failing.delete('the setting')
+        },
+        (error: unknown) => {
+          ttlRead = undefined
+          warnOnce('the setting', error)
+        }
+      )
+      ttlRead = { done, at: Date.now() }
+    }
+    await soon(ttlRead.done, undefined)
+    return ttl
+  }
+  const readEnds = (workspaces: readonly { id: string; path: string }[]): Promise<ReadonlyMap<string, number>> => {
+    const read = async () => {
+      const ttlMs = await keptTtl()
+      ends = ttlMs ? await loadCacheEnds(link, workspaces, ttlMs) : new Map()
+      failing.delete('the tab list')
+      return ends
+    }
+    const kept = (error: unknown) => {
+      warnOnce('the tab list', error)
+      return ends
+    }
+    return soon(read().catch(kept), ends)
+  }
+  orca.panels.handle('tree.load', () => loadTree(orca, looks, true, readLinks, readEnds))
   // The panel asks this on a timer, so it must not read the icons, a list of hundreds of KB.
-  orca.panels.handle('tree.status', () => loadTree(orca, looks, false, readLinks))
+  orca.panels.handle('tree.status', () => loadTree(orca, looks, false, readLinks, readEnds))
 
   orca.panels.handle('font.face', ({ alias, index }) =>
     readFontFace(requireId(alias, 'alias'), Number.isInteger(index) && index >= 0 ? index : 0)
@@ -114,7 +168,7 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink): void {
     const { workspaces } = await orca.host.call('workspace.list', {})
     // An icon theme changed in Orca while the panel stays in view sends the panel nothing.
     if (Date.now() - fileIcons.createdAt >= FILE_ICONS_MAX_AGE_MS) fileIcons = newFileIcons()
-    return loadTabs(link, workspaces.filter((workspace) => workspace.projectId), fileIcons.read, gitStatus)
+    return loadTabs(link, workspaces.filter((workspace) => workspace.projectId), fileIcons.read, gitStatus, await keptTtl())
   })
   orca.panels.handle('agents.installed', () => fetchInstalledAgents(link))
   orca.panels.handle('theme.get', () => {

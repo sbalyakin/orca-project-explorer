@@ -1,5 +1,9 @@
+import { execFile } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assert, test } from 'orca/testing'
-import { createThemeReader, readSidebarLooks, resolveSidebarLooks, type ReadThemeTokens } from './apptheme'
+import { createThemeReader, readCacheTtl, readSidebarLooks, resolveSidebarLooks, type ReadThemeTokens } from './apptheme'
 
 const DARK = 'plugin:acme.night/night'
 const tokens: Record<string, Record<string, string>> = {
@@ -89,4 +93,22 @@ test('unknown plugins and themes give null, and a manifest path cannot leave the
 
 test('a database that cannot be read is an error, not "no colours", so the panel keeps what it shows', async () => {
   await assert.rejects(readSidebarLooks('/nonexistent/profile-state.db', read))
+})
+
+test("the cache timer's length comes from Orca's settings: 0 when it is off or never set, an error when they cannot be read", async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cache-ttl-'))
+  try {
+    const stored = async (name: string, settings: object) => {
+      const database = join(dir, name)
+      const sql = `create table profile_state_documents (domain text, payload text); insert into profile_state_documents values ('settings', '${JSON.stringify(settings)}')`
+      await new Promise<void>((done, fail) => execFile('/usr/bin/sqlite3', [database, sql], { timeout: 10_000 }, (error) => (error ? fail(error) : done())))
+      return readCacheTtl(database)
+    }
+    assert.equal(await stored('on.db', { promptCacheTimerEnabled: true, promptCacheTtlMs: 3_600_000 }), 3_600_000)
+    assert.equal(await stored('off.db', { promptCacheTimerEnabled: false, promptCacheTtlMs: 3_600_000 }), 0)
+    assert.equal(await stored('unset.db', {}), 0)
+    await assert.rejects(readCacheTtl(join(dir, 'absent.db')))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

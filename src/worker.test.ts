@@ -30,7 +30,7 @@ function host() {
 }
 
 /** Mounts the worker with its link to Orca replaced; `calls` records each `orca` command with its time limit (none: the runner's own). */
-async function mountLinked(answer: (args: string[]) => string, h = host(), runtime: OrcaLink['runtime'] = async () => ({})) {
+async function mountLinked(answer: (args: string[]) => string, h = host(), runtime: OrcaLink['runtime'] = async () => ({}), cacheTtl: () => Promise<number> = async () => 0) {
   const calls: [string[], number | undefined][] = []
   const link: OrcaLink = {
     runtime,
@@ -39,7 +39,7 @@ async function mountLinked(answer: (args: string[]) => string, h = host(), runti
       return answer(args)
     }
   }
-  const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link) }, { host: h })
+  const worker = await mountWorker({ default: (orca) => main.activateWith(orca, link, cacheTtl) }, { host: h })
   return { worker, calls }
 }
 
@@ -1782,4 +1782,107 @@ test('two folder workspaces on one folder keep their own agents, told apart by t
     'r1::/Users/me/hacks': { title: 'main chat' },
     'r1::/Users/me/hacks::workspace:abc': { title: 'MMM chat', message: 'Hi', messageAt: 2 }
   })
+})
+
+test('the cache of a finished Claude agent runs out one setting after its turn, on its tab and its workspace', async () => {
+  const chat = (id: string, agent: string, state: string, stateStartedAt: number) => ({ type: 'agent-session', id, sessionId: id, agent, chatStatus: { state, mainAgent: { state, stateStartedAt } } })
+  const snapshots = [{ worktree: `r1::${workspace.path}`, tabs: [chat('new', 'claude', 'done', 2000), chat('old', 'claude', 'done', 1000), chat('busy', 'claude', 'working', 1), chat('pi', 'pi', 'done', 1)] }]
+  const mount = (ttl: number) => mountLinked(() => '', host(), async () => ({ snapshots }), async () => ttl)
+  const { worker } = await mount(300_000)
+  assert.deepEqual((await worker.request('tabs.load'))[workspace.id]?.map((tab) => tab.cacheEndsAt), [302_000, 301_000, undefined, undefined])
+  assert.match(JSON.stringify(await worker.request('tree.status')), /"cacheEndsAt":301000/)
+  const off = await mount(0)
+  assert.equal(JSON.stringify([await off.worker.request('tabs.load'), await off.worker.request('tree.status')]).includes('cacheEndsAt'), false)
+})
+
+/** A terminal whose Claude ended its turn at 1000. */
+const claudePane = (status: object = {}) => [{
+  worktree: `r1::${workspace.path}`,
+  tabs: [{ type: 'terminal', id: 't::l', parentTabId: 't', leafId: 'l', agentStatus: { agentType: 'claude', state: 'done', mainAgent: { state: 'done', stateStartedAt: 1000 }, ...status } }]
+}]
+
+test('a terminal has a cache timer until its Claude is quit, and none for a failed turn without texts', async () => {
+  const read = async (status: object) => {
+    const { worker } = await mountLinked(() => '', host(), async () => ({ snapshots: claudePane(status) }), async () => 300_000)
+    return [await worker.request('tabs.load'), await worker.request('tree.status')].map((answer) => JSON.stringify(answer).includes('"cacheEndsAt":301000'))
+  }
+  assert.deepEqual(await read({}), [true, true])
+  assert.deepEqual(await read({ resumeRetired: true }), [false, false])
+  const mainAgent = { state: 'done', outcome: 'failure', stateStartedAt: 1000 }
+  assert.deepEqual(await read({ mainAgent, prompt: '' }), [false, false])
+  assert.deepEqual(await read({ mainAgent, prompt: 'Fix it' }), [true, true])
+  assert.deepEqual(await read({ mainAgent, prompt: '', lastAssistantMessage: 'Half done' }), [true, true])
+})
+
+test('a failed turn of a chat has a cache timer: Orca lists no texts of a chat to tell an empty one by', async () => {
+  const chatStatus = { state: 'done', mainAgent: { state: 'done', outcome: 'failure', stateStartedAt: 1000 } }
+  const snapshots = [{ worktree: `r1::${workspace.path}`, tabs: [{ type: 'agent-session', id: 'c', sessionId: 'c', agent: 'claude', chatStatus }] }]
+  const { worker } = await mountLinked(() => '', host(), async () => ({ snapshots }), async () => 300_000)
+  assert.equal((await worker.request('tabs.load'))[workspace.id]?.[0]?.cacheEndsAt, 301_000)
+})
+
+test('the cache timer keeps its last known end when the tab list or the setting cannot be read, logs each run of failures once, and goes when the setting is off', async () => {
+  const { now } = Date
+  const { warn } = console
+  const warnings: string[] = []
+  console.warn = (message: unknown) => void warnings.push(String(message))
+  let time = now()
+  Date.now = () => time
+  try {
+    let list: () => Promise<unknown> = async () => ({ snapshots: claudePane() })
+    let ttl = async () => 300_000
+    const { worker } = await mountLinked(() => '', host(), async (method) => (method === 'session.tabs.listAll' ? list() : {}), () => ttl())
+    const shown = async (name: 'tree.status' | 'tabs.load') => JSON.stringify(await worker.request(name)).includes('"cacheEndsAt":301000')
+    assert.equal(await shown('tree.status'), true)
+    for (const failed of [async () => Promise.reject(new Error('no answer')), async () => ({})]) {
+      list = failed
+      assert.equal(await shown('tree.status'), true)
+    }
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0]!, /tab list.*no answer/)
+    list = async () => ({ snapshots: claudePane() })
+    assert.equal(await shown('tree.status'), true)
+    list = async () => ({})
+    assert.equal(await shown('tree.status'), true)
+    assert.equal(warnings.length, 2, 'a new run of failures is logged again')
+    list = async () => ({ snapshots: claudePane() })
+    const unreadable = async () => Promise.reject(new Error('unable to open database file'))
+    time += 30_000
+    ttl = unreadable
+    assert.deepEqual([await shown('tree.status'), await shown('tabs.load')], [true, true])
+    assert.equal(warnings.length, 3)
+    assert.match(warnings[2]!, /setting.*unable to open database file/)
+    // No time passes: a failed read is not kept.
+    ttl = async () => 0
+    assert.deepEqual([await shown('tree.status'), await shown('tabs.load')], [false, false])
+    time += 30_000
+    ttl = unreadable
+    assert.equal(await shown('tree.status'), false)
+    assert.equal(warnings.length, 4, 'a new run of failures is logged again')
+  } finally {
+    console.warn = warn
+    Date.now = now
+  }
+})
+
+test('the tree asks for the cache timers along with the rest and does not wait for a stuck tab list', async () => {
+  let asked = () => {}
+  const listAsked = new Promise<void>((done) => (asked = done))
+  const h = mockHost({
+    capabilities: ['workspace:read', 'storage:own'],
+    results: {
+      // Answers only after the tab list was asked for: a tree that asks one after the other never comes.
+      'project.list': () => listAsked.then(() => ({ projects: [project], truncated: false })),
+      'workspace.list': { workspaces: [workspace], truncated: false }
+    }
+  })
+  const { worker } = await mountLinked(() => '', h, async (method) => {
+    if (method !== 'session.tabs.listAll') return {}
+    asked()
+    return new Promise(() => {})
+  }, async () => 300_000)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error('the tree did not come')), 10_000)))
+  const tree = await Promise.race([worker.request('tree.status'), late]).finally(() => clearTimeout(timer))
+  assert.equal(tree.nodes.length, 1)
 })

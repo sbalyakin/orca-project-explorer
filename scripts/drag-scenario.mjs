@@ -172,6 +172,23 @@ const CASES = [
     same(groups, [[{ name: 'Pair', projects: ['demo:design-system', 'demo:api-gateway'] }]], 'the saved group')
   }],
 
+  ['the drop hint takes the place of the cache timer', { storage: MANUAL }, async (page) => {
+    await page.evaluate((key) => {
+      const { replies, emit } = window.panelTest
+      const time = (nodes) => nodes.map((node) => ({ ...node, ...(node.key === key ? { cacheEndsAt: Date.now() - 1000 } : {}), children: time(node.children) }))
+      replies['tree.load'] = replies['tree.status'] = { ...replies['tree.load'], nodes: time(replies['tree.load'].nodes) }
+      emit('tree.changed', null)
+    }, 'demo:design-system')
+    const timer = page.locator('.row[data-key="demo:design-system"] .cache')
+    await timer.waitFor(WAIT)
+    await grab(page, 'demo:api-gateway')
+    await over(page, 'demo:design-system', 0.5)
+    same([(await marks(page)).hints, await timer.isVisible()], [['demo:design-system: New group'], false], 'the hint and the timer')
+    await page.keyboard.press('Escape')
+    same(await timer.isVisible(), true, 'the timer after the drag')
+    await page.mouse.up()
+  }],
+
   ['drop on a group row adds to the group', { storage: { ...MANUAL, 'manualOrder:v1': { folder: [], flat: ['group:team', ...ORDER] }, 'groups:v1': [TEAM] } }, async (page) => {
     await grab(page, 'demo:api-gateway')
     await over(page, 'group:team', 0.5)

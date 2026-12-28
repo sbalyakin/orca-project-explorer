@@ -16,7 +16,7 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/groups.md` | Changing user-made project groups: storage, look, colour, order, their menu items and form |
 | `docs/group-drag.md` | Changing how project rows are dragged: drops into, out of and inside groups, a new group by a drop, the insertion line, the drag chip |
 | `docs/tab-rows.md` | Changing where tab rows stand, how they fold, or their look: the card, the line, size, hover, the active tab |
-| `docs/tab-marks.md` | Changing a tab's icon or marks: pin, colour flag, file icon, git letter, unsaved dot, fork, running terminal |
+| `docs/tab-marks.md` | Changing a tab's icon or marks: pin, colour flag, file icon, git letter, unsaved dot, fork, running terminal; the prompt cache timer |
 | `docs/workspace-calls.md` | Changing how a workspace is pinned or muted, how a child worktree is created, or a call for several workspaces; before you pass a workspace id to an internal call |
 | `docs/menu-state.md` | Changing what a workspace's menu reads from Orca when it opens (`workspace.menuState`) |
 | `docs/deletion.md` | Changing how a workspace is deleted, when `Force Delete` is offered, or the time limits of a deletion |
