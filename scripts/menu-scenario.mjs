@@ -6,7 +6,7 @@ import { answerHidden, demo, frames, holdHidden, rect, rowKeys, rowRect, runCase
 
 const [ROUTER, GATEWAY, MOBILE, DOCS, AUTH] = ['tiny-router', 'api-gateway', 'mobile-app', 'docs-site', 'web-platform:auth'].map(demo)
 const DISPLAY = {
-  group: 'none', sort: 'name', sortDir: 'asc', detail: 'branch', folders: 'arrows', guides: 'none', density: 'comfort', time: 'show',
+  group: 'none', sort: 'name', sortDir: 'asc', detail: 'branch', folders: 'arrows', guides: 'none', density: 'comfort', projectColor: 'icon', time: 'show',
   wave: 'show', cacheTimer: 'show', tabs: 'show', tabIcons: 'show', terminalTabs: 'show', browserTabs: 'show', fileTabs: 'show'
 }
 const AGENTS = { 'agents:v1': [{ id: 'claude', name: 'Claude' }, { id: 'codex', name: 'Codex' }] }
@@ -624,10 +624,20 @@ const CASES = [
       await settings(page),
       [
         'Display options', 'Density', 'Compact rows', '* Normal rows', 'Spacious rows', 'Details', 'Nothing', '* Git branch', 'Latest agent title', 'Last agent message',
+        'Project colour', '* Colour of the icon only', 'Coloured project name', 'Coloured stripe along the project', 'Light tint behind the project',
         '* Activity time', '* Activity animation', '* Cache timer', '* Tabs', '* Tab icons', '* Terminal tabs', '* Browser tabs', '* File tabs'
       ],
       'the window'
     )
+  }],
+
+  ['the Display options window scrolls to its last setting in a low panel', { height: 460 }, async (page) => {
+    await page.getByRole('button', { name: 'Display options' }).click()
+    const frame = await rect(page, '.popover')
+    same([frame.top, frame.bottom], [8, 452], 'the window is inside the panel')
+    await page.mouse.move(frame.left + 20, frame.top + 20)
+    await page.mouse.wheel(0, 1000)
+    await page.waitForFunction(() => [...document.querySelectorAll('.popover .options-toggle')].at(-1).getBoundingClientRect().bottom <= 452, null, WAIT)
   }],
 
   // ------------------------------------------------------------ requests

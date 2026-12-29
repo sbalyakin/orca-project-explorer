@@ -4,7 +4,8 @@ import {
   groupNameShade,
   groupPaint,
   hexChannels,
-  normalizeGroupColor
+  normalizeGroupColor,
+  projectPaint
 } from './group-color'
 import { TAB_COLORS } from '../tab-colors'
 
@@ -35,4 +36,9 @@ test('groupPaint gives the raw colour for the icon and both shades, and nothing 
   assert.equal(groupPaint('#737373'), null)
   assert.equal(groupPaint(undefined), null)
   assert.equal(groupPaint('#123456'), null)
+})
+
+test('projectPaint takes any hex, unlike a group, and gives nothing for what is no colour', () => {
+  assert.equal(projectPaint('#123456')?.icon, '#123456')
+  assert.equal(projectPaint('nonsense'), null)
 })

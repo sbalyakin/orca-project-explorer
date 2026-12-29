@@ -48,6 +48,18 @@ export const DENSITY_LABELS: Record<DensityMode, { short: string; full: string }
   spacious: { short: 'Spacious', full: 'Spacious rows' }
 }
 
+export const PROJECT_COLOR_MODES = ['icon', 'name', 'stripe', 'block'] as const
+export type ProjectColorMode = (typeof PROJECT_COLOR_MODES)[number]
+
+export const DEFAULT_PROJECT_COLOR: ProjectColorMode = 'icon'
+
+export const PROJECT_COLOR_LABELS: Record<ProjectColorMode, { short: string; full: string }> = {
+  icon: { short: 'Icon', full: 'Colour of the icon only' },
+  name: { short: 'Name', full: 'Coloured project name' },
+  stripe: { short: 'Stripe', full: 'Coloured stripe along the project' },
+  block: { short: 'Block', full: 'Light tint behind the project' }
+}
+
 export const TIME_MODES = ['show', 'hide'] as const
 export type TimeMode = (typeof TIME_MODES)[number]
 
@@ -100,6 +112,7 @@ export type DisplayOptions = {
   folders: FolderMark
   guides: GuideMode
   density: DensityMode
+  projectColor: ProjectColorMode
   time: TimeMode
   wave: TimeMode
   cacheTimer: TimeMode
@@ -117,6 +130,7 @@ export const SETTING_TITLES: Record<Exclude<keyof DisplayOptions, 'sort' | 'sort
   folders: 'Folders',
   guides: 'Tree guides',
   density: 'Density',
+  projectColor: 'Project colour',
   time: 'Activity time',
   wave: 'Activity animation',
   cacheTimer: 'Cache timer',
@@ -135,6 +149,7 @@ export const DEFAULT_DISPLAY: DisplayOptions = {
   folders: DEFAULT_FOLDER_MARK,
   guides: DEFAULT_GUIDES,
   density: DEFAULT_DENSITY,
+  projectColor: DEFAULT_PROJECT_COLOR,
   time: DEFAULT_TIME,
   wave: DEFAULT_TIME,
   cacheTimer: DEFAULT_TIME,
@@ -158,6 +173,7 @@ export function parseDisplay(stored: unknown): DisplayOptions {
     folders: FOLDER_MARKS.find((mark) => mark === saved.folders) ?? DEFAULT_FOLDER_MARK,
     guides: GUIDE_MODES.find((mode) => mode === saved.guides) ?? DEFAULT_GUIDES,
     density: DENSITY_MODES.find((mode) => mode === saved.density) ?? DEFAULT_DENSITY,
+    projectColor: PROJECT_COLOR_MODES.find((mode) => mode === saved.projectColor) ?? DEFAULT_PROJECT_COLOR,
     time: TIME_MODES.find((mode) => mode === saved.time) ?? DEFAULT_TIME,
     wave: TIME_MODES.find((mode) => mode === saved.wave) ?? DEFAULT_TIME,
     cacheTimer: TIME_MODES.find((mode) => mode === saved.cacheTimer) ?? DEFAULT_TIME,

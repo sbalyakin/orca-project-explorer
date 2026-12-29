@@ -138,6 +138,15 @@ html.dark .row.current, html.dark .row.tab.in-current {
 .tip-tab .agent-icon { width: 14px; height: 14px; }
 /* Vertical lines are borders, not 1px backgrounds: in a zoomed Orca a background comes out 2 or 3 device pixels wide by position. */
 .guide { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid; pointer-events: none; }
+/* Project colour: Stripe and Block. Both reach into the row's side margins: the stripe lies there, clear of the open workspace's card
+   and of the selection ring, and the tint makes one block. The tint is under the row's own background, so hover and the card stay
+   on top; .tree is the layer it cannot fall through. */
+.tree { isolation: isolate; }
+.project-stripe, .project-block { position: absolute; top: 0; bottom: 0; left: -4px; pointer-events: none; }
+.project-stripe { width: 3px; }
+.project-block { z-index: -3; right: -4px; opacity: .1; }
+/* The light accent can be of the tint's own shade, and hover would not show: here it always darkens. */
+html:not(.dark) .row:has(> .project-block) { --hover-tint: color-mix(in srgb, var(--orca-foreground) 5%, transparent); }
 /* A workspace's tabs: smaller, dimmer rows a little right of its icon, with air below the group, none above: it would move the
    workspace's row when its tabs fold. Only the open
    workspace's tabs have a background, its card. */
@@ -168,9 +177,9 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
 .row.tab .tab-close { height: 16px; }
 .row.tab .tab-close:hover { background: none; }
 .row:not(.tab) + .row.tab { margin-top: 2px; }
-.row:not(.tab) + .row.tab .guide { top: -2px; }
+.row:not(.tab) + .row.tab > :is(.guide, .project-stripe, .project-block) { top: -2px; }
 .row.tab:not(:has(+ .row.tab)) { margin-bottom: 9px; }
-.row.tab:not(:has(+ .row.tab)) .guide { bottom: -9px; }
+.row.tab:not(:has(+ .row.tab)) > :is(.guide, .project-stripe, .project-block) { bottom: -9px; }
 /* The slices of the card reach over those margins, or it would show gaps and lose the pointer in them. */
 .tab-panel { position: absolute; z-index: -2; inset: 0; }
 .row.tab.in-current .tab-panel { background: var(--card-wash); border: solid var(--card-border); border-width: 0 1px; }
@@ -198,6 +207,8 @@ html.dark .row.git-U, html.dark .row.git-R, html.dark .row.git-C { --git: #73c99
   content: ''; position: absolute; z-index: -1; inset: 0 0 0 calc(var(--row-pad) + 8px);
   background: color-mix(in srgb, var(--orca-foreground) 6%, var(--panel-accent)); pointer-events: none;
 }
+/* On the tint of Block that opaque fill can come out in the shade around it: there the fill is a wash over what is below. */
+.row.tab:has(> .project-block):is(:hover, .menu-target):not(.current-tab)::before { background: color-mix(in srgb, var(--orca-foreground) 6%, transparent); }
 .row.tab.in-current::before { right: 1px; }
 .row.tab.current-tab::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 10%, transparent); }
 .row.tab.current-tab:is(:hover, .menu-target)::before { background: color-mix(in srgb, var(--panel-active-border, var(--orca-ring)) 15%, transparent); }
@@ -245,6 +256,9 @@ html.dark .row.chosen:not(.tab), html.dark .row.tab.in-chosen { --chosen-color: 
 /* A coloured user group's name: Orca's soft-mark foreground shade per theme, set inline by view.ts (group-color.ts). */
 .label.group-colored { color: color-mix(in srgb, var(--group-name-light) 55%, var(--orca-foreground)); }
 html.dark .label.group-colored { color: color-mix(in srgb, var(--group-name-dark) 55%, var(--orca-foreground)); }
+/* A project's name with Project colour: Name, in the same shades of the project's own colour. */
+.project-colored { color: color-mix(in srgb, var(--project-name-light) 55%, var(--orca-foreground)); }
+html.dark .project-colored { color: color-mix(in srgb, var(--project-name-dark) 55%, var(--orca-foreground)); }
 .project-badge { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: 4px; overflow: hidden; }
 .project-badge .project-icon { width: 14px; height: 14px; }
 .project-badge .project-image { width: 100%; height: 100%; object-fit: contain; }
@@ -337,8 +351,8 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
    sets through --ticks from the name's visible width, so the speed and the pause are the same on every row. The mask slides right
    while the text inside slides back by as much, so the text stands still and the compositor alone moves the wave, with no repaint.
    A glint is a narrow streak with a sharp front and a softer tail, pale on the black name in light. In dark the name is near white
-   already, so the mask dims it between the glints, and the theme paints the text white for brighter glints, except a group's own
-   colour. Both slides must keep one duration and one steps(), in step with the spinner (docs/timing.md). The extra --period on the
+   already, so the mask dims it between the glints, and the theme paints the text white for brighter glints, except a group's or a
+   project's own colour. Both slides must keep one duration and one steps(), in step with the spinner (docs/timing.md). The extra --period on the
    left keeps the name covered while the mask slides; the clip hides them, or cut-text would see an overflow. */
 @media (prefers-reduced-motion: no-preference) {
   .row .wave-clip { --period: calc(var(--ticks, 48) * 5.55px); --turn: calc(var(--ticks, 48) * 1.05s / 16); display: inline-block; overflow: clip; vertical-align: top; }
@@ -347,7 +361,7 @@ html.dark .dot.working, html.dark .monitoring-mark { --spin: #fac800; }
     mask: linear-gradient(to right, #000, rgb(0 0 0 / .5) 41px, rgb(0 0 0 / .4) 46px, #000 56px) 0 0 / var(--period) 100% repeat-x;
   }
   .row .wave-text { display: inline-block; animation: wave-text var(--turn) steps(var(--ticks, 48)) infinite; }
-  html.dark .row .label:not(.group-colored) > .wave-clip { color: #fff; }
+  html.dark .row .label:not(.group-colored, .project-colored) > .wave-clip { color: #fff; }
   html.dark .row .wave { mask-image: linear-gradient(to right, rgb(0 0 0 / var(--trough, .65)), rgb(0 0 0 / .85) 41px, rgb(0 0 0 / .85) 46px, rgb(0 0 0 / var(--trough, .65)) 56px); }
   html.dark .row.tab:not(.current-tab, :hover, .menu-target) .wave { --trough: .5; }
 }
@@ -485,6 +499,7 @@ html.dark .menu-item.destructive:hover, html.dark .menu-item.destructive:focus-v
 .launch-segment svg { width: 14px; height: 14px; }
 /* Orca's "Workspace options" popover: a 16px title; the section label is MENU_LABEL_CLASS (px-2.5 pt-[5px] pb-[3px] text-2xs
    semibold muted); the segmented control is SidebarGroupByToggle (ToggleGroup outline, sm, h-6, text-[10px]) in a px-2 pt-0.5 pb-1 box. */
+.popover:has(> .options) { max-height: calc(100vh - 16px); overflow-y: auto; }
 .options-title { padding: 6px 8px 4px; font-size: 16px; font-weight: 600; line-height: 24px; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .options-section { padding: 5px 10px 3px; color: var(--orca-muted-foreground); font-size: 11px; font-weight: 600; line-height: 16px; }
 .options-group {

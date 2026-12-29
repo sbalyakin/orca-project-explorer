@@ -31,7 +31,7 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | `docs/tab-close.md` | Changing what is asked before a tab closes |
 | `docs/tabs.md` | Changing where tab rows get their data, `tabs.load` or its polling; the tabs vanished after an Orca update |
 | `docs/tab-calls.md` | Changing how a tab is opened, renamed or closed, or how a running terminal is told from an idle one |
-| `docs/display-options.md` | Changing the Display options window or one of its settings: group by, folder marks, tree guides, density, activity time and animation, tabs |
+| `docs/display-options.md` | Changing the Display options window or one of its settings: group by, folder marks, tree guides, density, project colour, activity time and animation, tabs |
 | `docs/details.md` | Changing the text after a workspace's name (`Details`): agent titles and replies, how they are matched and cached |
 | `docs/sorting.md` | Changing the `Sort by` list, a sort mode or the manual drag order |
 | `docs/theme-font.md` | Changing panel colours, theme or font |

@@ -73,7 +73,7 @@ export type Mark = { icon: ProjectIcon; color: string }
 const LETTERS_GROUP = '\0letters'
 
 /** Orca's `g`: the normalized colour, `null` when missing, invalid or the default. */
-function chosenColor(value: unknown): string | null {
+export function chosenColor(value: unknown): string | null {
   const color = normalizeBadgeColor(value)
   return color && color !== DEFAULT_BADGE_COLOR ? color : null
 }

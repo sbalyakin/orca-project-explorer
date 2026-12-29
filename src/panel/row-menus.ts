@@ -1140,6 +1140,8 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       detail: display.detail,
       density: display.density,
       onDensity: (density) => setDisplay({ density }),
+      projectColor: display.projectColor,
+      onProjectColor: (projectColor) => setDisplay({ projectColor }),
       time: display.time,
       onTime: (time) => setDisplay({ time }),
       wave: display.wave,

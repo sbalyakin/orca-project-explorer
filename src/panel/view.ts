@@ -2,10 +2,10 @@
 import { isOpenable, isProjectFolder, type AgentText, type Attention, type TabKind, type TreeNode, type WorkspaceNode } from '../types'
 import { cacheClock, longAge, shortAge } from './age'
 import { agentLabel } from './agents'
-import { detailFor, type DetailMode, type FolderMark, type GuideMode } from './display'
+import { detailFor, type DetailMode, type FolderMark, type GuideMode, type ProjectColorMode } from './display'
 import { classifyDraggable, dragContainer } from './drag-drop'
 import { canonicalKey, isInFavoriteGroup } from './favorites'
-import { groupPaint } from './group-color'
+import { groupPaint, projectPaint, type GroupPaint } from './group-color'
 import { hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, browserIcon, icon, imageIcon, projectIcon, runningIcon, terminalIcon, type IconName } from './icons'
 import { fileTypeIcon } from './file-type-icons'
@@ -22,6 +22,8 @@ export type ViewState = RowMarks & {
   folderMark: FolderMark
   /** Vertical lines through the indent of each ancestor level. */
   guides: GuideMode
+  /** What shows a project's colour besides its icon (`Display options`, `Project colour`). */
+  projectColor: ProjectColorMode
   /** The age at the right of a workspace row (`Display options`, `Time`). */
   showTime: boolean
   /** The wave over a working row's name (`Display options`, `Activity animation`). */
@@ -259,6 +261,14 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
       el.appendChild(guide)
     }
   }
+  const ofProject = state.projectColor === 'icon' ? null : projectPaint(row.projectColor)
+  if (ofProject && state.projectColor !== 'name') {
+    const mark = document.createElement('span')
+    mark.className = `project-${state.projectColor}`
+    mark.style.backgroundColor = ofProject.icon
+    el.appendChild(mark)
+  }
+  const namePaint = state.projectColor === 'name' ? ofProject : null
   if (node.kind === 'tab') {
     if (node.tab.color) {
       const flag = document.createElement('span')
@@ -299,6 +309,8 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     label.style.setProperty('--group-name-light', paint.nameLight)
     label.style.setProperty('--group-name-dark', paint.nameDark)
   }
+  // Only the project's own row: a worktree's label is the name of a workspace.
+  if (namePaint && node.kind === 'workspace' && !node.linked) paintProjectName(label, namePaint)
   if (node.kind === 'group' && node.section) {
     el.classList.add('section')
     // A status section reads `title count chevron`; it has no folder mark and no status of its own.
@@ -329,6 +341,12 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
       const detail = document.createElement('span')
       detail.className = 'detail'
       detail.textContent = detailText
+      if (namePaint && node.projectLabel) {
+        const project = document.createElement('span')
+        project.textContent = node.projectLabel
+        paintProjectName(project, namePaint)
+        detail.replaceChildren(project, detailText.slice(node.projectLabel.length))
+      }
       text.appendChild(detail)
     } else {
       const spacer = document.createElement('span')
@@ -390,6 +408,12 @@ function renderRow(row: Row, state: ViewState, isFav: boolean): HTMLElement {
     el.appendChild(end)
   }
   return el
+}
+
+function paintProjectName(name: HTMLElement, paint: GroupPaint): void {
+  name.classList.add('project-colored')
+  name.style.setProperty('--project-name-light', paint.nameLight)
+  name.style.setProperty('--project-name-dark', paint.nameDark)
 }
 
 /** The name of a working row, in the layers its wave needs (`.wave` in style.ts). */

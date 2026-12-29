@@ -17,6 +17,8 @@ export type Row = {
   attention: Attention
   /** The cache timer of a workspace's own row. With its tabs open they tell of theirs, and the tree's value can be older than the tab list. */
   cacheEndsAt?: number
+  /** The colour of the project the row belongs to; absent when it is unknown or the row is of no project. */
+  projectColor?: string
 }
 
 export type RowMarks = {
@@ -62,12 +64,12 @@ export function rowMarksChanged(node: RowNode, before: RowMarks, after: RowMarks
 export function rowRenderKey(row: Row, state: ViewState, isFavorite: boolean): string {
   const { node } = row
   return JSON.stringify([
-    node.kind === 'tab' ? node : { ...node, children: node.children.length }, row.depth, row.parentKey, row.expandable, row.expanded, row.attention, row.cacheEndsAt,
+    node.kind === 'tab' ? node : { ...node, children: node.children.length }, row.depth, row.parentKey, row.expandable, row.expanded, row.attention, row.cacheEndsAt, row.projectColor,
     node.kind === 'group' && node.userGroup ? latestActiveAt(node) : null,
     node.kind === 'tab' ? null : detailFor(node, state.detailMode, state.titles), isFavorite,
     node.key === state.selectedKey, node.key === state.menuKey, isChosen(node, state.chosen), isInChosen(node, state.chosen), isCurrentRow(node, state.currentWorkspaceId),
     isInCurrentCard(node, state.currentWorkspaceId),
-    state.folderMark, state.guides, state.showTime, state.showWave, state.showCacheTimer, state.showTabIcons, state.draggable,
+    state.folderMark, state.guides, state.projectColor, state.showTime, state.showWave, state.showCacheTimer, state.showTabIcons, state.draggable,
     state.favoritesDraggable, state.hiddenDraggable, state.groupsDraggable
   ])
 }
@@ -185,16 +187,19 @@ export function visibleRows(nodes: readonly TreeNode[], collapsed: ReadonlySet<s
   const needle = filter.trim().toLowerCase()
   const roots = needle ? filterNodes(nodes, needle) : nodes
   const rows: Row[] = []
-  const walk = (level: readonly TreeNode[], depth: number, parentKey: string | null): void => {
+  const walk = (level: readonly TreeNode[], depth: number, parentKey: string | null, colorAbove?: string): void => {
     for (const node of level) {
+      // A worktree has its project's colour from the row above; a favorite one, which stands alone, has it itself.
+      const color = node.kind === 'group' ? undefined : node.linked && node.projectLabel === undefined ? colorAbove : node.color
+      const projectColor = color ? { projectColor: color } : {}
       const expandable = folds(node, tabs)
       const expanded = expandable && ((needle !== '' && !isOpenable(node)) || !isFolded(foldKey(node), collapsed))
       const own: Attention = node.kind === 'workspace' ? node.attention : 'none'
       const attention = expandable && !expanded && !isOpenable(node) ? strongestBelow(node) : own
       const cacheEndsAt = !isOpenable(node) ? undefined : expanded ? hiddenCacheEnd(node.workspaceId, tabs) : node.cacheEndsAt
-      rows.push({ node, depth, parentKey, expandable, expanded, attention, ...(cacheEndsAt ? { cacheEndsAt } : {}) })
-      if (expanded) for (const tab of shownTabs(node, tabs)) rows.push({ node: tab, depth: depth + 1, parentKey: node.key, expandable: false, expanded: false, attention: tab.attention })
-      if (expanded || isOpenable(node)) walk(node.children, depth + 1, node.key)
+      rows.push({ node, depth, parentKey, expandable, expanded, attention, ...(cacheEndsAt ? { cacheEndsAt } : {}), ...projectColor })
+      if (expanded) for (const tab of shownTabs(node, tabs)) rows.push({ node: tab, depth: depth + 1, parentKey: node.key, expandable: false, expanded: false, attention: tab.attention, ...projectColor })
+      if (expanded || isOpenable(node)) walk(node.children, depth + 1, node.key, color)
     }
   }
   walk(roots, 0, null)

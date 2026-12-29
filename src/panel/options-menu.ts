@@ -1,5 +1,5 @@
 // The "Display options" window under the gear: drawn like Orca's "Workspace options" popover.
-import { DENSITY_LABELS, DENSITY_MODES, DETAIL_LABELS, DETAIL_MODES, FOLDER_MARKS, FOLDER_MARK_LABELS, GROUP_LABELS, GROUP_MODES, GUIDE_LABELS, GUIDE_MODES, SETTING_TITLES, SORT_LABELS, SORT_MODES, defaultSortDirection, hasSortDirection, type DensityMode, type DetailMode, type DisplayOptions, type FolderMark, type GroupMode, type GuideMode, type SortDirection, type SortMode, type TabsMode, type TimeMode } from './display'
+import { DENSITY_LABELS, DENSITY_MODES, DETAIL_LABELS, DETAIL_MODES, FOLDER_MARKS, FOLDER_MARK_LABELS, GROUP_LABELS, GROUP_MODES, GUIDE_LABELS, GUIDE_MODES, PROJECT_COLOR_LABELS, PROJECT_COLOR_MODES, SETTING_TITLES, SORT_LABELS, SORT_MODES, defaultSortDirection, hasSortDirection, type DensityMode, type DetailMode, type DisplayOptions, type FolderMark, type GroupMode, type GuideMode, type ProjectColorMode, type SortDirection, type SortMode, type TabsMode, type TimeMode } from './display'
 import { el } from './dom'
 import { icon, type IconName } from './icons'
 import { closePopover } from './menu'
@@ -20,6 +20,8 @@ export type OptionsMenuOptions = {
   onDetail: (mode: DetailMode) => void
   density: DensityMode
   onDensity: (mode: DensityMode) => void
+  projectColor: ProjectColorMode
+  onProjectColor: (mode: ProjectColorMode) => void
   time: TimeMode
   onTime: (mode: TimeMode) => void
   wave: TimeMode
@@ -163,6 +165,7 @@ export function buildOptionsMenu(options: OptionsMenuOptions): HTMLElement {
     'Display options',
     ...segmented(SETTING_TITLES.density, DENSITY_MODES, DENSITY_LABELS, options.density, options.onDensity),
     ...segmented(SETTING_TITLES.detail, DETAIL_MODES, DETAIL_LABELS, options.detail, options.onDetail),
+    ...segmented(SETTING_TITLES.projectColor, PROJECT_COLOR_MODES, PROJECT_COLOR_LABELS, options.projectColor, options.onProjectColor),
     toggleRow(SETTING_TITLES.time, 'Time since last activity', 'clock', options.time === 'show', (on) => options.onTime(on ? 'show' : 'hide')),
     toggleRow(SETTING_TITLES.wave, 'Wave over the name while its agent works', 'sparkles', options.wave === 'show', (on) => options.onWave(on ? 'show' : 'hide')),
     toggleRow(SETTING_TITLES.cacheTimer, 'Claude prompt cache about to run out', 'timer', options.cacheTimer === 'show', (on) => options.onCacheTimer(on ? 'show' : 'hide')),

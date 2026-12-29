@@ -13,6 +13,7 @@ The toolbar gear (to the right of the filter field, since options apply to both 
 - 2026-12-23, user request: `Group by`, `Folders` and `Tree guides` moved out of the gear into a `Project settings` popover (`buildProjectsMenu`) under a `SlidersHorizontal` button in the `Projects` header, shown only on header hover or keyboard focus; `Sort by` lives in the same window. `Tab` walks either window and closes it only when it would leave. Both popovers share `display:v1`.
 - Every setting is Orca's segmented control: `SidebarGroupByToggle.tsx` (`ToggleGroup` outline, `sm`, `h-6`, `text-[10px]`, selected `bg-foreground/10 font-semibold`) in a `px-2 pt-0.5 pb-1` box under a `MENU_LABEL_CLASS` label (`ui/menu-item.ts`, `text-2xs` = 11px per `assets/main.css`). Full names are the tooltip and `aria-label`. The window stays open after a pick, as Orca's does.
 - A submenu design (one row with a value and a flyout) was tried and replaced at the user's request, so `menu.ts` has no flyout extension for it.
+- In a panel lower than the window, either window scrolls inside (2026-12-28). Not checked on the live panel.
 - Storage: `orca.storage` key `display:v1` (`parseDisplay`, `display.ts`); an unknown value gives the setting's default. Titles come from `SETTING_TITLES`.
 
 ### `Group by`
@@ -45,6 +46,16 @@ The toolbar gear (to the right of the filter field, since options apply to both 
 ### `Density`
 
 `compact` / `comfort` (label `Normal`) / `spacious` set the row height through `--row-height` on `.tree[data-density]` in `src/panel/style.ts`: 24 / 28 / 32 px (2026-11-18). The old fixed 24 px is `compact`; the default is `comfort` (28 px).
+
+### `Project colour`
+
+2026-12-28, user request: how a project's colour shows besides its icon, which keeps it in every value. Stored as `projectColor`: `icon` (default), `name`, `stripe`, `block`. Not checked on the live panel.
+
+- The colour is the project's own (`Row.projectColor`), also for worktrees, tabs and a worktree alone in `Favorites`. An unknown colour draws nothing.
+- Orca's default grey `#737373` shows only in the icon: no name colour, stripe or tint (user request 2026-12-28). It is the drawn colour that counts: a letters or lucide project left on `Automatic` is drawn in a palette colour (`host-data.md`) and has its marks.
+- `Name`: the project's row, and the project's name after a favorite worktree, in shades per theme made as for a group's name (`groups.md`). The main checkout's row under its project keeps the plain colour: it is a workspace.
+- `Stripe`: 3px in the row's left margin, so the open workspace's card, the selection ring and the hover do not cover it.
+- `Block`: 10% of the colour under the row's own background. Without `isolation` on `.tree` the page's background would hide it.
 
 ### `Activity time`
 

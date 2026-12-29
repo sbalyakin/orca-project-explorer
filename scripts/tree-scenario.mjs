@@ -414,4 +414,199 @@ CASES.push(
   }]
 )
 
+/** Orca answers with this colour of a project, or with none. */
+const recolour = (page, key, color) =>
+  page.evaluate(([key, color]) => {
+    const { replies, emit } = window.panelTest
+    const tree = structuredClone(replies['tree.load'])
+    const find = (nodes) => nodes.flatMap((node) => (node.key === key ? [node] : find(node.children)))
+    find(tree.nodes)[0].color = color
+    replies['tree.load'] = replies['tree.status'] = JSON.parse(JSON.stringify(tree))
+    emit('tree.changed', null)
+  }, [key, color])
+/** Orca's default colour of a project: only the icon shows it. */
+const GREY = '#737373'
+const COLOURS = { 'rgb(59, 130, 246)': 'blue', 'rgb(16, 185, 129)': 'green', 'rgb(6, 182, 212)': 'cyan', [RED]: 'red' }
+/** The rows of a section with the colour of their stripe or tint, `-` without one. */
+const marked = async (page, kind, section = 'projects') =>
+  (await page.locator(`.${section}-section .row`).evaluateAll((rows, kind) => rows.map((el) => [el.querySelector('.label').textContent, el.querySelector(`:scope > .project-${kind}`)?.style.backgroundColor]), kind))
+    .map(([name, color]) => `${name}: ${color ? (COLOURS[color] ?? 'other') : '-'}`)
+/** How many rows have a stripe, how many a tint, and how many names are coloured. */
+const markCounts = async (page) => [await page.locator('.project-stripe').count(), await page.locator('.project-block').count(), await page.locator('.project-colored').count()]
+/** The names in a project's colour, each with its shades for the light and the dark theme. */
+const colouredNames = (page) =>
+  page.locator('.project-colored').evaluateAll((all) => all.map((el) => [el.textContent, el.style.getPropertyValue('--project-name-light'), el.style.getPropertyValue('--project-name-dark')].join(' ')))
+const PAGE_TAB = { kind: 'browser', id: 'p', worktree: 'w', title: 'Page' }
+const FLAGGED = { kind: 'chat', id: 'c', worktree: 'w', title: 'Chat', agent: 'claude', sessionId: 's', state: 'done', color: '#a855f7', active: true }
+const WEB_TABS = { 'tabs.load': { [AUTH]: [PAGE_TAB], [ROUTER]: [FLAGGED, PAGE_TAB] } }
+const OPEN_TABS = [AUTH, `fav:${AUTH}`, ROUTER].map((key) => `tabs-open:${key}`)
+const web = (colour, ...rest) => ['web-platform', 'web-platform', ...rest].map((name) => `${name}: ${colour}`)
+/** What is painted in a free spot of a row, `x` from its left edge. */
+async function paint(page, key, x) {
+  const { left, top, height } = await rect(page, `.row[data-key="${key}"]`)
+  return (await page.screenshot({ clip: { x: left + x, y: Math.round(top + height / 2), width: 2, height: 2 } })).toString('base64')
+}
+/** The mean level of red, green and blue in a `paint`, 0 to 255. */
+const shade = (page, png) =>
+  page.evaluate(async (png) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${png}`
+    await image.decode()
+    const context = document.createElement('canvas').getContext('2d')
+    context.drawImage(image, 0, 0)
+    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data
+    return (red + green + blue) / 3
+  }, png)
+
+CASES.push(
+  ['Project colour: Icon at first, a choice applies at once and is saved, and Icon again leaves no mark', shown({}, { 'favorites:v1': [AUTH] }), async (page) => {
+    // Any element of the setting in a row, not only a drawn mark: an empty one still moves the row's content.
+    const extras = () => page.locator('.row > [class^="project-"]').count()
+    same([await markCounts(page), await extras()], [[0, 0, 0], 0], 'the marks at first')
+    const rows = await page.locator('.row').count()
+    await page.getByRole('button', { name: 'Display options' }).click()
+    const pick = async (name) => {
+      await page.locator('.segment', { hasText: name }).click()
+      return [await page.getByRole('radiogroup', { name: 'Project colour' }).locator('[aria-checked="true"]').allTextContents(), (await saved(page)).at(-1)[1].projectColor, await markCounts(page)]
+    }
+    same(await pick('Stripe'), [['Stripe'], 'stripe', [rows, 0, 0]], 'Stripe')
+    same(await pick('Block'), [['Block'], 'block', [0, rows, 0]], 'Block')
+    same(await pick('Name'), [['Name'], 'name', [0, 0, 11]], 'Name: ten projects and the one named after the favorite worktree')
+    same([await pick('Icon'), await extras()], [[['Icon'], 'icon', [0, 0, 0]], 0], 'Icon')
+  }],
+
+  ...['stripe', 'block'].map((kind) => [
+    `Project colour: ${kind} marks every row of a project, also outside it, and no other row`,
+    { replies: WEB_TABS, ...shown({ group: 'folder', guides: 'visible', projectColor: kind }, { 'favorites:v1': [AUTH], collapsed: OPEN_TABS }) },
+    async (page) => {
+      await row(page, `${ROUTER}/tab:c`).waitFor(WAIT)
+      same(await marked(page, kind, 'fav'), ['feature/oauth-pkce: blue', 'Page: blue'], 'a favorite worktree and its tab')
+      const tree = await marked(page, kind)
+      same(tree.slice(tree.indexOf('tiny-router: cyan')), [
+        'tiny-router: cyan', 'Chat: cyan', 'Page: cyan', '~/work: -', 'backend: -', 'analytics-db: other', 'api-gateway: green', 'clients: -', 'design-system: other', 'mobile-app: other', ...web('blue', 'fix/invoice-tax')
+      ], 'the tree')
+      same([await page.locator('.tab-flag').evaluate((el) => el.style.backgroundColor), await row(page, `${ROUTER}/tab:c`).locator('.guide').count()], ['rgb(168, 85, 247)', 1], 'the flag and the guides of a tab')
+      const box = (selector) => rect(page, `.row[data-key="${ROUTER}/tab:p"] > ${selector}`)
+      const next = await rect(page, '.row[data-key="g/~/work"]')
+      same((await box(`.project-${kind}`)).bottom, next.top, 'the mark takes in the air under the last tab')
+      await recolour(page, ROUTER, GREY)
+      await row(page, ROUTER).locator(`.project-${kind}`).waitFor({ ...WAIT, state: 'detached' })
+      const grey = await marked(page, kind)
+      same(grey.slice(grey.indexOf('tiny-router: -')).slice(0, 7), ['tiny-router: -', 'Chat: -', 'Page: -', '~/work: -', 'backend: -', 'analytics-db: other', 'api-gateway: green'], 'the project in the default grey')
+      await page.getByRole('button', { name: 'Display options' }).click()
+      same(await page.getByRole('radiogroup', { name: 'Project colour' }).locator('[aria-checked="true"]').allTextContents(), [kind === 'stripe' ? 'Stripe' : 'Block'], 'the saved choice in the window')
+    }
+  ]),
+
+  ['Project colour: a new colour reaches worktrees and tabs, and a project of an unknown colour has no mark', { replies: WEB_TABS, ...shown({ projectColor: 'stripe' }, { 'favorites:v1': [AUTH], collapsed: OPEN_TABS }) }, async (page) => {
+    await row(page, `fav:${AUTH}/tab:p`).waitFor(WAIT)
+    // The last worktree now stands under the main checkout, two levels below the project.
+    await nestWorktrees(page)
+    const all = async () => [...(await marked(page, 'stripe', 'fav')), ...(await marked(page, 'stripe')).slice(-3)]
+    const expected = (colour) => [`feature/oauth-pkce: ${colour}`, `Page: ${colour}`, ...web(colour, 'fix/invoice-tax')]
+    same(await all(), expected('blue'), 'the project')
+    await recolour(page, WEB, GREY)
+    await page.locator('.fav-section .project-stripe').first().waitFor({ ...WAIT, state: 'detached' })
+    same(await all(), expected('-'), 'the project in the default grey')
+    await recolour(page, WEB, '#ef4444')
+    await page.waitForFunction((red) => document.querySelector('.fav-section .project-stripe')?.style.backgroundColor === red, RED, WAIT)
+    same(await all(), expected('red'), 'the project in its new colour')
+    await recolour(page, WEB)
+    await page.locator('.fav-section .project-stripe').first().waitFor({ ...WAIT, state: 'detached' })
+    same(await all(), expected('-'), 'the project without a colour')
+  }],
+
+  ['Project colour: Name colours the names of projects, in a shade per theme, and no other name', { replies: WEB_TABS, ...shown({ projectColor: 'name' }, { 'favorites:v1': [AUTH, WEB], 'groups:v1': [TEAM], collapsed: [...OPEN_TABS, 'group:team'] }) }, async (page) => {
+    await row(page, `${ROUTER}/tab:c`).waitFor(WAIT)
+    const names = await colouredNames(page)
+    same(names.slice(0, 2).map((text) => text.split(' ')[0]), ['web-platform', 'web-platform'], 'Favorites: the project after the name of its worktree, and the row of the project')
+    same(names.map((text) => text.split(' ')[0]).slice(2), ['ai-copilot', 'analytics-db', 'cli-tools', 'design-system', 'mobile-app', 'orca-project-explorer', 'tiny-router'], 'Projects: no group, no tab')
+    same(names[1], 'web-platform #2c62b9 #6ca1f8', 'the shades')
+    const favorite = row(page, `fav:${AUTH}`)
+    same([await favorite.locator('.detail').textContent(), await favorite.locator('.label.project-colored').count()], ['web-platform · feature/oauth-pkce', 0], 'the favorite worktree')
+    same(await row(page, 'group:team').locator('.label').getAttribute('class'), 'label group-colored', 'the name of a group')
+    const looks = () =>
+      page.evaluate((keys) => keys.map((key) => getComputedStyle(document.querySelector(`.row[data-key="${key}"] .label`)).color), [`fav:${WEB}`, `fav:${WEB}:main`])
+    const [dark, plain] = await looks()
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    const [light] = await looks()
+    same([dark !== plain, light !== plain, light !== dark], [true, true, true], `the drawn colours: ${dark}, ${light}, the workspace ${plain}`)
+    await recolour(page, WEB, GREY)
+    await page.locator('.fav-section .project-colored').first().waitFor({ ...WAIT, state: 'detached' })
+    same([await page.locator('.fav-section .project-colored').count(), await row(page, `fav:${WEB}`).locator('.project-icon').evaluate((el) => el.style.color)], [0, 'rgb(115, 115, 115)'], 'the names and the icon of the project in the default grey')
+    await recolour(page, WEB, '#ef4444')
+    await page.waitForFunction(() => document.querySelector('.fav-section .detail .project-colored')?.style.getPropertyValue('--project-name-light') === '#bf3636', null, WAIT)
+    same((await colouredNames(page)).slice(0, 2), Array(2).fill('web-platform #bf3636 #f47c7c'), 'the project in its new colour')
+    await recolour(page, WEB)
+    await page.locator('.fav-section .project-colored').first().waitFor({ ...WAIT, state: 'detached' })
+    same([await page.locator('.fav-section .project-colored').count(), await favorite.locator('.detail').textContent()], [0, 'web-platform · feature/oauth-pkce'], 'the project without a colour')
+  }],
+
+  ['Project colour: hover, the selection, the open workspace and its active tab stay visible on a stripe or a tint', { replies: WEB_TABS, ...shown({}, { collapsed: OPEN_TABS }) }, async (page) => {
+    const chat = `${ROUTER}/tab:c`
+    await row(page, chat).waitFor(WAIT)
+    const looks = {}
+    for (const mode of ['Icon', 'Stripe', 'Block']) {
+      await page.getByRole('button', { name: 'Display options' }).click()
+      await page.locator('.segment', { hasText: mode }).click()
+      await page.keyboard.press('Escape')
+      await page.mouse.move(0, 0)
+      await focusOn(page, GATEWAY)
+      const spots = async () => [await paint(page, ROUTER, 4), await paint(page, chat, 20)]
+      const idle = await spots()
+      await row(page, ROUTER).hover()
+      const [hovered] = await spots()
+      await row(page, chat).hover()
+      const [, hoveredTab] = await spots()
+      await row(page, ROUTER).click({ modifiers: ['Meta'] })
+      await page.mouse.move(0, 0)
+      same(await page.locator('.row.chosen').count(), 1, 'the selected rows')
+      const [selected] = await spots()
+      await page.keyboard.press('Escape')
+      await focusOn(page, ROUTER)
+      const open = await spots()
+      same([new Set([idle[0], hovered, selected, open[0]]).size, new Set([idle[1], hoveredTab, open[1]]).size], [4, 3], `the looks of a workspace (idle, hovered, selected, open) and of its tab (${mode})`)
+      looks[mode] = [idle, hovered, hoveredTab, open].flat()
+    }
+    same(looks.Stripe, looks.Icon, 'a stripe changes nothing inside the row')
+    same(looks.Block.map((look, at) => look !== looks.Icon[at]), Array(6).fill(true), 'the tint shows in every spot')
+  }],
+
+  ['Project colour: in the light theme the hover shows on a tint of its own shade', { theme: 'light', replies: WEB_TABS, ...shown({}, { collapsed: OPEN_TABS }) }, async (page) => {
+    const tab = `${ROUTER}/tab:p`
+    await row(page, tab).waitFor(WAIT)
+    await page.getByRole('button', { name: 'Display options' }).click()
+    await page.locator('.segment', { hasText: 'Block' }).click()
+    await page.keyboard.press('Escape')
+    await recolour(page, ROUTER, '#8b8b8b')
+    await page.waitForFunction((key) => document.querySelector(`.row[data-key="${key}"] > .project-block`)?.style.backgroundColor === 'rgb(139, 139, 139)', tab, WAIT)
+    await page.mouse.move(0, 0)
+    const spots = async () => [await paint(page, ROUTER, 4), await paint(page, tab, 4)]
+    const idle = await spots()
+    await row(page, ROUTER).hover()
+    same(await page.locator('.row.lit').count(), 3, 'the rows lit by the pointer: the workspace and its two tabs')
+    same((await spots()).map((look, at) => look !== idle[at]), [true, true], 'the hover shows on the workspace and on its tab')
+    // Right of the titles. A step of two or three levels of 255 cannot be seen, so the shades are compared, not only told apart.
+    const chat = `${ROUTER}/tab:c`
+    const level = async (key) => shade(page, await paint(page, key, 140))
+    const darker = (one, other) => same(other - one >= 5, true, `the tab at ${one} is visibly darker than ${other}`)
+    await row(page, tab).hover()
+    darker(await level(tab), await level(chat))
+    // At the lower edge: the menu opens at the pointer and would cover the middle of the row.
+    await row(page, tab).click({ button: 'right', position: { x: 140, y: 18 } })
+    await page.mouse.move(0, 0)
+    same(await page.locator('.row.menu-target:not(:hover)').getAttribute('data-key'), tab, 'the tab whose menu is open')
+    darker(await level(tab), await level(chat))
+    await page.keyboard.press('Escape')
+    await focusOn(page, ROUTER)
+    same(await page.locator('.row.current-tab').getAttribute('data-key'), chat, 'the active tab of the open workspace')
+    const calm = await level(tab)
+    await row(page, tab).hover()
+    const pointed = await level(tab)
+    darker(pointed, calm)
+    await row(page, chat).hover()
+    same((await level(chat)) !== pointed, true, 'the active tab under the pointer keeps its own fill')
+  }]
+)
+
 await runCases(CASES, 4)
