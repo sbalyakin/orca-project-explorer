@@ -4,7 +4,7 @@ import type { ProjectTree, WorkspaceNode } from '../types'
 import type { DisplayOptions } from './display'
 import { dropBand, dropHint, dropLineDepth, dropLine, dropMovesNothing, dropOwnerIndex, lastRowUnder, resolveDropAction, sameDrop, type DragSection, type DragSource, type DrawnDrop, type DropTargetInfo } from './drag-drop'
 import { dropSettings, type Arrangement } from './drop-settings'
-import { hiddenGroupOf } from './groups'
+import { GROUP_GONE, groupIdFromKey, hiddenGroupOf } from './groups'
 import { icon } from './icons'
 import { rowLayout } from './layout'
 import type { Row } from './rows'
@@ -28,6 +28,8 @@ export type RowDragPanel = {
   save: (patch: (now: Arrangement & { display: Pick<DisplayOptions, 'group'> }) => Partial<Arrangement>) => void
   /** Asks for the name of a new group of `target` and the dragged project. */
   newGroup: (target: WorkspaceNode, x: number, y: number, draggedKey: string) => void
+  /** Shows why a drop did nothing. */
+  tell: (reason: string) => void
 }
 
 export type RowDrag = {
@@ -370,7 +372,10 @@ export function rowDrag(panel: RowDragPanel): RowDrag {
     if (!dragState) return
     const activeDrag = dragState
     const activeAction = pendingDrop?.action ?? null
-    clearDrag(!activeAction || activeAction.kind === 'none')
+    // Deleted in Orca during the drag, which keeps its row: nothing would be asked, and the project would still leave Favorites.
+    const groupGone = activeAction?.kind === 'add-to-group' && !panel.state().groups.some(({ id }) => id === groupIdFromKey(activeAction.groupKey))
+    clearDrag(!activeAction || activeAction.kind === 'none' || groupGone)
+    if (groupGone) return panel.tell(GROUP_GONE)
     if (!activeAction || activeAction.kind === 'none') return
     const rows = panel.rows()
     if (activeAction.kind === 'create-group') {

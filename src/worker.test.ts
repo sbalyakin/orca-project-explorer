@@ -82,12 +82,13 @@ test('a status read follows Orca from unread to working, keeps the icons and doe
     return node.kind === 'workspace' ? [node.attention, node.unread, node.color] : []
   }
   assert.deepEqual(marks(await worker.request('tree.load')), ['unread', true, undefined])
-  assert.deepEqual(calls, ['worktree.list', 'project.list'])
+  const lists = ['worktree.list', 'projectGroup.list', 'repo.list']
+  assert.deepEqual(calls, [...lists, 'project.list'])
   unread = false
   // The first read of the icons must end: while it runs, no other one can start and the check below would see nothing.
   await new Promise((done) => setTimeout(done, 0))
   assert.deepEqual(marks(await worker.request('tree.status')), ['working', undefined, '#123456'])
-  assert.deepEqual(calls, ['worktree.list', 'project.list', 'worktree.list'])
+  assert.deepEqual(calls, [...lists, 'project.list', ...lists])
   await worker.deactivate()
 })
 
@@ -1872,7 +1873,7 @@ test('the cache timer keeps its last known end when the tab list or the setting 
   try {
     let list: () => Promise<unknown> = async () => ({ snapshots: claudePane() })
     let ttl = async () => 300_000
-    const { worker } = await mountLinked(() => '', host(), async (method) => (method === 'session.tabs.listAll' ? list() : {}), () => ttl())
+    const { worker } = await mountLinked(() => '', host(), async (method) => (method === 'session.tabs.listAll' ? list() : { groups: [], repos: [] }), () => ttl())
     const shown = async (name: 'tree.status' | 'tabs.load') => JSON.stringify(await worker.request(name)).includes('"cacheEndsAt":301000')
     assert.equal(await shown('tree.status'), true)
     for (const failed of [async () => Promise.reject(new Error('no answer')), async () => ({})]) {

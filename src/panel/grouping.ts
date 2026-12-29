@@ -1,7 +1,7 @@
 // Regroups and sorts the worker's folder tree for the "Group by" and "Sort by" options. Pure: no DOM.
-import { ATTENTION_LEVELS, type Attention, type GroupNode, type TreeNode, type WorkspaceNode } from '../types'
+import { ATTENTION_LEVELS, type Attention, type TreeNode, type WorkspaceNode } from '../types'
 import { defaultSortDirection, type GroupMode, type SortDirection, type SortMode } from './display'
-import { groupKey, type UserGroup } from './groups'
+import { groupNode, type UserGroup } from './groups'
 import { latestActiveAt, strongestBelow } from './rows'
 
 const SECTION_LABELS: Record<Attention, string> = {
@@ -121,31 +121,11 @@ export function groupTree(
     case 'none': {
       if (userGroups.length === 0) return sorted
       const byKey = new Map(sorted.map((project) => [project.key, project]))
-      const groupedKeys = new Set<string>()
-      const groupNodes: GroupNode[] = []
-      for (const group of userGroups) {
-        const children: WorkspaceNode[] = []
-        for (const projectKey of group.projects) {
-          const project = byKey.get(projectKey)
-          if (!project || groupedKeys.has(projectKey)) continue
-          groupedKeys.add(projectKey)
-          children.push(project)
-        }
-        if (children.length === 0) continue
-        children.sort((a, b) => compareNodes(a, b, sort, dir, orderMap))
-        groupNodes.push({
-          kind: 'group',
-          key: groupKey(group.id),
-          label: group.name,
-          userGroup: true,
-          ...(group.color ? { color: group.color } : {}),
-          children
-        })
-      }
-      const ungrouped = sorted.filter((project) => !groupedKeys.has(project.key))
-      const combined: TreeNode[] = [...groupNodes, ...ungrouped]
-      combined.sort((a, b) => compareNodes(a, b, sort, dir, orderMap))
-      return combined
+      const compare = (a: TreeNode, b: TreeNode): number => compareNodes(a, b, sort, dir, orderMap)
+      const groups = userGroups.map((group) => groupNode(group, (key) => byKey.get(key), compare))
+      const grouped = new Set(userGroups.flatMap((group) => group.projects))
+      const ungrouped = sorted.filter((project) => !grouped.has(project.key))
+      return [...groups.filter((node) => node !== null), ...ungrouped].sort(compare)
     }
     case 'status':
       return [...ATTENTION_LEVELS]

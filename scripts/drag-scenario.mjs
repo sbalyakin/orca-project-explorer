@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Drags rows of the real panel in headless Chromium and checks what is drawn and saved.
 //   node scripts/drag-scenario.mjs     exits 1 on a difference or a page error, naming each failed case
-import { answerHidden, demo, frames, holdHidden, rect, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
+import { answerHidden, demo, frames, holdHidden, rect, regrouped, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
 
 /** Listed directly in `Projects`; `web-platform` is open, with its three worktree rows under it. */
 const ORDER = ['web-platform', 'api-gateway', 'analytics-db', 'design-system', 'mobile-app', 'tiny-router', 'cli-tools', 'ai-copilot', 'docs-site', 'orca-project-explorer'].map(demo)
@@ -85,7 +85,7 @@ async function renameInTree(page, key, label) {
     },
     { key, label }
   )
-  await page.waitForFunction((label) => JSON.stringify(window.panelTest.storage['tree:v2']).includes(`"${label}"`), label, WAIT)
+  await page.waitForFunction((label) => JSON.stringify(window.panelTest.storage['tree:v3']).includes(`"${label}"`), label, WAIT)
 }
 const rowLabel = (page, key) => page.locator(`.row[data-key="${key}"] .label`).textContent()
 
@@ -101,9 +101,9 @@ const outline = (page, section = 'projects') =>
 const settings = async (page, from = 0) => Object.fromEntries((await saved(page)).slice(from))
 const PAIR = { id: 'pair', name: 'Pair', projects: ['ai-copilot', 'docs-site'].map(demo) }
 const SOLO = { id: 'solo', name: 'Solo', projects: [demo('cli-tools')] }
-const GROUPED = { 'groups:v1': [PAIR, SOLO], collapsed: [] }
-const GROUPED_MANUAL = { ...MANUAL, ...GROUPED, 'manualOrder:v1': { folder: [], flat: ['group:pair', 'group:solo', ...ORDER] } }
-const projectsOf = ({ 'groups:v1': groups }) => groups.map(({ id, projects }) => [id, ...projects.map((key) => key.replace('demo:', ''))])
+const GROUPED = { groups: [PAIR, SOLO], storage: { collapsed: [] } }
+const GROUPED_MANUAL = { groups: [PAIR, SOLO], storage: { ...MANUAL, 'manualOrder:v1': { folder: [], flat: ['group:pair', 'group:solo', ...ORDER] } } }
+const moved = (name, groupId) => ['project.setGroup', { workspaceId: demo(name), groupId }]
 
 /** [name, options of `openPanel`, steps] */
 const CASES = [
@@ -170,8 +170,10 @@ const CASES = [
     same(await saved(page), [], 'nothing is saved before the name')
     await page.keyboard.type('Pair')
     await page.keyboard.press('Enter')
-    const groups = (await saved(page)).filter(([key]) => key === 'groups:v1').map(([, value]) => value.map(({ name, projects }) => ({ name, projects })))
-    same(groups, [[{ name: 'Pair', projects: ['demo:design-system', 'demo:api-gateway'] }]], 'the saved group')
+    same(await regrouped(page), [['group.create', { name: 'Pair', color: null, workspaceIds: ['demo:design-system', 'demo:api-gateway'] }]], 'what is asked of Orca')
+    const order = [ORDER[0], ORDER[2], 'group:new-1', ...ORDER.slice(4)]
+    same(await saved(page), [['manualOrder:v1', { folder: [], flat: order }]], 'the saved order')
+    same((await outline(page)).slice(5, 8), ['Pair', '  api-gateway', '  design-system'], 'the group')
   }],
 
   ['the drop hint takes the place of the cache timer', { storage: MANUAL }, async (page) => {
@@ -191,7 +193,7 @@ const CASES = [
     await page.mouse.up()
   }],
 
-  ['drop on a group row adds to the group', { storage: { ...MANUAL, 'manualOrder:v1': { folder: [], flat: ['group:team', ...ORDER] }, 'groups:v1': [TEAM] } }, async (page) => {
+  ['drop on a group row adds to the group', { groups: [TEAM], storage: { ...MANUAL, 'manualOrder:v1': { folder: [], flat: ['group:team', ...ORDER] } } }, async (page) => {
     await grab(page, 'demo:api-gateway')
     await over(page, 'group:team', 0.5)
     const { lines, into, hints } = await marks(page)
@@ -201,7 +203,7 @@ const CASES = [
     same((await marks(page)).lines, [{ row: 'demo:web-platform', side: 'before', left: '28px' }], 'the line after the last project of the group')
     await over(page, 'group:team', 0.5)
     await dropHere(page)
-    same(await saved(page), [['groups:v1', [{ ...TEAM, projects: ['demo:docs-site', 'demo:api-gateway'] }]]], 'the saved group')
+    same([await regrouped(page), await saved(page)], [[moved('api-gateway', 'team')], []], 'what is asked of Orca and saved')
     same((await rowKeys(page, 'projects')).slice(0, 3).sort(), ['demo:api-gateway', 'demo:docs-site', 'group:team'], 'the rows of the group')
   }],
 
@@ -230,7 +232,7 @@ const CASES = [
     same((await rowKeys(page, 'projects')).includes('demo:mobile-app'), false, 'the project is still in Projects')
   }],
 
-  ['a project goes to the place in a group where it is dropped, and out of it again', { storage: GROUPED_MANUAL }, async (page) => {
+  ['a project goes to the place in a group where it is dropped, and out of it again', GROUPED_MANUAL, async (page) => {
     await dropOn(page, 'demo:tiny-router', 'demo:docs-site', 0.1)
     same((await outline(page)).slice(0, 6), ['Pair', '  ai-copilot', '  tiny-router', '  docs-site', 'Solo', '  cli-tools'], 'the groups after a drop before docs-site')
     await dropOn(page, 'demo:mobile-app', 'group:pair', 0.9)
@@ -254,20 +256,21 @@ const CASES = [
     same(await outline(page), before.filter((name) => name !== 'Solo' && name !== '  tiny-router').toSpliced(10, 0, 'tiny-router'), 'the last project of a group takes the group with it')
   }],
 
-  ['without Sort by: Manual a drop moves a project between groups and keeps the order', { storage: GROUPED }, async (page) => {
+  ['without Sort by: Manual a drop moves a project between groups and keeps the order', GROUPED, async (page) => {
     await grab(page, 'demo:api-gateway')
     await over(page, 'demo:mobile-app', 0.9)
     same((await marks(page)).lines, [], 'the line between two ungrouped projects')
     await dropHere(page)
-    same(await saved(page), [], 'what a drop there saves')
+    same(await regrouped(page), [], 'what a drop there asks of Orca')
     await dropOn(page, 'demo:api-gateway', 'demo:ai-copilot', 0.1)
-    same(await settings(page), { 'groups:v1': [{ ...PAIR, projects: [...PAIR.projects, 'demo:api-gateway'] }, SOLO] }, 'what a drop into a group saves')
     await dropOn(page, 'demo:ai-copilot', 'demo:design-system', 0.1)
-    same(projectsOf(await settings(page, 1)), [['pair', 'docs-site', 'api-gateway'], ['solo', 'cli-tools']], 'the groups after a drop out')
-    same((await saved(page)).map(([key]) => key), ['groups:v1', 'groups:v1'], 'the saved settings')
+    await dropOn(page, 'demo:docs-site', 'demo:cli-tools', 0.5)
+    same(await regrouped(page), [moved('api-gateway', 'pair'), moved('ai-copilot', null), moved('docs-site', 'solo')], 'what a drop into a group, out of it and into another group asks')
+    same((await outline(page)).filter((name) => /^(Pair|Solo|  (api|ai|docs|cli)-.*)$/.test(name)), ['Pair', '  api-gateway', 'Solo', '  cli-tools', '  docs-site'], 'the groups')
+    same(await saved(page), [], 'what is saved')
   }],
 
-  ['a user group moves whole: among the projects, to Favorites and to Hidden', { storage: GROUPED_MANUAL, height: 900 }, async (page) => {
+  ['a user group moves whole: among the projects, to Favorites and to Hidden', { ...GROUPED_MANUAL, height: 900 }, async (page) => {
     await grab(page, 'group:pair')
     same((await marks(page)).faded, ['group:pair', 'demo:ai-copilot', 'demo:docs-site'], 'its rows fade')
     await over(page, 'demo:cli-tools', 0.9)
@@ -287,7 +290,7 @@ const CASES = [
     same([await outline(page, 'fav'), await outline(page, 'hidden'), (await outline(page))[0]], [[], ['Pair', '  ai-copilot', '  docs-site', 'Solo', '  cli-tools'], 'web-platform'], 'the three sections')
   }],
 
-  ['drop out of Hidden', { hidden: ['demo:mobile-app'], storage: { ...GROUPED, 'hidden:v1': ['group:solo'] } }, async (page) => {
+  ['drop out of Hidden', { hidden: ['demo:mobile-app'], groups: GROUPED.groups, storage: { collapsed: [], 'hidden:v1': ['group:solo'] } }, async (page) => {
     await grab(page, 'hidden:demo:mobile-app')
     await over(page, 'demo:design-system', 0.5)
     same([(await marks(page)).lit, (await marks(page)).hints], [['projects-section'], []], 'what is lit')
@@ -299,7 +302,7 @@ const CASES = [
     same((await outline(page)).includes('  cli-tools'), true, 'the project is back in its group')
   }],
 
-  ['drop at a place in Favorites, and in a group there', { storage: { ...GROUPED, 'favorites:v1': ['demo:mobile-app', 'group:pair', 'demo:web-platform:auth', 'demo:tiny-router'] }, height: 900 }, async (page) => {
+  ['drop at a place in Favorites, and in a group there', { groups: GROUPED.groups, storage: { collapsed: [], 'favorites:v1': ['demo:mobile-app', 'group:pair', 'demo:web-platform:auth', 'demo:tiny-router'] }, height: 900 }, async (page) => {
     await dropOn(page, 'demo:api-gateway', 'fav:demo:web-platform:auth', 0.1)
     same(await outline(page, 'fav'), ['mobile-app', 'Pair', '  ai-copilot', '  docs-site', 'api-gateway', 'feature/oauth-pkce', 'tiny-router'], 'Favorites after a drop from Projects')
     await dropOn(page, 'demo:cli-tools', 'fav:demo:docs-site', 0.1)
@@ -332,7 +335,33 @@ const CASES = [
     await dropHere(page)
     await page.keyboard.type('Both')
     await page.keyboard.press('Enter')
-    same(await outline(page, 'fav'), ['Both', '  mobile-app', '  api-gateway', 'tiny-router'], 'Favorites')
+    same(await outline(page, 'fav'), ['Both', '  mobile-app', '  api-gateway', 'tiny-router'], 'Favorites, with the project dropped on first')
+    same(await settings(page), { 'favorites:v1': ['group:new-1', 'demo:tiny-router'], 'manualOrder:v1': { folder: [], flat: ['demo:mobile-app', 'demo:api-gateway'] } }, 'what is saved')
+  }],
+
+  ['a group made in Favorites takes the saved place of the project dropped on', { storage: { ...MANUAL, 'favorites:v1': ['demo:mobile-app'] } }, async (page) => {
+    await dropOn(page, 'demo:api-gateway', 'fav:demo:mobile-app', 0.5)
+    await page.keyboard.type('Both')
+    await page.keyboard.press('Enter')
+    same(await outline(page, 'fav'), ['Both', '  mobile-app', '  api-gateway'], 'Favorites')
+    const flat = ORDER.filter((key) => key !== 'demo:api-gateway').map((key) => (key === 'demo:mobile-app' ? 'group:new-1' : key))
+    same((await settings(page))['manualOrder:v1'], { folder: [], flat: [...flat, 'demo:mobile-app', 'demo:api-gateway'] }, 'the saved order')
+  }],
+
+  ['a project dropped on a group that Orca has deleted meanwhile changes nothing', { groups: [TEAM], storage: { ...MANUAL, 'favorites:v1': ['demo:tiny-router', 'group:team'] } }, async (page) => {
+    await grab(page, 'fav:demo:tiny-router')
+    await over(page, 'fav:group:team', 0.5)
+    await page.evaluate(() => {
+      const { panelTest } = window
+      const ungrouped = (nodes) => nodes.map(({ groupId, ...node }) => ({ ...node, children: ungrouped(node.children) }))
+      for (const name of ['tree.load', 'tree.status']) panelTest.replies[name] = { nodes: ungrouped(panelTest.replies[name].nodes), groups: [] }
+      panelTest.emit('tree.changed')
+    })
+    await page.waitForFunction(() => window.panelTest.storage['tree:v3'].groups.length === 0, null, WAIT)
+    same((await marks(page)).into, ['fav:group:team'], 'the group, still drawn during the drag')
+    await dropHere(page)
+    same([await page.locator('.footer-text').textContent(), await saved(page), await regrouped(page)], ['Orca no longer has this group', [], []], 'the message, what is saved and what is asked')
+    same(await rowKeys(page, 'fav'), ['fav:demo:tiny-router'], 'Favorites without the group')
   }],
 
   ['a reorder keeps the place of a project that is absent from the tree', { storage: { ...MANUAL, 'manualOrder:v1': { folder: [], flat: [ORDER[0], 'demo:gone', ...ORDER.slice(1)] }, 'favorites:v1': [FAVORITES[0], 'demo:gone', FAVORITES[1]] } }, async (page) => {
@@ -353,19 +382,19 @@ const CASES = [
     same(await saved(page), [['manualOrder:v1', { folder: ['orca-project-explorer', 'tiny-router', 'cli-tools'].map(demo), flat: ORDER }]], 'the saved order')
   }],
 
-  ['a project dropped on Hidden leaves its group and Favorites, with its worktrees', { hidden: ['demo:mobile-app'], storage: { ...GROUPED, 'favorites:v1': ['demo:web-platform:auth', 'demo:tiny-router', 'demo:docs-site'] } }, async (page) => {
+  ['a project dropped on Hidden leaves its group and Favorites, with its worktrees', { hidden: ['demo:mobile-app'], groups: GROUPED.groups, storage: { collapsed: [], 'favorites:v1': ['demo:web-platform:auth', 'demo:tiny-router', 'demo:docs-site'] } }, async (page) => {
     await dropOn(page, 'demo:web-platform', 'hidden:demo:mobile-app', 0.5)
     await page.locator('.row[data-key="hidden:demo:web-platform"]').waitFor(WAIT)
     same(await hiddenInOrca(page), [['demo:web-platform', true]], 'what is asked')
     same(await settings(page), { 'favorites:v1': ['demo:tiny-router', 'demo:docs-site'] }, 'what is saved for a project with a favorite worktree')
     await dropOn(page, 'demo:cli-tools', 'hidden:demo:mobile-app', 0.5)
     await page.locator('.row[data-key="hidden:demo:cli-tools"]').waitFor(WAIT)
-    same((await settings(page))['groups:v1'], [PAIR], 'the groups without the emptied one')
+    same([await regrouped(page), await rowKeys(page, 'projects').then((keys) => keys.includes('group:solo'))], [[moved('cli-tools', null)], false], 'what is asked for a project of a group, and whether the emptied group is drawn')
     await dropOn(page, 'group:pair', 'hidden:demo:mobile-app', 0.5)
     same((await settings(page))['favorites:v1'], ['demo:tiny-router'], 'the saved favorites after a drop of a group')
   }],
 
-  ['a group dropped on Hidden while a dropped project waits for Orca stays hidden', { hidden: ['demo:mobile-app'], storage: GROUPED }, async (page) => {
+  ['a group dropped on Hidden while a dropped project waits for Orca stays hidden', { hidden: ['demo:mobile-app'], ...GROUPED }, async (page) => {
     await holdHidden(page)
     await dropOn(page, 'demo:web-platform', 'hidden:demo:mobile-app', 0.5)
     await dropOn(page, 'group:pair', 'hidden:demo:mobile-app', 0.5)
@@ -375,7 +404,7 @@ const CASES = [
     same(await saved(page), [['hidden:v1', ['group:pair']]], 'what is saved after it')
   }],
 
-  ['a project dragged out of Hidden stays in its group when the group is hidden before Orca answers', { hidden: ['demo:mobile-app', 'demo:docs-site'], storage: GROUPED }, async (page) => {
+  ['a project dragged out of Hidden stays in its group when the group is hidden before Orca answers', { hidden: ['demo:mobile-app', 'demo:docs-site'], ...GROUPED }, async (page) => {
     await holdHidden(page)
     await dropOn(page, 'hidden:demo:docs-site', 'demo:design-system', 0.5)
     await dropOn(page, 'group:pair', 'hidden:demo:mobile-app', 0.5)
@@ -385,7 +414,7 @@ const CASES = [
     same(await saved(page), [['hidden:v1', ['group:pair']]], 'what is saved after it')
   }],
 
-  ['only projects, groups and favorites can be dragged, and nothing while the list is filtered', { storage: { ...GROUPED, 'hidden:v1': ['group:solo'], 'display:v1': { group: 'folder' } }, height: 900 }, async (page) => {
+  ['only projects, groups and favorites can be dragged, and nothing while the list is filtered', { groups: GROUPED.groups, storage: { collapsed: [], 'hidden:v1': ['group:solo'], 'display:v1': { group: 'folder' } }, height: 900 }, async (page) => {
     const starts = async (key) => {
       const { x, y } = await press(page, key)
       await page.mouse.move(x, y + 8)

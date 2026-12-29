@@ -2,8 +2,8 @@
 import type { TreeNode } from '../types'
 import type { DisplayOptions } from './display'
 import { isGroupRow, isProjectRow, type DragSource, type DropAction, type DropPosition } from './drag-drop'
-import { addFavorite, isFavoriteCopy, removeFavorite, reorderFavorites } from './favorites'
-import { groupIdFromKey, hideWithGroups, moveProjectToGroup, removeProjectFromGroup, syncGroupKeys, unhideWithGroups, type UserGroup } from './groups'
+import { canonicalKey, isFavoriteCopy, removeFavorite, reorderFavorites } from './favorites'
+import { favoriteWithGroups, groupIdFromKey, hideWithGroups, placeProject, unhideWithGroups, type UserGroup } from './groups'
 import { isHiddenCopy } from './hidden'
 import { manualOrderBucket, reorderProjects, type ManualOrder } from './manual-order'
 import type { Row } from './rows'
@@ -13,6 +13,7 @@ export type Arrangement = {
   manualOrder: ManualOrder
   favorites: readonly string[]
   hidden: readonly string[]
+  /** Kept by Orca, unlike the rest. */
   groups: readonly UserGroup[]
 }
 
@@ -48,20 +49,15 @@ function arrange(
   const { manualOrder, favorites, hidden, groups } = settings
   switch (action.kind) {
     case 'add-favorite':
-      return {
-        favorites: addFavorite(favorites, action.key, action.targetKey, action.position),
-        groups: removeProjectFromGroup(groups, action.key)
-      }
+      return favoriteWithGroups(favorites, groups, action.key, action.targetKey, action.position)
     case 'remove-favorite':
       return { favorites: removeFavorite(favorites, action.key) }
     case 'reorder-favorites':
       return { favorites: reorderFavorites(favorites, action.draggedKey, action.targetKey, action.position) }
     case 'hide-project':
       return hideWithGroups(hidden, favorites, groups, dragged.nodes, action.key)
-    case 'unhide-project': {
-      const next = unhideWithGroups(hidden, groups, action.key, dragged.hiddenGroup)
-      return { hidden: next.hidden, groups: next.groups }
-    }
+    case 'unhide-project':
+      return unhideWithGroups(hidden, groups, action.key, dragged.hiddenGroup)
     case 'reorder-projects': {
       const bucket = manualOrderBucket(settings.display.group)
       const siblings = keysIn(rows, dragged.container)
@@ -72,11 +68,9 @@ function arrange(
       const { projectKey, targetKey, position } = action
       const groupId = groupIdFromKey(action.groupKey)
       if (!groupId) return {}
-      // A group in Favorites shows group.projects in stored order, so keep the drop spot even when Sort by is not Manual.
-      const placed = position && (dragged.canReorder || favorites.includes(action.groupKey))
-      const nextGroups = moveProjectToGroup(groups, projectKey, groupId, placed ? { position, targetKey } : undefined)
-      const next = { groups: nextGroups, favorites: syncGroupKeys(favorites, nextGroups, projectKey) }
-      if (!dragged.canReorder || !position) return next
+      const next = { groups: placeProject(groups, projectKey, groupId), favorites: removeFavorite(favorites, projectKey) }
+      // Favorites is ordered by hand, so a drop in a group there keeps its spot even when Sort by is not Manual.
+      if (!position || !(dragged.canReorder || favorites.includes(action.groupKey))) return next
       const siblings = keysIn(rows, action.groupKey)
       // Without a target the drop is right below the group's own row: first in the group.
       const flat = targetKey
@@ -86,8 +80,7 @@ function arrange(
     }
     case 'remove-from-group': {
       const { projectKey, targetKey, position } = action
-      const nextGroups = removeProjectFromGroup(groups, projectKey)
-      const next = { groups: nextGroups, favorites: syncGroupKeys(favorites, nextGroups) }
+      const next = { groups: placeProject(groups, projectKey, null) }
       if (!dragged.canReorder || !targetKey || !position) return next
       return { ...next, manualOrder: { ...manualOrder, flat: insertProject(manualOrder.flat, keysIn(rows, ''), projectKey, targetKey, position) } }
     }
@@ -99,9 +92,9 @@ function insertProject(order: readonly string[], siblings: readonly string[], pr
   return reorderProjects(order, siblings.includes(projectKey) ? siblings : [...siblings, projectKey], projectKey, targetKey, position)
 }
 
-/** The projects and groups that `Projects` draws directly in `container`, top to bottom. */
+/** The projects and groups drawn directly in `container`, top to bottom: the top of `Projects` for an empty one, or a group, in `Projects` or in `Favorites`. */
 function keysIn(rows: readonly Row[], container: string): string[] {
   return rows
-    .filter(({ node, parentKey }) => (isProjectRow(node) || isGroupRow(node)) && !isFavoriteCopy(node.key) && !isHiddenCopy(node.key) && (parentKey ?? '') === container)
-    .map((row) => row.node.key)
+    .filter(({ node, parentKey }) => (isProjectRow(node) || isGroupRow(node)) && !isHiddenCopy(node.key) && (container === '' ? parentKey === null && !isFavoriteCopy(node.key) : canonicalKey(parentKey ?? '') === container))
+    .map((row) => canonicalKey(row.node.key))
 }

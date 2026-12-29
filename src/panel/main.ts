@@ -14,8 +14,8 @@ import { groupTree } from './grouping'
 import { rowDrag } from './drag'
 import { rowMenus } from './row-menus'
 import { projectsDragOptions } from './drag-drop'
-import { FAVORITES_SECTION_KEY, canonicalKey, parseFavorites, toggleFavorite } from './favorites'
-import { GROUPS_STORAGE_KEY, groupOfProject, isUserGroupKey, parseGroups, removeProjectFromGroup, syncGroupKeys, type UserGroup } from './groups'
+import { FAVORITES_SECTION_KEY, canonicalKey, parseFavorites, removeFavorite } from './favorites'
+import { favoriteWithGroups, groupMoves, isUserGroupKey, userGroups, withGroups, type UserGroup } from './groups'
 import { HIDDEN_SECTION_KEY, hiddenChanges, hiddenHeaderAttention, hiddenKeys, isHiddenCopy, parseCollapsed, parseHidden, resolveReveal, splitSections } from './hidden'
 import { glintTicks } from './layout'
 import { EMPTY_MANUAL_ORDER, manualOrderBucket, parseManualOrder, type ManualOrder } from './manual-order'
@@ -31,7 +31,7 @@ import { signatureOf, treeReader } from './tree-reader'
 import { createStatusMark, lightGroups, refreshAges, refreshRowMarks, renderMessage, renderRows, tickCacheTimers, type ViewState } from './view'
 
 /** Bump the version when `ProjectTree` changes shape, so an old cache is not drawn. */
-const TREE_KEY = 'tree:v2' // v1 had no primary child under a project with worktrees
+const TREE_KEY = 'tree:v3' // v2 had no groups
 const SIDEBAR_KEY = 'sidebar:v1'
 /** The last titles and replies, so the title and message modes have text on the first frame. */
 const TEXTS_KEY = 'texts:v1'
@@ -54,18 +54,18 @@ type State = RowMarks & {
   favorites: readonly string[]
   /** Projects hidden in Orca and user groups hidden here; only the groups are saved. */
   hidden: readonly string[]
+  /** Orca's project groups as the last tree has them; nothing of them is saved here. */
   groups: readonly UserGroup[]
 }
 
-/** What the person arranges. Every action changes it through `saveSettings`; only `loadSettings` and `reveal` set it without saving. */
+/** What the person arranges. Every action changes it through `saveSettings`; only `loadSettings`, `reveal` and a read of the tree set it without saving. */
 type Settings = Pick<State, 'collapsed' | 'display' | 'manualOrder' | 'favorites' | 'hidden' | 'groups'>
-const SETTING_KEYS: Record<keyof Settings, string> = {
+const SETTING_KEYS: Record<Exclude<keyof Settings, 'groups'>, string> = {
   collapsed: 'collapsed',
   display: 'display:v1',
   manualOrder: 'manualOrder:v1',
   favorites: 'favorites:v1',
-  hidden: 'hidden:v1',
-  groups: GROUPS_STORAGE_KEY
+  hidden: 'hidden:v1'
 }
 
 let state: State = {
@@ -147,7 +147,7 @@ function shownNodes(): TreeNode[] {
 function projectsNodes(): TreeNode[] {
   const raw = state.tree?.nodes ?? []
   const grouped = shownNodes()
-  return splitSections(raw, grouped, state.favorites, state.hidden, state.groups).mainNodes
+  return splitSections(raw, grouped, state.favorites, state.hidden, state.groups, state.manualOrder.flat).mainNodes
 }
 
 /** Whether the tree lists tabs; the saved choice counts only once it was read. */
@@ -361,7 +361,7 @@ function render(scrollToSelected = false): void {
   const filtering = needle !== ''
   const favoritesDraggable = !filtering
   const hiddenDraggable = !filtering
-  const { favSection, mainNodes, hiddenSection } = splitSections(state.tree.nodes, grouped, state.favorites, state.hidden, state.groups)
+  const { favSection, mainNodes, hiddenSection } = splitSections(state.tree.nodes, grouped, state.favorites, state.hidden, state.groups, state.manualOrder.flat)
   const tabs = tabsView()
   const sectionState: ViewState = {
     ...state,
@@ -477,13 +477,17 @@ function setState(next: Partial<State>, scrollToSelected = false): void {
   }
 }
 
+/** How many changes of Orca's groups are under way. Until each has answered no read replaces `state.groups`: a patch made again must find them as they were, or as another answered change left them. */
+let groupChanges = 0
+
 /**
  * The one way for an action to change settings: draws all of `patch` at once and writes exactly its keys, so pass only what changes.
- * Projects are hidden in Orca, and that comes first: when Orca refuses, a project keeps its group and its place in Favorites.
- * A patch that may hide or show a project is a function: it is made again once Orca has agreed, over what was changed meanwhile.
+ * Projects are hidden and grouped in Orca, and that comes first: when Orca refuses, nothing is saved, so a project keeps its place in Favorites.
+ * A patch that may hide, show or move a project is a function: it is made again once Orca has agreed, over what was changed meanwhile.
+ * `changeGroups` is asked instead of moving the projects one by one; it answers what the person must know though the change was made.
  * Ends once Orca has answered, also when it refused.
  */
-async function saveSettings(patch: Partial<Settings> | ((now: Settings) => Partial<Settings>)): Promise<void> {
+async function saveSettings(patch: Partial<Settings> | ((now: Settings) => Partial<Settings>), changeGroups?: () => Promise<string | undefined>): Promise<void> {
   if (!settingsWritable(state.settings)) return
   const make = typeof patch === 'function' ? patch : () => patch
   const first = make(state)
@@ -491,14 +495,27 @@ async function saveSettings(patch: Partial<Settings> | ((now: Settings) => Parti
   const before = state.hidden
   const wanted = first.hidden ?? before
   const changes = hiddenChanges(nodes, before, wanted)
-  if (changes.length === 0) return writeSettings(first)
+  const moves = () => groupMoves(nodes, state.groups, make(state).groups ?? state.groups)
+  const regroups = changeGroups !== undefined || moves().length > 0
+  if (changes.length === 0 && !regroups) return writeSettings(first)
+  let warning: string | undefined
+  const regroup = async (): Promise<{ reason: unknown } | null> => {
+    try {
+      if (changeGroups) warning = await changeGroups()
+      else for (const move of moves()) warning = (await orca.plugin.request('project.setGroup', move)).warning ?? warning
+      return null
+    } catch (error) {
+      return { reason: error }
+    }
+  }
+  if (regroups) groupChanges++
   /** Waits for every answer, then gives the first refusal. */
   const ask = async (asked: typeof changes) => {
     const answers = await Promise.allSettled(asked.map((change) => orca.plugin.request('project.setHidden', change)))
     return answers.find((answer) => answer.status === 'rejected')
   }
   await run(async () => {
-    const refused = await ask(changes)
+    const refused = (await ask(changes)) ?? (regroups ? await regroup() : null)
     if (refused) {
       // All or nothing: a project hidden alone would not come back with its group. Also those refused: one that ran out of time may be done.
       const left = await ask(changes.map((change) => ({ ...change, hidden: !change.hidden })))
@@ -515,7 +532,13 @@ async function saveSettings(patch: Partial<Settings> | ((now: Settings) => Parti
     state = { ...state, treeSignature: '' }
     const kept = await ask(takenBack)
     if (kept) throw kept.reason
-  }, changes[0].hidden ? 'Hiding…' : 'Unhiding…')
+  }, changes.length === 0 ? 'Saving…' : changes[0].hidden ? 'Hiding…' : 'Unhiding…')
+  if (regroups) {
+    groupChanges--
+    // The groups of a read meanwhile were left out, so the next one is drawn in any case.
+    state = { ...state, treeSignature: '' }
+  }
+  if (warning) flash(warning)
   void reload()
 }
 
@@ -523,6 +546,7 @@ function writeSettings(patch: Partial<Settings>): void {
   const groupsBefore = state.hidden.filter(isUserGroupKey)
   setState(patch)
   for (const name of Object.keys(patch) as (keyof Settings)[]) {
+    if (name === 'groups') continue
     const value = name === 'hidden' ? state.hidden.filter(isUserGroupKey) : state[name]
     if (name === 'hidden' && String(value) === String(groupsBefore)) continue
     // A set cannot be stored, and the lists are read-only here: both go as plain arrays.
@@ -664,7 +688,8 @@ function remarkTree(): boolean {
   if (lastLoaded.looksPending) keepLooks(tree.nodes, state.tree?.nodes ?? [])
   const signature = signatureOf(tree)
   if (signature === state.treeSignature) return false
-  setState({ tree, treeSignature: signature })
+  // An empty one asks to draw the next read in any case; this draws only the marks, not its groups.
+  setState({ tree, treeSignature: state.treeSignature === '' ? '' : signature })
   return true
 }
 
@@ -724,9 +749,12 @@ const { request: loadTree, poll: pollTree } = treeReader({
   },
   current: () => state.treeSignature,
   draw: (tree, signature, timed) => {
-    setState({ tree, treeSignature: signature, error: null, hidden: hiddenKeys(tree.nodes, state.hidden) })
+    // Without groups in the answer the ones on screen stay.
+    const groups = tree.groups && groupChanges === 0 ? userGroups(tree) : state.groups
+    setState({ tree, treeSignature: signature, error: null, hidden: hiddenKeys(tree.nodes, state.hidden), groups })
     // The cache is optional: a tree past the 256 KiB storage limit is not kept, nor is an older one.
-    if (!lastLoaded?.looksPending) orca.storage.set(TREE_KEY, tree).catch(() => orca.storage.delete(TREE_KEY).catch(() => {}))
+    // It has the groups on screen, or the next session would start without any.
+    if (!lastLoaded?.looksPending) orca.storage.set(TREE_KEY, tree.groups ? tree : withGroups(tree, groups)).catch(() => orca.storage.delete(TREE_KEY).catch(() => {}))
     // A timed read never moves the selection.
     if (!timed && !pendingReveal && state.currentWorkspaceId && !state.selectedKey) reveal(state.currentWorkspaceId)
   },
@@ -790,15 +818,9 @@ function choose(row: Row, byRange: boolean): void {
 
 function toggleFavoriteKey(key: string): void {
   if (isHiddenCopy(key)) return
-  const canonical = canonicalKey(key)
-  const adding = !state.favorites.includes(canonical)
-  const toggledFavorites = toggleFavorite(state.favorites, key)
-  if (adding && !isUserGroupKey(canonical) && groupOfProject(state.groups, canonical)) {
-    const nextGroups = removeProjectFromGroup(state.groups, canonical)
-    saveSettings({ favorites: syncGroupKeys(toggledFavorites, nextGroups), groups: nextGroups })
-    return
-  }
-  saveSettings({ favorites: toggledFavorites })
+  const adding = !state.favorites.includes(canonicalKey(key))
+  // Settled now: a second press before Orca has answered for a grouped project must not take the first one back.
+  saveSettings(({ favorites, groups }) => (adding ? favoriteWithGroups(favorites, groups, key) : { favorites: removeFavorite(favorites, key) }))
 }
 
 const menus = rowMenus({
@@ -921,7 +943,8 @@ const drag = rowDrag({
   render,
   clearChosen,
   save: saveSettings,
-  newGroup: menus.showNewGroupForm
+  newGroup: menus.showNewGroupForm,
+  tell: flash
 })
 
 const NAV_KEYS: Record<string, NavKey> = {
@@ -1106,8 +1129,10 @@ async function loadAgents(): Promise<void> {
 
 /** The tree from the last session. Orca stops an idle worker after 5 minutes, and a cold `tree.load` takes about 2 s. */
 function cachedTree(stored: unknown): Partial<State> {
-  const nodes = (stored as Partial<ProjectTree> | null)?.nodes
-  return Array.isArray(nodes) ? { tree: { nodes }, treeSignature: signatureOf({ nodes }) } : {}
+  const { nodes, groups } = (stored ?? {}) as Partial<ProjectTree>
+  if (!Array.isArray(nodes)) return {}
+  const tree = { nodes, ...(Array.isArray(groups) ? { groups } : {}) }
+  return { tree, treeSignature: signatureOf(tree), groups: userGroups(tree) }
 }
 
 /** Reads the saved settings; Orca may refuse reads for a while after a burst of reloads, so each one is retried. */
@@ -1115,7 +1140,7 @@ async function loadSettings(): Promise<void> {
   setState({ settings: 'loading' })
   const read = (key: string) => retry(() => orca.storage.get(key))
   try {
-    const [stored, tree, sidebar, pluginFont, display, texts, manualOrder, storedFavorites, storedHidden, storedGroups, storedAgents] = await Promise.all([
+    const [stored, tree, sidebar, pluginFont, display, texts, manualOrder, storedFavorites, storedHidden, storedAgents] = await Promise.all([
       read(SETTING_KEYS.collapsed),
       read(TREE_KEY),
       read(SIDEBAR_KEY),
@@ -1125,7 +1150,6 @@ async function loadSettings(): Promise<void> {
       read(SETTING_KEYS.manualOrder),
       read(SETTING_KEYS.favorites),
       read(SETTING_KEYS.hidden),
-      read(SETTING_KEYS.groups),
       read(INSTALLED_AGENTS_KEY)
     ])
     // Before the cached tree is drawn: a later change of font would reflow every row.
@@ -1143,7 +1167,6 @@ async function loadSettings(): Promise<void> {
       manualOrder: parseManualOrder(manualOrder),
       favorites: parseFavorites(storedFavorites),
       hidden: hiddenKeys((state.tree ?? cached.tree)?.nodes ?? [], parseHidden(storedHidden)),
-      groups: parseGroups(storedGroups),
       ...(cachedAgents ? { agents: cachedAgents } : {}),
       ...cached,
       settings: 'ready'

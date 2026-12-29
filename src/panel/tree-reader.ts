@@ -3,7 +3,7 @@
 import type { ProjectTree } from '../types'
 
 export function signatureOf(tree: ProjectTree): string {
-  return JSON.stringify(tree.nodes)
+  return JSON.stringify([tree.nodes, tree.groups])
 }
 
 /** What the reads of the tree need from the panel. `timed` is true for a read the timer started. */

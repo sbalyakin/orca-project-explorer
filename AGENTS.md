@@ -9,12 +9,13 @@ Before a task, read the `docs/` files its trigger names, then open code. Read `p
 | File | Read when |
 |---|---|
 | `docs/host-api.md` | Asked "can the plugin do X?"; adding an action that changes a workspace or a project; before you search Orca's source for a method |
+| `docs/project-properties.md` | Changing a project's name, icon, colour or settings in Orca |
 | `docs/host-data.md` | Changing what `tree.load` returns, ids, project icons |
 | `docs/agent-status.md` | Changing how a workspace's agent status is found, read or drawn: monitoring, failed, unread |
 | `docs/timing.md` | Changing how rows are rebuilt or reused, or the cost of `applyMonitoring`/`assignMarks`; before measuring render speed |
 | `docs/tree.md` | Changing rows, the tree's node kinds, status marks, indent or guides |
 | `docs/hidden.md` | Changing the `Hidden` section, or how a project or a group is hidden and shown |
-| `docs/groups.md` | Changing user-made project groups: storage, look, colour, order, their menu items and form |
+| `docs/groups.md` | Changing project groups: how they are read from Orca and changed there, look, colour, order, their menu items and form |
 | `docs/group-drag.md` | Changing how project rows are dragged: drops into, out of and inside groups, a new group by a drop, the insertion line, the drag chip |
 | `docs/tab-rows.md` | Changing where tab rows stand, how they fold, or their look: the card, the line, size, hover, the active tab |
 | `docs/tab-marks.md` | Changing a tab's icon or marks: pin, colour flag, file icon, git letter, unsaved dot, fork, running terminal; the prompt cache timer |

@@ -98,14 +98,15 @@ function nestByParent(nodes: readonly WorkspaceNode[], parents: ReadonlyMap<stri
 
 /**
  * One row per project (its main checkout), also one hidden in Orca, with its worktrees under it, each below its parent in Orca.
- * `parents`: the parent's workspace id by the child's.
+ * `parents`: the parent's workspace id by the child's. `groupOf`: the id of a project's group by the project's.
  */
 export function buildTree(
   projects: readonly ProjectRow[],
   workspaces: readonly WorkspaceRow[],
   home: string | null,
   looks: ReadonlyMap<string, ProjectLook> = new Map(),
-  parents: ReadonlyMap<string, string> = new Map()
+  parents: ReadonlyMap<string, string> = new Map(),
+  groupOf: ReadonlyMap<string, string> = new Map()
 ): TreeNode[] {
   const byProject = new Map<string, WorkspaceRow[]>()
   for (const workspace of workspaces) {
@@ -139,6 +140,8 @@ export function buildTree(
     if (!main) continue
     const node = workspaceNode(main, project.name, false)
     if (project.hidden) node.hidden = true
+    const groupId = groupOf.get(project.id)
+    if (groupId) node.groupId = groupId
     // The main checkout shows its branch even when it matches the project name.
     if (main.branch) node.detail = main.branch
     const look = looks.get(project.id)

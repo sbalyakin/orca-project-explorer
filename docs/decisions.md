@@ -26,7 +26,11 @@
   - Do not add it back, nor a delay, a count of misses or a "project was deleted" check: no Orca event tells a deleted project from an absent one.
   - Accepted: keys of projects deleted for good stay in storage (under about 100 bytes each; a value may take 256 KiB). No removal by hand or by age.
 - `Delete with Descendants…` and `Delete N Workspaces`, removed 2026-12-27 at the user's request, a day after they were added: Orca has no call for deleting several workspaces, so the plugin had to copy Orca's rules (children first, the stop at a refusal, the family read again). Such deletions are done in Orca's own sidebar. `Delete` of one workspace stays.
-- User-made project groups (2026-12-09):
+- Project groups of the plugin's own (`groups:v1`, 2026-12-09), dropped 2026-12-29 at the user's request for Orca's groups (`groups.md`): they existed because Orca's could not be written; its internal calls can (`host-api.md`).
+  - Groups made in the plugin before are not moved to Orca (user decision); the old entry is ignored.
+  - Nested groups are not supported (user decision, 2026-12-29): they can only be made by an internal Orca method or a folder import. All groups are one flat list; drawing them nested was built and removed the same day.
+  - Not synced with Orca: manual order, folding, `Favorites`, `Hidden`.
+- Project groups, how they look and are made:
   - Folder icon for groups: initially rejected in favour of Lucide `LayoutGrid`, reversed at the user's request on 2026-12-10 (groups use Lucide `Folder`).
   - Creating a group by dropping a project onto another project: initially rejected, reversed at the user's request on 2026-12-10 (middle band of an ungrouped project row in `Projects`, `Group by: None`, opens the `New group` name field); in `Favorites` too since 2026-12-24 (user request).
   - Showing groups in `Folder` and `Status` modes: rejected; in `Projects`, groups appear only in `Group by: None` so they do not conflict with folder hierarchy or status sections (favorited and hidden groups still apply in every mode).

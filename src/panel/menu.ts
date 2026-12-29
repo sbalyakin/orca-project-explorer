@@ -401,7 +401,7 @@ export type GroupMenuOptions = {
   hidden: { active: boolean; onToggle: () => void }
 }
 
-/** The menu of a user group row: no New tab or New workspace; it ends as a tab's menu does, with Rename and the colours. */
+/** The menu of a project group row: no New tab or New workspace; it ends as a tab's menu does, with Rename and the colours. */
 export function buildGroupMenu({ favorite, hidden, onUngroup, onRename, color }: GroupMenuOptions): HTMLElement {
   const place: PlainEntry[] = []
   if (favorite) place.push(['star', favorite.active ? 'Remove from Favorites' : 'Add to Favorites', favorite.onToggle])
@@ -979,6 +979,20 @@ export function buildRemoveProjectConfirm({ name, onConfirm, onCancel }: { name:
     note: 'Orca forgets the project. Its files and worktrees stay on disk. Its running terminals are stopped.',
     noteClass: 'confirm-text',
     confirmLabel: 'Remove Project',
+    onConfirm,
+    onCancel
+  })
+}
+
+/** Confirmation popover before `Ungroup all projects` of a group with other groups in it, which Orca deletes with it. `shownAgain`: those of them whose projects are hidden only with the group; `unfavorited`: those whose projects are in Favorites only with it. */
+export function buildUngroupConfirm({ name, inside, shownAgain, unfavorited, onConfirm, onCancel }: { name: string; inside: readonly string[]; shownAgain: readonly string[]; unfavorited: readonly string[]; onConfirm: () => void; onCancel: () => void }): HTMLElement {
+  const quoted = (names: readonly string[]) => names.map((group) => `“${group}”`).join(', ')
+  return buildConfirm({
+    ariaLabel: `Ungroup ${name}`,
+    title: `Ungroup “${name}”?`,
+    note: `Orca also deletes the groups in it: ${quoted(inside)}. All their projects stay in Orca, without a group.${shownAgain.length > 0 ? ` The projects hidden with ${quoted(shownAgain)} will be shown again.` : ''}${unfavorited.length > 0 ? ` The projects of ${quoted(unfavorited)} will leave Favorites.` : ''}`,
+    noteClass: 'confirm-text',
+    confirmLabel: 'Ungroup',
     onConfirm,
     onCancel
   })

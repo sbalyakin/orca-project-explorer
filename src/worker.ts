@@ -19,6 +19,7 @@ import { agentSessionId, closeTab, loadCacheEnds, loadTabs, parseTabAgents, rena
 import { agentKey, fetchCliPaneKeys, latestByPath, parseCliAgents, readAgentList, resolveAgentPaths, titleOf, workspaceSuffix, type CliAgent } from './titles'
 import { openNewWorktreeDialog } from './newworktree'
 import { openIn } from './open-in'
+import { createGroup, moveToGroup, readGroups, ungroupProjects, updateGroup, type OrcaGroups } from './project-groups'
 import { revealFile } from './reveal'
 import { createChildWorktree, focusWindow, moveToMainWindow, moveToWindow, openInNewWindow, readMenuState, readParents, setWorkspaceMuted, setWorkspaceParent, setWorkspacePinned, setWorkspaceStatus, sleepWorkspaces } from './workspace-calls'
 import { deleteWorkspace, removeProject, updateProject, setWorkspaceDetails, setWorkspaceUnread } from './worktree'
@@ -29,16 +30,23 @@ const FILE_ICONS_MAX_AGE_MS = 60_000
 /** How late a change of Orca's `Cache timer` setting may show. */
 const CACHE_TTL_MAX_AGE_MS = 30_000
 
-export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, refreshLooks: boolean, readLinks: () => Promise<ReadonlyMap<string, string>>, readEnds: (workspaces: readonly { id: string; path: string }[]) => Promise<ReadonlyMap<string, number>> = async () => new Map()): Promise<ProjectTree> {
+type TreeReads = {
+  readLinks: () => Promise<ReadonlyMap<string, string>>
+  readGroups: () => Promise<OrcaGroups | undefined>
+  readEnds: (workspaces: readonly { id: string; path: string }[]) => Promise<ReadonlyMap<string, number>>
+}
+
+async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, refreshLooks: boolean, { readLinks, readGroups, readEnds }: TreeReads): Promise<ProjectTree> {
   const listed = orca.host.call('workspace.list', { includeStatus: true })
-  const [projects, workspaces, parents, ends] = await Promise.all([
+  const [projects, workspaces, parents, inOrca, ends] = await Promise.all([
     orca.host.call('project.list', {}),
     listed,
     readLinks(),
+    readGroups(),
     listed.then((list) => readEnds(list.workspaces))
   ])
   const known = looks(refreshLooks)
-  const nodes = buildTree(projects.projects, workspaces.workspaces, homedir() || null, known ?? new Map(), parents)
+  const nodes = buildTree(projects.projects, workspaces.workspaces, homedir() || null, known ?? new Map(), parents, inOrca?.groupOf)
   const mark = (list: typeof nodes): void => {
     for (const node of list) {
       const end = node.kind === 'workspace' ? ends.get(node.workspaceId) : undefined
@@ -47,7 +55,7 @@ export async function loadTree(orca: OrcaWorkerApi, looks: LooksCache, refreshLo
     }
   }
   mark(nodes)
-  return known ? { nodes } : { nodes, looksPending: true as const }
+  return { nodes, ...(inOrca ? { groups: inOrca.groups } : {}), ...(known ? {} : { looksPending: true as const }) }
 }
 
 function invalidParams(message: string): Error {
@@ -106,6 +114,25 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, cacheTtl: () =
   // The last ones known: a read that fails must not flatten the tree.
   let parents: ReadonlyMap<string, string> = new Map()
   const readLinks = async (): Promise<ReadonlyMap<string, string>> => (parents = (await readParents(link)) ?? parents)
+  // The same for the groups, until the plugin changes them: without groups in the answer the panel keeps those it shows, with the change.
+  let groups: OrcaGroups | undefined
+  let groupsChanged = 0
+  let groupsFail = false
+  const keptGroups = async (): Promise<OrcaGroups | undefined> => {
+    const before = groupsChanged
+    try {
+      const read = await readGroups(link)
+      groupsFail = false
+      // Else it may be older than the change.
+      if (before === groupsChanged) groups = read
+      return read
+    } catch (error) {
+      // The tree is read every few seconds: a run of failures is logged once.
+      if (!groupsFail) console.warn(`Could not read the project groups: ${error}`)
+      groupsFail = true
+    }
+    return groups
+  }
   // Kept a while: each read starts `sqlite3`, and the tabs and the tree are asked every few seconds.
   let ttlRead: { done: Promise<void>; at: number } | undefined
   // The last ones known, as the parents: a read that fails or is late must not take the marks away.
@@ -148,9 +175,10 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, cacheTtl: () =
     }
     return soon(read().catch(kept), ends)
   }
-  orca.panels.handle('tree.load', () => loadTree(orca, looks, true, readLinks, readEnds))
+  const reads = { readLinks, readGroups: keptGroups, readEnds }
+  orca.panels.handle('tree.load', () => loadTree(orca, looks, true, reads))
   // The panel asks this on a timer, so it must not read the icons, a list of hundreds of KB.
-  orca.panels.handle('tree.status', () => loadTree(orca, looks, false, readLinks, readEnds))
+  orca.panels.handle('tree.status', () => loadTree(orca, looks, false, reads))
 
   orca.panels.handle('font.face', ({ alias, index }) =>
     readFontFace(requireId(alias, 'alias'), Number.isInteger(index) && index >= 0 ? index : 0)
@@ -348,6 +376,72 @@ export function activateWith(orca: OrcaWorkerApi, link: OrcaLink, cacheTtl: () =
   orca.panels.handle('project.setHidden', async ({ workspaceId, hidden }) => {
     if (typeof hidden !== 'boolean') throw invalidParams('hidden must be a boolean')
     await orca.host.call('project.setHidden', { projectId: await projectIdOf(workspaceId), hidden })
+    return { ok: true as const }
+  })
+
+  let lastChange: Promise<unknown> = Promise.resolve()
+  /** One change of the groups at a time: a group found empty must not get a project before it is deleted. */
+  const inTurn = <T>(change: () => Promise<T>): Promise<T> => {
+    const done = lastChange.then(change, change).finally(() => {
+      groups = undefined
+      groupsChanged++
+    })
+    lastChange = done
+    return done
+  }
+  const requireGroupColor = (color: unknown): string | null => {
+    const known = TAB_COLORS.find(({ value }) => value === color)
+    if (!known) throw invalidParams('color is not a group color')
+    return known.value
+  }
+
+  orca.panels.handle('project.setGroup', async ({ workspaceId, groupId }) => {
+    const target = groupId === null ? null : requireId(groupId, 'groupId')
+    const projectId = await projectIdOf(workspaceId)
+    const warning = await inTurn(() => moveToGroup(link, projectId, target))
+    return { ok: true as const, ...(warning ? { warning } : {}) }
+  })
+
+  orca.panels.handle('group.create', async ({ name, color, workspaceIds }) => {
+    const [trimmed, known] = [requireName(name), requireGroupColor(color)]
+    const projectIds = await Promise.all(workspaceIds.map(projectIdOf))
+    if (projectIds.length === 0) throw invalidParams('a group needs a project')
+    return inTurn(() => createGroup(link, trimmed, known, projectIds))
+  })
+
+  orca.panels.handle('group.update', async ({ groupId, name, color }) => {
+    const updates = { ...(name === undefined ? {} : { name: requireName(name) }), ...(color === undefined ? {} : { color: requireGroupColor(color) }) }
+    if (Object.keys(updates).length === 0) throw invalidParams('nothing to change')
+    await inTurn(() => updateGroup(link, requireId(groupId, 'groupId'), updates))
+    return { ok: true as const }
+  })
+
+  orca.panels.handle('group.ungroup', async ({ groupId, inside, hidden }) => {
+    const id = requireId(groupId, 'groupId')
+    let hiding: string[] = []
+    /** Waits for every answer, then gives the first refusal. */
+    const setHidden = async (hidden: boolean) => {
+      const answers = await Promise.allSettled(hiding.map((projectId) => orca.host.call('project.setHidden', { projectId, hidden })))
+      return answers.find((answer) => answer.status === 'rejected')
+    }
+    /** The panel has hidden those it drew; a project may have come back to Orca's lists since, so only Orca's own flag counts. */
+    const hideRest = async (projectIds: string[]): Promise<void> => {
+      if (projectIds.length === 0) return
+      const { projects } = await orca.host.call('project.list', {})
+      const alreadyHidden = new Set(projects.filter(({ hidden }) => hidden).map(({ id }) => id))
+      hiding = projectIds.filter((projectId) => !alreadyHidden.has(projectId))
+      const refused = await setHidden(true)
+      if (refused) throw refused.reason
+    }
+    await inTurn(async () => {
+      try {
+        await ungroupProjects(link, id, inside, hidden, hideRest)
+      } catch (error) {
+        // Else a project hidden alone would not come back with its group.
+        if (await setHidden(false)) throw new Error(`${error instanceof Error ? error.message : error} (some projects may stay hidden in Orca)`)
+        throw error
+      }
+    })
     return { ok: true as const }
   })
 

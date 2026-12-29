@@ -1,32 +1,20 @@
-// Colours of user-made project groups: Orca's tab colours and the contrast-shifted name shade. No DOM.
+// Colours of project groups and names: the raw colour and the contrast-shifted name shade. No DOM.
 import { chosenColor, normalizeBadgeColor } from '../repo-mark'
-import { TAB_COLORS } from '../tab-colors'
-
-/** Groups had Orca's project colours before its tab colours; only the purple differs. */
-const OLD_PURPLE = '#8b5cf6'
-const PURPLE = '#a855f7'
 
 export type GroupPaint = { icon: string; nameLight: string; nameDark: string }
 
-/** How a group row is painted: the raw colour for the icon and a name shade per theme; `null` keeps the default look. */
+/** How a group row is painted: the raw colour, any hex, for the icon and a name shade per theme; `null` keeps the default look. */
 export function groupPaint(value: unknown): GroupPaint | null {
-  return paintOf(normalizeGroupColor(value))
+  return paintOf(normalizeBadgeColor(value))
 }
 
-/** The same for a project, whose colour may be any hex; `null` when it is unknown or Orca's default grey, which only the icon shows. */
+/** The same for a project; `null` also for Orca's default grey, which only the icon shows. */
 export function projectPaint(value: unknown): GroupPaint | null {
   return paintOf(chosenColor(value))
 }
 
 function paintOf(color: string | null): GroupPaint | null {
   return color ? { icon: color, nameLight: groupNameShade(color, 'light'), nameDark: groupNameShade(color, 'dark') } : null
-}
-
-/** The one of `TAB_COLORS` that `value` names (case-insensitive, 3-digit hex expanded), else `null`: an uncoloured group. */
-export function normalizeGroupColor(value: unknown): string | null {
-  const hex = normalizeBadgeColor(value)
-  const color = hex === OLD_PURPLE ? PURPLE : hex
-  return TAB_COLORS.some((entry) => entry.value === color) ? color : null
 }
 
 const NAME_MIN_CONTRAST = 4.5 // WCAG AA for normal text

@@ -1,7 +1,7 @@
 // Hidden projects section: pure state helpers, splitting, header attention and reveal. No DOM.
 import { isOpenable, type Attention, type GroupNode, type TreeNode, type WorkspaceNode } from '../types'
 import { buildFavoritesSection, canonicalKey, excludeFavorites, excludeKeys } from './favorites'
-import { groupKey, isUserGroupKey, type UserGroup } from './groups'
+import { groupKey, groupNode, isUserGroupKey, type UserGroup } from './groups'
 import { pathTo, projectsOf, strongestBelow } from './rows'
 import type { RowNode } from './tab-rows'
 
@@ -110,7 +110,7 @@ function cloneHidden(node: WorkspaceNode): WorkspaceNode {
   }
 }
 
-/** Builds the flat Hidden section sorted by label, or null when no projects or groups are hidden. */
+/** Builds the Hidden section sorted by label, or null when no projects or groups are hidden. A project of a hidden group is drawn only in it. */
 export function buildHiddenSection(
   nodes: readonly TreeNode[],
   hidden: readonly string[],
@@ -120,33 +120,16 @@ export function buildHiddenSection(
   const hiddenSet = new Set(hidden)
   const allProjects = projectsOf(nodes)
   const projectByKey = new Map(allProjects.map((project) => [project.key, project]))
-  const groupedHiddenProjects = new Set<string>()
-  const children: TreeNode[] = []
-  for (const group of userGroups) {
-    const gKey = groupKey(group.id)
-    if (!hiddenSet.has(gKey)) continue
-    const groupProjects = group.projects
-      .map((projectKey) => projectByKey.get(projectKey))
-      .filter((project): project is WorkspaceNode => project !== undefined)
-      .sort((a, b) => collator.compare(a.label, b.label))
-      .map(cloneHidden)
-    if (groupProjects.length === 0) continue
-    for (const projectKey of group.projects) groupedHiddenProjects.add(projectKey)
-    children.push({
-      kind: 'group',
-      key: `${HIDDEN_PREFIX}${gKey}`,
-      label: group.name,
-      userGroup: true,
-      ...(group.color ? { color: group.color } : {}),
-      children: groupProjects
-    })
+  const copyOf = (key: string): WorkspaceNode | undefined => {
+    const project = projectByKey.get(key)
+    return project && cloneHidden(project)
   }
-  for (const project of allProjects) {
-    if (hiddenSet.has(project.key) && !groupedHiddenProjects.has(project.key)) {
-      children.push(cloneHidden(project))
-    }
-  }
-  children.sort((a, b) => collator.compare(a.label, b.label))
+  const byLabel = (a: TreeNode, b: TreeNode): number => collator.compare(a.label, b.label)
+  const hiddenGroups = userGroups.filter(({ id }) => hiddenSet.has(groupKey(id)))
+  const inside = new Set(hiddenGroups.flatMap(({ projects }) => projects))
+  const children: TreeNode[] = hiddenGroups.map((group) => groupNode(group, copyOf, byLabel, HIDDEN_PREFIX)).filter((node) => node !== null)
+  for (const project of allProjects) if (hiddenSet.has(project.key) && !inside.has(project.key)) children.push(cloneHidden(project))
+  children.sort(byLabel)
   if (children.length === 0) return null
   return { kind: 'group', key: HIDDEN_SECTION_KEY, label: 'Hidden', section: true, children }
 }
@@ -166,12 +149,13 @@ export function splitSections(
   groupedNodes: readonly TreeNode[],
   favorites: readonly string[],
   hidden: readonly string[],
-  userGroups: readonly UserGroup[] = []
+  userGroups: readonly UserGroup[] = [],
+  manualOrder: readonly string[] = []
 ): { favSection: GroupNode | null; mainNodes: TreeNode[]; hiddenSection: GroupNode | null } {
   const hiddenSet = new Set(hidden)
   const hiddenSection = buildHiddenSection(rawNodes, hidden, userGroups)
   const visibleGrouped = hiddenSection ? excludeHidden(groupedNodes, hiddenSet, userGroups) : [...groupedNodes]
-  const favSection = buildFavoritesSection(visibleGrouped, favorites, userGroups)
+  const favSection = buildFavoritesSection(visibleGrouped, favorites, userGroups, manualOrder)
   const mainNodes = favSection ? excludeFavorites(visibleGrouped, new Set(favorites), userGroups) : visibleGrouped
   return { favSection, mainNodes, hiddenSection }
 }

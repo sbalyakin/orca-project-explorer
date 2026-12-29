@@ -7,9 +7,15 @@ const [WEB, AUTH, BILLING, GATEWAY, ANALYTICS, DESIGN, MOBILE, EXPLORER, ROUTER,
   'web-platform', 'web-platform:auth', 'web-platform:billing', 'api-gateway', 'analytics-db', 'design-system', 'mobile-app', 'orca-project-explorer', 'tiny-router', 'cli-tools', 'ai-copilot', 'docs-site'
 ].map(demo)
 const TEAM = { id: 'team', name: 'Team', projects: [DOCS, GATEWAY], color: '#ef4444' }
-const shown = (display, rest = {}) => ({ storage: { 'display:v1': display, collapsed: [], ...rest } })
+const shown = (display, { groups, ...rest } = {}) => ({ groups, storage: { 'display:v1': display, collapsed: [], ...rest } })
 const FOLDERS = { group: 'folder' }
 const WEB_ROWS = ['web-platform', '  web-platform', '  feature/oauth-pkce', '  fix/invoice-tax']
+/** In Orca `Low` is under `Mid`, and that one under `Top`. */
+const ORCA_NESTED = [
+  { id: 'top', name: 'Top', projects: [ROUTER], inside: ['mid', 'low'] },
+  { id: 'mid', name: 'Mid', projects: [], inside: ['low'] },
+  { id: 'low', name: 'Low', projects: [GATEWAY], color: '#123456' }
+]
 
 const TABS = {
   [ROUTER]: [
@@ -45,11 +51,11 @@ async function loadWithout(page, ...absent) {
     const { replies, emit } = window.panelTest
     window.panelTest.whole ??= replies['tree.load']
     const keep = (nodes) => nodes.filter(({ key }) => !absent.includes(key)).map((node) => ({ ...node, children: keep(node.children) }))
-    replies['tree.load'] = replies['tree.status'] = { nodes: keep(window.panelTest.whole.nodes) }
+    replies['tree.load'] = replies['tree.status'] = { ...window.panelTest.whole, nodes: keep(window.panelTest.whole.nodes) }
     emit('tree.changed', null)
   }, absent)
   await page.waitForFunction((absent) => {
-    const stored = JSON.stringify(window.panelTest.storage['tree:v2'])
+    const stored = JSON.stringify(window.panelTest.storage['tree:v3'])
     return absent.length ? absent.every((key) => !stored.includes(`"${key}"`)) : stored === JSON.stringify(window.panelTest.whole)
   }, absent, WAIT)
 }
@@ -75,7 +81,7 @@ const webRows = async (page) => (await outline(page)).slice(-NESTED.length)
 
 /** [name, options of `openPanel`, steps] */
 const CASES = [
-  ['Group by folder: folders above projects, each by name', shown(FOLDERS), async (page) => {
+  ['Group by folder: folders above projects, each by name, and no groups', shown(FOLDERS, { groups: [TEAM] }), async (page) => {
     same(await outline(page), [
       '~/labs', '  ai-copilot', '  docs-site',
       '~/oss', '  cli-tools', '  orca-project-explorer', '  tiny-router',
@@ -83,7 +89,7 @@ const CASES = [
     ], 'the tree')
   }],
 
-  ['Group by agent status: a section per status, the strongest first, and a filter that ignores its title', shown({ group: 'status' }), async (page) => {
+  ['Group by agent status: a section per status, the strongest first, no groups, and a filter that ignores its title', shown({ group: 'status' }, { groups: [TEAM] }), async (page) => {
     same(await outline(page), [
       'Permission', '  ai-copilot', ...WEB_ROWS.map((name) => `  ${name}`), 'Unread', '  api-gateway', '  cli-tools', 'Working', '  mobile-app',
       'Monitoring', '  orca-project-explorer', 'Idle', '  analytics-db', '  design-system', '  docs-site', '  tiny-router'
@@ -104,7 +110,7 @@ const CASES = [
     same(await outline(page), ['docs-site', 'tiny-router', 'analytics-db', 'design-system', 'cli-tools', 'orca-project-explorer', 'api-gateway', 'mobile-app', 'ai-copilot', 'web-platform', '  web-platform', '  fix/invoice-tax', '  feature/oauth-pkce'], 'the tree')
   }],
 
-  ['Sort by Status puts the strongest first, then the newest, and a group stands by its strongest project', shown({ sort: 'status' }, { 'groups:v1': [TEAM] }), async (page) => {
+  ['Sort by Status puts the strongest first, then the newest, and a group stands by its strongest project', shown({ sort: 'status' }, { groups: [TEAM] }), async (page) => {
     same(await outline(page), [
       'web-platform', '  web-platform', '  fix/invoice-tax', '  feature/oauth-pkce', 'ai-copilot', 'Team', '  api-gateway', '  docs-site', 'cli-tools',
       'mobile-app', 'orca-project-explorer', 'design-system', 'analytics-db', 'tiny-router'
@@ -115,19 +121,87 @@ const CASES = [
     same(await outline(page), ['web-platform', '  web-platform', '  fix/invoice-tax', '  feature/oauth-pkce', 'tiny-router', 'orca-project-explorer', 'mobile-app', 'docs-site', 'design-system', 'cli-tools', 'api-gateway', 'analytics-db', 'ai-copilot'], 'the tree')
   }],
 
-  ['Sort by Manual: saved projects in their order, new ones after them by name', shown({ sort: 'manual' }, { 'manualOrder:v1': { folder: [], flat: [ROUTER, 'group:team', CLI] }, 'groups:v1': [TEAM] }), async (page) => {
+  ['Sort by Manual: saved projects in their order, new ones after them by name', shown({ sort: 'manual' }, { 'manualOrder:v1': { folder: [], flat: [ROUTER, 'group:team', CLI] }, groups: [TEAM] }), async (page) => {
     same(await outline(page), ['tiny-router', 'Team', '  api-gateway', '  docs-site', 'cli-tools', 'ai-copilot', 'analytics-db', 'design-system', 'mobile-app', 'orca-project-explorer', ...WEB_ROWS], 'the tree')
   }],
 
-  ['a user group shows only without grouping, in its colour', shown({}, { 'groups:v1': [TEAM] }), async (page) => {
+  ['a group inside another one in Orca stands beside it with its own projects; one without projects of its own is not drawn', shown({}, {
+    groups: ORCA_NESTED,
+    // What the plugin kept before the groups were Orca's.
+    'groups:v1': [{ id: 'old', name: 'Old', projects: [EXPLORER] }]
+  }), async (page) => {
+    same((await outline(page)).slice(4, -WEB_ROWS.length), ['docs-site', 'Low', '  api-gateway', 'mobile-app', 'orca-project-explorer', 'Top', '  tiny-router'], 'the tree')
+    same(await colour(page, 'group:low'), 'rgb(18, 52, 86)', 'a colour that is not one of the palette')
+    const age = (key) => row(page, key).locator('.age').textContent()
+    const own = await age(ROUTER)
+    await row(page, 'group:top').click()
+    same((await outline(page)).slice(5, -WEB_ROWS.length), ['Low', '  api-gateway', 'mobile-app', 'orca-project-explorer', 'Top +'], 'the tree with the outer group folded')
+    same([await said(page, 'group:top'), await age('group:top')], ['Top', own], 'its marks and age, of its own project only')
+  }],
+
+  ['the filter and the workspace opened in Orca unfold only the group of the project', { groups: ORCA_NESTED, storage: { collapsed: ['group:top', 'group:low'] } }, async (page) => {
+    const groups = async () => (await outline(page)).filter((name) => /Top|router|Low|gateway/.test(name))
+    const search = page.locator('input').first()
+    await search.fill('gate')
+    same(await outline(page), ['Low', '  api-gateway'], 'a match of a project')
+    await search.fill('top')
+    same(await outline(page), ['Top', '  tiny-router'], 'a match of the outer group')
+    await search.fill('')
+    same(await groups(), ['Low +', 'Top +'], 'the folds are back')
+    await focusOn(page, GATEWAY)
+    same([await groups(), await chosenByKeys(page)], [['Low', '  api-gateway', 'Top +'], [GATEWAY]], 'the opened workspace')
+  }],
+
+  ['Favorites and Hidden take a group with its own projects, each once', { hidden: [CLI], groups: [...ORCA_NESTED, { id: 'dark', name: 'Dark', projects: [DOCS, CLI], inside: ['in-dark'] }, { id: 'in-dark', name: 'In dark', projects: [MOBILE] }], storage: { collapsed: [], 'favorites:v1': [ROUTER, 'group:top'], 'hidden:v1': ['group:dark'] } }, async (page) => {
+    same(await outline(page, 'fav'), ['Top', '  tiny-router'], 'Favorites')
+    same(await outline(page, 'hidden'), ['Dark', '  cli-tools', '  docs-site'], 'Hidden')
+    same((await outline(page)).slice(0, -WEB_ROWS.length), ['ai-copilot', 'analytics-db', 'design-system', 'In dark', '  mobile-app', 'Low', '  api-gateway', 'orca-project-explorer'], 'Projects')
+  }],
+
+  ['groups made, renamed, coloured, refilled and deleted in Orca show at the next timed read', shown({}, { groups: [TEAM, { id: 'old', name: 'Old', projects: [CLI] }], 'favorites:v1': ['group:old'] }), async (page) => {
+    await page.evaluate((places) => {
+      const { replies } = window.panelTest
+      const place = (nodes) => nodes.map(({ groupId, ...node }) => ({ ...node, ...(places[node.key] ? { groupId: places[node.key] } : {}), children: place(node.children) }))
+      // Only what the timer reads: nothing else tells the panel.
+      replies['tree.status'] = { nodes: place(replies['tree.status'].nodes), groups: [{ id: 'team', name: 'Crew', color: '#123456' }, { id: 'new', name: 'New' }] }
+    }, { [DOCS]: 'team', [ROUTER]: 'new' })
+    await row(page, 'group:new').waitFor({ timeout: 8000 })
+    same([await outline(page, 'fav'), (await outline(page)).slice(0, 10)], [[], ['ai-copilot', 'analytics-db', 'api-gateway', 'cli-tools', 'Crew', '  docs-site', 'design-system', 'mobile-app', 'New', '  tiny-router']], 'Favorites without the deleted group, and Projects')
+    same([await colour(page, 'group:team'), await saved(page)], ['rgb(18, 52, 86)', []], 'the new colour, and what is saved')
+  }],
+
+  ['a tree whose groups could not be read keeps the ones on screen', shown({}, { groups: [TEAM], 'favorites:v1': ['group:team'] }), async (page) => {
+    await page.evaluate((key) => {
+      const { replies, emit } = window.panelTest
+      const plain = (nodes) => nodes.map(({ groupId, ...node }) => ({ ...node, ...(node.key === key ? { label: 'renamed' } : {}), children: plain(node.children) }))
+      replies['tree.load'] = replies['tree.status'] = { nodes: plain(replies['tree.load'].nodes) }
+      emit('tree.changed', null)
+    }, CLI)
+    await row(page, CLI).getByText('renamed', { exact: true }).waitFor(WAIT)
+    same([await outline(page, 'fav'), await saved(page)], [['Team', '  api-gateway', '  docs-site'], []], 'the group, and what is saved')
+  }],
+
+  ['without any groups read yet the projects are shown, and what is saved of the groups waits for them', { groups: null, storage: { 'display:v1': { sort: 'manual' }, collapsed: [], 'favorites:v1': ['group:team', CLI], 'hidden:v1': ['group:old'], 'manualOrder:v1': { folder: [], flat: ['group:old', MOBILE] } } }, async (page) => {
+    same([await outline(page, 'fav'), (await outline(page)).slice(0, 4), await outline(page, 'hidden')], [['cli-tools'], ['mobile-app', 'ai-copilot', 'analytics-db', 'api-gateway'], []], 'the sections')
+    await page.evaluate(([docs, copilot]) => {
+      const { replies, emit } = window.panelTest
+      const place = (nodes) => nodes.map((node) => ({ ...node, ...(node.key === docs ? { groupId: 'team' } : node.key === copilot ? { groupId: 'old' } : {}), children: place(node.children) }))
+      replies['tree.load'] = replies['tree.status'] = { nodes: place(replies['tree.load'].nodes), groups: [{ id: 'team', name: 'Team' }, { id: 'old', name: 'Old' }] }
+      emit('tree.changed', null)
+    }, [DOCS, COPILOT])
+    await row(page, 'fav:group:team').waitFor(WAIT)
+    same([await outline(page, 'fav'), await outline(page, 'hidden'), await saved(page)], [['Team', '  docs-site', 'cli-tools'], ['Old', '  ai-copilot'], []], 'Favorites, Hidden and what is saved')
+  }],
+
+  ['a user group shows only without grouping, in its colour', shown({}, { groups: [TEAM] }), async (page) => {
     same((await outline(page)).slice(5, 10), ['orca-project-explorer', 'Team', '  api-gateway', '  docs-site', 'tiny-router'], 'the group among the projects')
     same(await colour(page, 'group:team'), RED, 'its colour')
     await row(page, 'group:team').click()
     same([(await outline(page))[6], await said(page, 'group:team')], ['Team +', 'Team · Unread inside'], 'the folded group')
   }],
 
-  ['Favorites: in the saved order, a worktree with its project, a group whole, and none of them in Projects', shown(FOLDERS, { 'favorites:v1': [ROUTER, AUTH, 'group:team', DESIGN, MOBILE], 'groups:v1': [TEAM] }), async (page) => {
-    same(await outline(page, 'fav'), ['tiny-router', 'feature/oauth-pkce', 'Team', '  docs-site', '  api-gateway', 'design-system', 'mobile-app'], 'Favorites')
+  ['Favorites: in the saved order, a worktree with its project, a group whole, and none of them in Projects', shown(FOLDERS, { 'favorites:v1': [ROUTER, AUTH, 'group:team', DESIGN, MOBILE], groups: [TEAM] }), async (page) => {
+    same(await outline(page, 'fav'), ['tiny-router', 'feature/oauth-pkce', 'Team', '  api-gateway', '  docs-site', 'design-system', 'mobile-app'], 'Favorites')
     same(await colour(page, 'fav:group:team'), RED, 'the colour of the group')
     same(await row(page, `fav:${AUTH}`).locator('.detail').textContent(), 'web-platform · feature/oauth-pkce', 'what follows the name of the worktree')
     same(await outline(page), ['~/labs', '  ai-copilot', '~/oss', '  cli-tools', '  orca-project-explorer', '~/work', '  backend', '    analytics-db', '  web-platform', '    web-platform', '    fix/invoice-tax'], 'Projects')
@@ -137,7 +211,7 @@ const CASES = [
     same((await outline(page)).slice(-3), ['~/work/backend', '  analytics-db', '  api-gateway'], 'the end of Projects')
   }],
 
-  ['Hidden starts folded with the strongest mark below it, and opens to a list by name with its groups', { hidden: [ROUTER, COPILOT], storage: { 'hidden:v1': ['group:team'], 'favorites:v1': [COPILOT], 'groups:v1': [TEAM] } }, async (page) => {
+  ['Hidden starts folded with the strongest mark below it, and opens to a list by name with its groups', { hidden: [ROUTER, COPILOT], groups: [TEAM], storage: { 'hidden:v1': ['group:team'], 'favorites:v1': [COPILOT] } }, async (page) => {
     const header = page.locator('.hidden-section .header')
     same([await outline(page, 'hidden'), await header.locator('.section-count').textContent()], [[], '3'], 'its rows and count')
     same(await header.locator('.hidden-status > *').count(), 1, 'the marks of the folded header')
@@ -148,7 +222,7 @@ const CASES = [
     same(await colour(page, 'hidden:group:team'), RED, 'the colour of the group')
   }],
 
-  ['a project hidden in Orca leaves its group and Favorites at the next timed read, and is back in both once Orca shows it', shown({}, { 'groups:v1': [TEAM], 'favorites:v1': [CLI] }), async (page) => {
+  ['a project hidden in Orca leaves its group and Favorites at the next timed read, and is back in both once Orca shows it', shown({}, { groups: [TEAM], 'favorites:v1': [CLI] }), async (page) => {
     const all = async () => [await outline(page, 'fav'), (await outline(page)).filter((name) => /Team|docs-site|api-gateway/.test(name)), await outline(page, 'hidden')]
     const before = await all()
     same(before, [['cli-tools'], ['Team', '  api-gateway', '  docs-site'], []], 'the sections')
@@ -157,7 +231,7 @@ const CASES = [
         const { replies } = window.panelTest
         const mark = (nodes) => nodes.map(({ hidden: was, ...node }) => ({ ...node, ...((keys.includes(node.key) ? hidden : was) ? { hidden: true } : {}), children: mark(node.children) }))
         // Only what the timer reads: nothing else tells the panel.
-        replies['tree.status'] = { nodes: mark(replies['tree.status'].nodes) }
+        replies['tree.status'] = { ...replies['tree.status'], nodes: mark(replies['tree.status'].nodes) }
       }, [[DOCS, CLI], hidden])
     await inOrca(true)
     await row(page, `hidden:${DOCS}`).waitFor({ timeout: 8000 })
@@ -183,7 +257,7 @@ const CASES = [
     same(await saved(page), [], 'what is saved')
   }],
 
-  ['the filter finds a group by its name with all its projects, or a project in it', shown({}, { 'groups:v1': [TEAM] }), async (page) => {
+  ['the filter finds a group by its name with all its projects, or a project in it', shown({}, { groups: [TEAM] }), async (page) => {
     const search = page.locator('input').first()
     await search.fill('team')
     same(await outline(page), ['Team', '  api-gateway', '  docs-site'], 'a match of the group')
@@ -191,7 +265,7 @@ const CASES = [
     same(await outline(page), ['Team', '  docs-site'], 'a match of a project')
   }],
 
-  ['the arrow keys walk, fold and open the tree', shown({}, { 'groups:v1': [TEAM], 'hidden:v1': [], 'favorites:v1': [] }), async (page) => {
+  ['the arrow keys walk, fold and open the tree', shown({}, { groups: [TEAM], 'hidden:v1': [], 'favorites:v1': [] }), async (page) => {
     await page.locator('.projects-section .tree').focus()
     const after = async (...keys) => {
       for (const key of keys) await page.keyboard.press(key)
@@ -235,7 +309,7 @@ const CASES = [
     same(await chosenByKeys(page), [], 'the selected row after the next read of the tree: the switch from before is forgotten')
   }],
 
-  ['a project absent from the tree returns to its group, Favorites and Hidden', { hidden: [ROUTER], ...shown({ sort: 'manual' }, { 'groups:v1': [TEAM], 'favorites:v1': [CLI, AUTH, MOBILE], 'manualOrder:v1': { folder: [], flat: [DESIGN, 'group:team', COPILOT] } }) }, async (page) => {
+  ['a project absent from the tree returns to its group, Favorites and Hidden', { hidden: [ROUTER], ...shown({ sort: 'manual' }, { groups: [TEAM], 'favorites:v1': [CLI, AUTH, MOBILE], 'manualOrder:v1': { folder: [], flat: [DESIGN, 'group:team', COPILOT] } }) }, async (page) => {
     const all = async () => [await outline(page, 'fav'), await outline(page), await outline(page, 'hidden')]
     const before = await all()
     same(before, [['cli-tools', 'feature/oauth-pkce', 'mobile-app'], ['design-system', 'Team', '  api-gateway', '  docs-site', 'ai-copilot', 'analytics-db', 'orca-project-explorer', 'web-platform', '  web-platform', '  fix/invoice-tax'], ['tiny-router']], 'the sections')
@@ -516,7 +590,7 @@ CASES.push(
     same(await all(), expected('-'), 'the project without a colour')
   }],
 
-  ['Project colour: Name colours the names of projects, in a shade per theme, and no other name', { replies: WEB_TABS, ...shown({ projectColor: 'name' }, { 'favorites:v1': [AUTH, WEB], 'groups:v1': [TEAM], collapsed: [...OPEN_TABS, 'group:team'] }) }, async (page) => {
+  ['Project colour: Name colours the names of projects, in a shade per theme, and no other name', { replies: WEB_TABS, ...shown({ projectColor: 'name' }, { 'favorites:v1': [AUTH, WEB], groups: [TEAM], collapsed: [...OPEN_TABS, 'group:team'] }) }, async (page) => {
     await row(page, `${ROUTER}/tab:c`).waitFor(WAIT)
     const names = await colouredNames(page)
     same(names.slice(0, 2).map((text) => text.split(' ')[0]), ['web-platform', 'web-platform'], 'Favorites: the project after the name of its worktree, and the row of the project')

@@ -22,9 +22,9 @@ export type GroupNode = {
   children: TreeNode[]
   /** A section of the "Group by Status" view, drawn as `title count chevron`. Set by the panel, never by the worker. */
   section?: true
-  /** A user-made project group, drawn with Folder icon, name, chevron and latest activity age. Set by the panel. */
+  /** A project group of Orca, drawn with Folder icon, name, chevron and latest activity age. Set by the panel. */
   userGroup?: true
-  /** A user group's colour (`UserGroup.color`); absent draws it uncoloured. Set by the panel. */
+  /** A project group's colour (`ProjectGroup.color`); absent draws it uncoloured. Set by the panel. */
   color?: string
 }
 
@@ -59,6 +59,8 @@ export type WorkspaceNode = {
   primary?: true
   /** The project is hidden in Orca; set on the project's own row only. */
   hidden?: true
+  /** The project's group in Orca (`ProjectGroup.id`); set on the project's own row only. */
+  groupId?: string
   /** The project's icon and badge colour; set on a main checkout only. */
   icon?: ProjectIcon
   color?: string
@@ -94,8 +96,13 @@ export function isOpenable(node: TreeNode): node is WorkspaceNode {
   return node.kind === 'workspace' && !isProjectFolder(node)
 }
 
+/** A project group as Orca has it, also one without projects. `inside`: the ids of the groups Orca has under it, at any depth; it deletes them with the group. */
+export type ProjectGroup = { id: string; name: string; color?: string; inside?: string[] }
+
 export type ProjectTree = {
   nodes: TreeNode[]
+  /** Absent when Orca's groups could not be read, and in no earlier read either. */
+  groups?: ProjectGroup[]
   /** The worker has not loaded project icons and colours yet; `tree.changed` follows when it has. */
   looksPending?: true
 }

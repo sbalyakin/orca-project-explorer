@@ -17,6 +17,7 @@ What `workspace.list`, `project.list` and `orca project list` give, and the quir
   - Letters badge: Orca's `mj` (`store-*.js`, `src/panel/mark.ts`): 20% tint background, same-hue text darkened (light) or lightened (dark) to contrast 6, picked by the `dark` class on `<html>`; rounded 22%, semibold, font size `H(text)` x 16 px.
 - `workspace.list` ids match `workspace.readContext.workspaceId`: `identity:wt2:local:<uuid>` for worktrees, `<uuid>::<path>` for folders. Host `projectId` is the repository uuid (the CLI reports a shared `git:...` identity instead).
 - A project's main checkout is the workspace whose `path` equals the project path. Linked worktrees nest under it. A project with worktrees besides the main checkout is drawn as a folding row (`isProjectFolder`, `types.ts`): it keeps the main checkout's `workspaceId` for menus and the project picker, but shows no status or text and opens nothing; its first child is the main checkout again (`primary`, key `ws:<id>:primary`, home icon, label = project name, branch as text). Any code that looks a workspace up by id or opens one must test `isOpenable(node)` (`types.ts`), which skips the folding row; without it the lookup finds the folding row before the primary.
+- Project groups come from two more internal lists, `projectGroup.list` and `repo.list`, matched by the host `projectId` (`groups.md`).
 - Event ids from `workspace.changed` equal the ids in `workspace.list`.
 
 Render and tree-building timings: `timing.md`. Agent status: `agent-status.md`.

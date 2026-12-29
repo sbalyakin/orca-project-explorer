@@ -21,7 +21,7 @@ async function open(options) {
   const panel = await openPanel(options)
   try {
     panel.page.setDefaultTimeout(WAIT.timeout)
-    await panel.page.waitForFunction(() => window.panelTest.storage['tree:v2'] && window.panelTest.storage['texts:v1'], null, WAIT)
+    await panel.page.waitForFunction(() => window.panelTest.storage['tree:v3'] && window.panelTest.storage['texts:v1'], null, WAIT)
     await panel.page.evaluate(() => {
       const settings = ['collapsed', 'display:v1', 'manualOrder:v1', 'favorites:v1', 'hidden:v1', 'groups:v1']
       const { set } = window.orca.storage
@@ -61,6 +61,25 @@ export const holdHidden = (page, refused) =>
   }, refused)
 /** Fails when no request waits. */
 export const answerHidden = (page) => page.evaluate(() => window.answerHidden())
+
+const GROUP_REQUESTS = ['project.setGroup', 'group.create', 'group.update', 'group.ungroup']
+/** What the panel asked Orca to change in its groups. */
+export const regrouped = (page) => page.evaluate((names) => window.panelTest.calls.filter(([name]) => names.includes(name)), GROUP_REQUESTS)
+/** From now on Orca changes its groups at once but answers only on `answerGroup`, the oldest request first. */
+export const holdGroups = (page) =>
+  page.evaluate((names) => {
+    const { plugin } = window.orca
+    const { request } = plugin
+    const held = []
+    window.answerGroup = () => held.shift()()
+    plugin.request = async (name, input, options) => {
+      const answer = await request(name, input, options)
+      if (names.includes(name)) await new Promise((done) => held.push(done))
+      return answer
+    }
+  }, GROUP_REQUESTS)
+/** Fails when no request waits. */
+export const answerGroup = (page) => page.evaluate(() => window.answerGroup())
 
 export async function rect(page, selector) {
   return page.locator(selector).evaluate((el) => {

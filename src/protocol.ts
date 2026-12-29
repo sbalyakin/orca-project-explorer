@@ -9,6 +9,17 @@ declare module 'orca' {
     'tree.status': { output: ProjectTree }
     /** Hides the project of this workspace in Orca, or shows it again. */
     'project.setHidden': { input: { workspaceId: string; hidden: boolean }; output: { ok: true } }
+    /**
+     * Moves the project of this workspace to a project group of Orca, or out of its group with null; a group this empties is deleted.
+     * `warning` tells why that deletion failed, here and in `group.create`.
+     */
+    'project.setGroup': { input: { workspaceId: string; groupId: string | null }; output: { ok: true; warning?: string } }
+    /** Creates a project group in Orca of the projects of these workspaces; `color` is one of `TAB_COLORS`. */
+    'group.create': { input: { name: string; color: string | null; workspaceIds: string[] }; output: { groupId: string; warning?: string } }
+    /** Renames a project group of Orca, or sets its colour to one of `TAB_COLORS`; null clears it. */
+    'group.update': { input: { groupId: string; name?: string; color?: string | null }; output: { ok: true } }
+    /** Deletes a project group of Orca and, as Orca does, the groups under it; the projects stay. `inside`: the ids of the groups under it that the person agreed to delete; refused when Orca has another one there. `hidden`: the group is hidden in the panel, so its projects that Orca does not have as hidden yet are hidden first. */
+    'group.ungroup': { input: { groupId: string; inside: string[]; hidden: boolean }; output: { ok: true } }
     /** Shows a workspace, as clicking it in Orca's own sidebar does. */
     'workspace.open': { input: { workspaceId: string }; output: { opened: true } }
     /** Renames a workspace in Orca's sidebar; the answer is the name Orca kept. */

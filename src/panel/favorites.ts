@@ -1,6 +1,7 @@
 // Favorites section: pure state helpers, cloning and drag-and-drop reordering. No DOM.
 import type { GroupNode, ProjectIcon, TreeNode, WorkspaceNode } from '../types'
-import { GROUP_PREFIX, groupKey, type UserGroup } from './groups'
+import { compareNodes } from './grouping'
+import { GROUP_PREFIX, groupKey, groupNode, type UserGroup } from './groups'
 
 export const FAVORITES_SECTION_KEY = 'section:favorites'
 export const FAV_PREFIX = 'fav:'
@@ -31,13 +32,6 @@ export function parseFavorites(stored: unknown): string[] {
     result.push(key)
   }
   return result
-}
-
-/** Adds a key to the end of favorites, or removes it if already present. */
-export function toggleFavorite(favorites: readonly string[], key: string): string[] {
-  const canonical = canonicalKey(key)
-  if (favorites.includes(canonical)) return favorites.filter((item) => item !== canonical)
-  return [...favorites, canonical]
 }
 
 /** Adds a key to favorites if not already present, at the end or before/after a target favorite. */
@@ -124,36 +118,34 @@ function favoriteCopy(node: WorkspaceNode, favorites: ReadonlySet<string>): Work
   return prefixed({ ...node, children: node.linked ? [] : withoutKeys(node.children, favorites) })
 }
 
-/** Builds the top-level Favorites section in the user's saved order, or null when empty. */
+/**
+ * Builds the top-level Favorites section in the user's saved order, or null when empty. Inside a group the rows follow
+ * `manualOrder` whatever `Sort by` says. A project of a favorite group is drawn only in it, also when it is a favorite by itself.
+ */
 export function buildFavoritesSection(
   nodes: readonly TreeNode[],
   favorites: readonly string[],
-  userGroups: readonly UserGroup[] = []
+  userGroups: readonly UserGroup[] = [],
+  manualOrder: readonly string[] = []
 ): GroupNode | null {
   if (favorites.length === 0) return null
   const index = new Map<string, IndexedWorkspace>()
   indexWorkspaces(nodes, undefined, index)
   const groupByKey = new Map(userGroups.map((group) => [groupKey(group.id), group]))
   const favSet = new Set(favorites)
+  const inside = new Set(favorites.flatMap((key) => groupByKey.get(key)?.projects ?? []))
+  const order = new Map(manualOrder.map((key, at) => [`${FAV_PREFIX}${key}`, at]))
+  const copyOf = (key: string): WorkspaceNode | undefined => {
+    const entry = index.get(key)
+    return entry && favoriteCopy(entry.node, favSet)
+  }
   const children: TreeNode[] = []
   for (const key of favorites) {
+    if (inside.has(key)) continue
     const group = groupByKey.get(key)
     if (group) {
-      const groupChildren: WorkspaceNode[] = []
-      for (const projectKey of group.projects) {
-        const entry = index.get(projectKey)
-        if (!entry) continue
-        groupChildren.push(favoriteCopy(entry.node, favSet))
-      }
-      if (groupChildren.length === 0) continue
-      children.push({
-        kind: 'group',
-        key: `${FAV_PREFIX}${key}`,
-        label: group.name,
-        userGroup: true,
-        ...(group.color ? { color: group.color } : {}),
-        children: groupChildren
-      })
+      const node = groupNode(group, copyOf, (a, b) => compareNodes(a, b, 'manual', 'asc', order), FAV_PREFIX)
+      if (node) children.push(node)
       continue
     }
     const entry = index.get(key)

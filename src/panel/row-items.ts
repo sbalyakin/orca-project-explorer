@@ -4,7 +4,7 @@ import { isOpenable, type TreeNode, type WorkspaceMenuState, type WorkspaceNode 
 import type { DisplayOptions } from './display'
 import { isProjectRow } from './drag-drop'
 import { canonicalKey, isInFavoriteGroup } from './favorites'
-import { groupKey, projectGroupMenu, type UserGroup } from './groups'
+import { projectGroupMenu, type UserGroup } from './groups'
 import { isHiddenCopy } from './hidden'
 import type { DetailsValues } from './menu'
 import { canRename, projectsOf } from './rows'
@@ -31,7 +31,7 @@ export function rowItems(node: WorkspaceNode, parentKey: string | null, menuStat
   const isHidden = isHiddenCopy(node.key)
   const group =
     isProject && !isHidden
-      ? projectGroupMenu(groups.filter(({ id }) => !hidden.includes(groupKey(id))), node.key, groupBy, new Set(projectsOf(nodes).map(({ key }) => key).filter((key) => !hidden.includes(key))))
+      ? projectGroupMenu(groups, hidden, node.key, groupBy, new Set(projectsOf(nodes).map(({ key }) => key).filter((key) => !hidden.includes(key))))
       : undefined
   const details: DetailsValues = { name: canRename(node) ? node.label : undefined, comment, issue, pullRequest }
   const known = local && parents

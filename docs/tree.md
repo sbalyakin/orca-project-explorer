@@ -1,6 +1,6 @@
 # Tree rows and Display options
 
-How rows are drawn and what must be checked when the tree or a row changes. The gear window's settings are in `display-options.md`, tab rows in `tab-rows.md`, user-made groups in `groups.md`, the `Hidden` section in `hidden.md`. Moved here from `menu.md` and `decisions.md` on 2026-11-19; facts keep their dates. Nothing here is checked on the live panel unless it says so.
+How rows are drawn and what must be checked when the tree or a row changes. The gear window's settings are in `display-options.md`, tab rows in `tab-rows.md`, project groups in `groups.md`, the `Hidden` section in `hidden.md`. Moved here from `menu.md` and `decisions.md` on 2026-11-19; facts keep their dates. Nothing here is checked on the live panel unless it says so.
 
 ## Before you change it
 
@@ -23,7 +23,7 @@ How rows are drawn and what must be checked when the tree or a row changes. The 
 - Errors under the tree stay until dismissed or the next action (were 5 s); a failed reload is cleared by the next good one.
 - Projects with worktrees (2026-11-18, user request): a project that has worktrees besides its main checkout is a folding row with no arrow in any `Folders` mode; a click only folds. Its first child is the main checkout: home icon, project name, text per `Details`. A project without other worktrees stays one row that opens its workspace.
 - Their menus: New tab and New workspace stay on the project row; the primary child and linked worktrees get New tab only.
-- Their status: the rolled-up status of a folded folder or project is drawn where a workspace's own is, at the right (`.status`, below); the open workspace's highlight stays on the real row. Cached tree key is `tree:v2` for this shape.
+- Their status: the rolled-up status of a folded folder or project is drawn where a workspace's own is, at the right (`.status`, below); the open workspace's highlight stays on the real row. Cached tree key is `tree:v3` (it has Orca's groups since 2026-12-29).
 - A folded project also shows a muted chevron (`.worktrees-mark`) right after its name to say worktrees are inside: down when open, right when folded (user request 2026-11-18; `ListChevrons…` and `ListCollapse` were tried and dropped). Its `More actions` button is there like on any workspace row.
 - A workspace or project row never has an arrow cell, whatever `Folders` says (user request 2026-11-18).
 - The status mark of any row (`.status`) takes the place of its age at the right, also when `Activity time` is off (user request 2026-12-23, as a trial; as tab rows do). Before, it was in the indent left of the icon, and flat lists started 16 px further right to fit it. On hover the buttons appear to its left, as with the age.

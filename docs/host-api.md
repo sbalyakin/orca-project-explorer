@@ -51,7 +51,7 @@ Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run
 | Delete | CLI `orca worktree rm`; removes user data, only on an explicit request. Tried live 2026-12-26 on Orca 1.4.323 with a dirty child worktree: refused, then removed with `--force`. The texts of the refusal and the time limits: `deletion.md` |
 | Remove Project from Orca | Internal `repo.rm` `{repo: "id:<repoId>"}` → `{removed: true}`; tried live 2026-12-26 on Orca 1.4.323 with a throwaway repository, effects and why not the CLI in `menu.md` |
 | Project Group (hide) | `project.setHidden`; CLI `orca repo hide` / `unhide` |
-| Project groups (create, rename, delete, move a project) | No host method, no CLI. Internal `projectGroup.list/create/update/delete/moveProject` † |
+| Project groups (create, rename, colour, delete, move a project) | No host method, no CLI. Internal `projectGroup.*`, below |
 | Sleep | Internal `worktree.sleep` `{worktree}`, one workspace per call (`sleep.md`) |
 | Pin | Internal `worktree.set` `{worktree, isPinned}` (`workspace-calls.md`). Tabs: `session.tabs.setTabProps` (`tab-calls.md`). Projects and project groups have no pin: none in `repos:update`, `projects:update`, `projectGroups:update`, `repo.list`, `project.list` (1.4.324, 2026-12-28), so the plugin's Favorites cannot be synced for them |
 | Mute Notifications | Internal `ui.setWorkspaceNotificationMuted` `{worktreeId, muted}` (`workspace-calls.md`) |
@@ -61,16 +61,21 @@ Checked 2026-11-18 on the CLI help and the bundle; unless a row says so, not run
 | Open in → an application | The worker runs its command (`open-in.md`). Internal `settings.get` does not return the list, `openInApplications` (1.4.323, 2026-12-26) |
 | Open project settings | `app.settings` keybinding only: the worker can press it like the create-worktree shortcut, and it opens the general page, not the project's. Orca's `openSettingsTarget` is not exposed. Default binding on macOS is empty; this Mac has `Cmd+,` in `~/.orca/keybindings.json` |
 
-† Found in the installed 1.4.323 bundle, 2026-12-26; the change itself was not tried live.
+What changes a project's name, icon, colour and settings: `project-properties.md`.
 
-## Project groups and properties
+## Project groups
 
-Orca's project groups (checked 2026-12-10, Orca 1.4.304):
+Internal calls, tried live 2026-12-29 on Orca 1.4.326 with a throwaway repository and group (Orca's sidebar was not looked at). Used by `src/project-groups.ts`.
 
-- Stored in `~/Library/Application Support/orca/profiles/local-default/profile-state.db`, table `profile_state_documents`, row `domain='projectGroups'`: JSON list of `{id, name, parentPath, parentGroupId, createdFrom, tabOrder, isCollapsed, color, …}`. Membership is on the `repos` row: `projectGroupId`, `projectGroupOrder`.
-- The worker could read it with `sqlite3 -readonly` (an undocumented format that can change). Writing it while Orca runs is unsafe: Orca keeps the state in memory and overwrites the file. The plugin's own groups (`decisions.md`) exist for this reason.
+- `projectGroup.list` → `{groups: [{id, name, parentPath, connectionId, parentGroupId, createdFrom, tabOrder, isCollapsed, color, createdAt, updatedAt}]}`
+- `projectGroup.create` `{name}` → `{group}`
+- `projectGroup.update` `{groupId, updates: {name, color, isCollapsed}}` → `{group}`
+- `projectGroup.moveProject` `{repo: "id:<repoId>", groupId}` → `{repo}` with `projectGroupId`; `groupId: null` takes the project out
+- `projectGroup.delete` `{groupId}` → `{deleted: true}`; a project in the group stays in Orca, ungrouped
+- `repo.list` entries carry `projectGroupId` and `projectGroupOrder`
 
-Project properties:
+Read from the 1.4.326 bundle the same day, not tried:
 
-- Name, icon (`repoIcon`) and colour (`badgeColor`): read through `repo.list` or `orca project list --json`. No host method or CLI command changes them; internal `repo.update` `{repo: "id:<repoId>", updates}` does (schema read from 1.4.324, 2026-12-28; `displayName` and `badgeColor` tried live that day on a throwaway repository, both showed in both lists; see `edit-details.md`). `updates`: `displayName`, `badgeColor`, `repoIcon`, `upstream`, `hookSettings`, `setupAgentStartupPolicy`, `editorFormatter`, `worktreeBaseRef`, `worktreeBasePath`, `kind`, `symlinkPaths`, `dictationTerms`, `issueSourcePreference`, `defaultJiraProject`, `ghAccount`, `forkSyncMode`, `agentWorkspaceTrust`, `externalWorktreeVisibility`, and possibly more.
-- CLI that does change a project: `orca repo set-base-ref --ref <ref>`, `orca repo set --external-worktree-visibility show|hide|inherit`, `orca repo set --browser-profile <id>|inherit`. `orca project setup-update --display-name` is a host setup name; not checked whether it changes what the tree shows.
+- `delete` takes the groups under the group too, and their folder workspaces without a `projectId`. One with a `projectId` becomes a worktree record of that project under a new id, or stays with `projectGroupId: ''`. `update` cannot change the parent.
+- `moveProject` with an unknown `groupId` ungroups the project without an error; `update` then answers `{group: null}`.
+- `repo.list` `{deferInlineIcons: true}` leaves out the icons, hundreds of KB.

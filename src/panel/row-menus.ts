@@ -6,27 +6,26 @@ import { agentLabel } from './agents'
 import { needsAgentText, type DisplayOptions } from './display'
 import { copyText } from './dom'
 import type { Arrangement } from './drop-settings'
-import { canonicalKey, isFavoriteCopy } from './favorites'
+import { canonicalKey, isFavoriteCopy, removeFavorite } from './favorites'
 import {
-  createGroup,
   favoritesWithNewGroup,
-  editGroup,
+  GROUP_GONE,
   groupIdFromKey,
   groupKey,
   hiddenGroupOf,
   hideWithGroups,
-  moveProjectToGroup,
-  removeProjectFromGroupWithFavorites,
+  placeProject,
+  removeFromGroupWithFavorites,
   replaceInManualOrder,
-  syncGroupKeys,
   ungroup,
-  unhideWithGroups
+  unhideWithGroups,
+  type UserGroup
 } from './groups'
-import { hasRowActions, isHiddenCopy } from './hidden'
+import { canonicalHiddenKey, hasRowActions, isHiddenCopy } from './hidden'
 import { agentIcon, icon, projectIcon } from './icons'
 import { buildLauncher, type LauncherChoice } from './launcher'
-import { manualOrderBucket } from './manual-order'
-import { buildChildForm, buildCloseConfirm, buildDeleteConfirm, buildDetailsForm, buildEditForm, PROJECT_COLORS, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildSeveralMenu, buildTabMenu, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
+import { manualOrderBucket, reorderProjects } from './manual-order'
+import { buildChildForm, buildCloseConfirm, buildDeleteConfirm, buildDetailsForm, buildEditForm, PROJECT_COLORS, buildGroupMenu, buildMainMenu, buildRemoveProjectConfirm, buildRowMenu, buildSeveralMenu, buildTabMenu, buildUngroupConfirm, buildUnsavedConfirm, isTextHeld, openPopover, type DetailsValues, type Popover, type SubmenuEntry } from './menu'
 import { isProjectRow } from './drag-drop'
 import { buildOptionsMenu, buildProjectsMenu } from './options-menu'
 import { buildProjectPicker } from './project-picker'
@@ -44,7 +43,7 @@ export type RowMenusPanel = {
   treeEl: HTMLElement
   state: () => MenuSettings & Pick<RowMarks, 'selectedKey' | 'currentWorkspaceId'> & { tree: ProjectTree | null; agents: readonly InstalledAgent[] }
   setState: (marks: Partial<RowMarks>) => void
-  saveSettings: (patch: Partial<MenuSettings> | ((now: MenuSettings) => Partial<MenuSettings>)) => Promise<void>
+  saveSettings: (patch: Partial<MenuSettings> | ((now: MenuSettings) => Partial<MenuSettings>), changeGroups?: () => Promise<string | undefined>) => Promise<void>
   /** What the `Projects` section draws. */
   projectsNodes: () => TreeNode[]
   /** The row on screen with this key. */
@@ -372,7 +371,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
         ? {
             onRemoveFromGroup: () => {
               popover.close()
-              removeProjectFromGroupKey(node.key)
+              saveSettings(({ groups, favorites }) => removeFromGroupWithFavorites(groups, favorites, node.key))
             }
           }
         : {}),
@@ -792,7 +791,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
     const popover = openRowMenu(node, x, y, dialog, undefined, false)
   }
 
-  /** Menu for a user-made project group row: Favorites, Hide/Unhide, Ungroup all projects, Rename and the colours. */
+  /** Menu for a project group row: Favorites, Hide/Unhide, Ungroup all projects, Rename and the colours. */
   function showGroupMenu(node: GroupNode, x: number, y: number): void {
     const groupId = groupIdFromKey(node.key)
     if (!groupId) return
@@ -811,7 +810,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
       },
       onUngroup: () => {
         popover.close()
-        ungroupId(groupId)
+        ungroupOrAsk(node, groupId, x, y)
       },
       ...(!hidden
         ? {
@@ -1042,59 +1041,115 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
   }
 
   function createGroupForProject(projectKey: string, name: string, color: string | null, secondProjectKey?: string): void {
-    const { groups, favorites, display, manualOrder } = state()
-    const keys = secondProjectKey ? [projectKey, secondProjectKey] : [projectKey]
+    const keys = (secondProjectKey ? [projectKey, secondProjectKey] : [projectKey]).map(canonicalKey)
     // Only a drop makes a group inside Favorites; the menu's `New group from project` puts it in Projects.
     const inFavorites = secondProjectKey !== undefined && isFavoriteCopy(projectKey)
-    const created = createGroup(groups, name, keys, undefined, color)
-    if (!created) return
-    const nextFavorites = favoritesWithNewGroup(favorites, created.groups, created.group.id, keys, inFavorites)
-    const patch: Partial<MenuSettings> = { groups: created.groups }
-    if (inFavorites || nextFavorites.length !== favorites.length) patch.favorites = nextFavorites
-    if (display.sort === 'manual' && display.group === 'none') {
-      // A group in Favorites is not drawn in Projects: it only inherits a slot the target already had saved.
-      const visibleTopKeys = inFavorites ? [] : projectsNodes().map((node) => node.key)
-      const replaced = replaceInManualOrder(manualOrder.flat, visibleTopKeys, canonicalKey(projectKey), groupKey(created.group.id))
-      const nextFlat = secondProjectKey ? replaced.filter((key) => key !== canonicalKey(secondProjectKey)) : replaced
-      patch.manualOrder = { ...manualOrder, flat: nextFlat }
+    const projects = new Map(projectsOf(state().tree?.nodes ?? []).map((project) => [project.key, project.workspaceId]))
+    const workspaceIds = keys.flatMap((key) => projects.get(key) ?? [])
+    if (workspaceIds.length < keys.length) {
+      flash('Orca no longer lists this project')
+      return
     }
-    saveSettings(patch)
+    let groupId: string | undefined
+    const patch = ({ groups, favorites, display, manualOrder }: MenuSettings): Partial<MenuSettings> => {
+      if (groupId === undefined) return {}
+      const id = groupId
+      const created = { id, name, projects: [], ...(color ? { color } : {}) }
+      const nextFavorites = favoritesWithNewGroup(favorites, id, keys, inFavorites)
+      const next: Partial<MenuSettings> = { groups: keys.reduce<UserGroup[]>((list, key) => placeProject(list, key, id), [...groups, created]) }
+      if (inFavorites || nextFavorites.length !== favorites.length) next.favorites = nextFavorites
+      let { flat } = manualOrder
+      if (display.sort === 'manual' && display.group === 'none') {
+        // A group in Favorites is not drawn in Projects: it only inherits a slot the target already had saved.
+        const visibleTopKeys = inFavorites ? [] : projectsNodes().map((node) => node.key)
+        flat = replaceInManualOrder(flat, visibleTopKeys, keys[0]!, groupKey(id)).filter((key) => key !== keys[1])
+      }
+      // The rows of a group in Favorites follow this order in every Sort by.
+      if (inFavorites) flat = reorderProjects(flat, keys, keys[1]!, keys[0]!, 'after')
+      if (flat !== manualOrder.flat) next.manualOrder = { ...manualOrder, flat }
+      return next
+    }
+    void saveSettings(patch, async () => {
+      const created = await orca.plugin.request('group.create', { name, color, workspaceIds })
+      groupId = created.groupId
+      return created.warning
+    })
   }
 
   function moveProjectToGroupId(projectKey: string, groupId: string): void {
-    const { groups, favorites } = state()
-    const nextGroups = moveProjectToGroup(groups, projectKey, groupId)
-    const nextFavorites = syncGroupKeys(favorites, nextGroups, projectKey)
-    saveSettings({ groups: nextGroups, ...(nextFavorites.length !== favorites.length ? { favorites: nextFavorites } : {}) })
-  }
-
-  function removeProjectFromGroupKey(projectKey: string): void {
-    const next = removeProjectFromGroupWithFavorites(state().groups, state().favorites, projectKey)
-    saveSettings({ groups: next.groups, ...(next.favoritesChanged ? { favorites: next.favorites } : {}) })
+    // Deleted in Orca while the menu was open: nothing would be asked, and the project would still leave Favorites.
+    if (!state().groups.some(({ id }) => id === groupId)) {
+      flash(GROUP_GONE)
+      return
+    }
+    const key = canonicalKey(projectKey)
+    saveSettings(({ groups, favorites }) => ({
+      groups: placeProject(groups, key, groupId),
+      ...(favorites.includes(key) ? { favorites: removeFavorite(favorites, key) } : {})
+    }))
   }
 
   function editGroupId(groupId: string, change: { name?: string; color?: string | null }): void {
-    const { groups } = state()
-    const group = groups.find(({ id }) => id === groupId)
-    if (!group) return
-    const { name, color } = { ...group, ...change }
-    const next = editGroup(groups, groupId, name, color)
-    if (next) saveSettings({ groups: next })
+    const patch = ({ groups }: MenuSettings): Partial<MenuSettings> => ({
+      groups: groups.map((group) => (group.id === groupId ? { ...group, ...change, color: (change.color === undefined ? group.color : change.color) ?? undefined } : group))
+    })
+    void saveSettings(patch, async () => {
+      await orca.plugin.request('group.update', { groupId, ...change })
+      return undefined
+    })
   }
 
   /** The groups whose ungrouping waits for Orca. */
   const ungrouping = new Set<string>()
 
-  function ungroupId(groupId: string): void {
+  /** `inside`: the ids of the groups in it that the person agreed to delete with it. */
+  function ungroupRow(node: GroupNode, groupId: string, inside: string[]): void {
     // A second one would find the group gone and take its projects for shown by the person.
     if (ungrouping.has(groupId)) return
     ungrouping.add(groupId)
-    // Read once: only the projects in the tree now are hidden in Orca, also when another one comes back before it answers.
-    const { tree, groups, hidden } = state()
-    const loaded = new Set(projectsOf(tree?.nodes ?? []).map((project) => project.key))
+    const { groups, hidden } = state()
+    const drawn = projectsOf([node]).map(({ key }) => canonicalHiddenKey(key))
     // A timed read may list these as hidden before Orca answers; only the group, if still hidden, decides whether they stay so.
     const shown = groups.find(({ id }) => id === groupId)?.projects.filter((key) => !hidden.includes(key)) ?? []
-    void saveSettings((now) => ungroup({ ...now, hidden: now.hidden.filter((key) => !shown.includes(key)) }, groupId, loaded)).finally(() => ungrouping.delete(groupId))
+    const patch = (now: MenuSettings): Partial<MenuSettings> => {
+      const from = { ...now, hidden: now.hidden.filter((key) => !shown.includes(key)) }
+      const next = ungroup(from, groupId, drawn)
+      return {
+        groups: next.groups,
+        hidden: next.hidden,
+        ...(String(next.favorites) === String(now.favorites) ? {} : { favorites: next.favorites }),
+        ...(String(next.manualOrder.flat) === String(now.manualOrder.flat) ? {} : { manualOrder: next.manualOrder })
+      }
+    }
+    void saveSettings(patch, async () => {
+      await orca.plugin.request('group.ungroup', { groupId, inside, hidden: state().hidden.includes(groupKey(groupId)) })
+      return undefined
+    }).finally(() => ungrouping.delete(groupId))
+  }
+
+  /** Asks first when Orca would delete more than this group. */
+  function ungroupOrAsk(node: GroupNode, groupId: string, x: number, y: number): void {
+    const { groups, hidden, favorites } = state()
+    const inside = groups.find(({ id }) => id === groupId)?.inside ?? []
+    if (inside.length === 0) {
+      ungroupRow(node, groupId, inside)
+      return
+    }
+    const under = groups.filter(({ id }) => inside.includes(id))
+    const dialog = buildUngroupConfirm({
+      name: node.label,
+      inside: under.map(({ name }) => name),
+      // A project hidden in Orca itself stays hidden.
+      shownAgain: under.filter(({ id, projects }) => hidden.includes(groupKey(id)) && projects.some((key) => !hidden.includes(key))).map(({ name }) => name),
+      // A project that is also a favorite by itself stays there.
+      unfavorited: under.filter(({ id, projects }) => favorites.includes(groupKey(id)) && projects.some((key) => !hidden.includes(key) && !favorites.includes(key))).map(({ name }) => name),
+      onCancel: () => popover.close(),
+      onConfirm: () => {
+        popover.close()
+        ungroupRow(node, groupId, inside)
+      }
+    })
+    const popover = openRowMenu(node, x, y, dialog)
   }
 
   function hideProjectKey(key: string): void {
@@ -1104,10 +1159,7 @@ export function rowMenus(panel: RowMenusPanel): RowMenus {
 
   function unhideProjectKey(key: string): void {
     const from = hiddenGroupOf(state().hidden, state().groups, key)
-    saveSettings(({ hidden, groups }) => {
-      const next = unhideWithGroups(hidden, groups, key, from)
-      return { hidden: next.hidden, ...(next.groupsChanged ? { groups: next.groups } : {}) }
-    })
+    saveSettings(({ hidden, groups }) => unhideWithGroups(hidden, groups, key, from))
   }
 
   function showProjectSettings(anchor: HTMLElement): void {

@@ -73,6 +73,45 @@ function standInHost({ replies, storage }) {
       })
     for (const name of ['tree.load', 'tree.status']) replies[name] = { ...replies[name], nodes: mark(replies[name].nodes) }
   }
+  const place = (workspaceIds, groupId) => {
+    const move = (nodes) => nodes.map(({ groupId: was, ...node }) => ({ ...node, children: move(node.children), ...((workspaceIds.includes(node.key) ? groupId : was) ? { groupId: workspaceIds.includes(node.key) ? groupId : was } : {}) }))
+    for (const name of ['tree.load', 'tree.status']) replies[name] = { ...replies[name], nodes: move(replies[name].nodes) }
+  }
+  const editGroups = (edit) => {
+    for (const name of ['tree.load', 'tree.status']) replies[name] = { ...replies[name], groups: edit(replies[name].groups) }
+  }
+  let created = 0
+  // Orca keeps the groups, so the next trees must say what became of them. An emptied one stays here; the panel does not draw it.
+  const groupChanges = {
+    'project.setGroup': ({ workspaceId, groupId }) => {
+      place([workspaceId], groupId)
+      return { ok: true }
+    },
+    'group.create': ({ name, color, workspaceIds }) => {
+      const id = `new-${++created}`
+      editGroups((groups) => [...groups, { id, name, ...(color ? { color } : {}) }])
+      place(workspaceIds, id)
+      return { groupId: id }
+    },
+    'group.update': ({ groupId, ...change }) => {
+      editGroups((groups) =>
+        groups.map((group) => {
+          if (group.id !== groupId) return group
+          const { color, ...rest } = { ...group, ...change }
+          return { ...rest, ...(color ? { color } : {}) }
+        })
+      )
+      return { ok: true }
+    },
+    'group.ungroup': ({ groupId }) => {
+      const { nodes, groups } = replies['tree.load']
+      const gone = [groupId, ...(groups.find(({ id }) => id === groupId).inside ?? [])]
+      const inside = (all) => all.flatMap((node) => [...(gone.includes(node.groupId) ? [node.key] : []), ...inside(node.children)])
+      place(inside(nodes), null)
+      editGroups((all) => all.filter(({ id }) => !gone.includes(id)))
+      return { ok: true }
+    }
+  }
   window.panelTest = { calls: [], replies, storage, emit: (name, payload) => (handlers[name] ?? []).forEach((handler) => handler(payload)) }
   window.orca = {
     on,
@@ -82,7 +121,8 @@ function standInHost({ replies, storage }) {
         window.panelTest.calls.push([name, structuredClone(input ?? null)])
         // Orca keeps what is hidden, so the next trees must say it.
         if (name === 'project.setHidden') setHidden(input)
-        return structuredClone(window.panelTest.replies[name] ?? null)
+        const answer = groupChanges[name]?.(input)
+        return structuredClone(window.panelTest.replies[name] ?? answer ?? null)
       }
     },
     storage: {
@@ -95,11 +135,11 @@ function standInHost({ replies, storage }) {
 
 /**
  * Opens the panel. `replies`: the worker's answer per request name (`src/protocol.ts`), over the demo tree, its menu states and no tabs;
- * a request without one gets `null`. `hidden`: keys of the demo projects hidden in Orca. `storage`: saved settings, for example `{ 'display:v1': { density: 'compact' } }`.
+ * a request without one gets `null`. `hidden`: keys of the demo projects hidden in Orca. `groups`: Orca's project groups, as `{ id, name, projects, color?, inside? }` with the keys of the projects and the ids of the groups inside; null when the worker could not read them. `storage`: saved settings, for example `{ 'display:v1': { density: 'compact' } }`.
  * Returns Playwright's `page`, `errors` (page errors) and `close()`. In the page, `panelTest` has `calls` ([name, input]),
  * `replies` and `storage` (both can be changed between steps) and `emit(event, payload)` for host events.
  */
-export async function openPanel({ theme = 'dark', width = 360, height = 700, scale = 2, replies = {}, hidden = [], storage = {}, context = {} } = {}) {
+export async function openPanel({ theme = 'dark', width = 360, height = 700, scale = 2, replies = {}, hidden = [], groups = [], storage = {}, context = {} } = {}) {
   const { chromium } = tools()
   const { demoMenuState, demoTree } = await import(join(ROOT, 'src', 'demo.ts'))
   const tree = demoTree()
@@ -110,6 +150,14 @@ export async function openPanel({ theme = 'dark', width = 360, height = 700, sca
     }
   }
   hide(tree.nodes)
+  const grouped = (tree) => {
+    if (!groups) return tree
+    const place = (all) => all.map((node) => {
+      const groupId = groups.find(({ projects }) => projects.includes(node.key))?.id
+      return { ...node, ...(groupId ? { groupId } : {}), children: place(node.children) }
+    })
+    return { nodes: place(tree.nodes), groups: groups.map(({ projects, ...group }) => group) }
+  }
   const script = await bundle('src', 'panel', 'main.ts')
   const colors = Object.entries(COLORS[theme]).map(([name, value]) => `--orca-${name}:${value}`).join(';')
   const head = readFileSync(join(ROOT, 'src', 'panel', 'index.html'), 'utf8').replace('./main.ts', './main.js')
@@ -126,7 +174,9 @@ export async function openPanel({ theme = 'dark', width = 360, height = 700, sca
         : route.fulfill({ contentType: 'text/html', body: html })
     )
     const defaults = { 'tree.load': tree, 'tree.status': tree, 'tabs.load': {}, 'agents.text': { texts: {}, agents: [] }, 'agents.installed': [], 'theme.get': SIDEBAR, 'workspace.menuState': demoMenuState() }
-    await page.addInitScript(standInHost, { replies: { ...defaults, ...replies }, storage })
+    const answers = { ...defaults, ...replies }
+    for (const name of ['tree.load', 'tree.status']) answers[name] = grouped(answers[name])
+    await page.addInitScript(standInHost, { replies: answers, storage })
     await page.goto(URL_ROOT)
     await page.locator('.row').first().waitFor({ timeout: 10_000 }).catch((error) => {
       throw new Error([...errors, error.message].join('\n'))

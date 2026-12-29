@@ -1,25 +1,23 @@
-// User-made project groups: pure state helpers, parsing, creation, editing, and ungrouping. No DOM.
-import type { TreeNode } from '../types'
-import { normalizeGroupColor } from './group-color'
+// Orca's project groups in the panel: which project is where, what a change of it does to the saved lists, and the rows of a group. No DOM.
+import type { GroupNode, ProjectTree, TreeNode, WorkspaceNode } from '../types'
+import { addFavorite } from './favorites'
 import { canonicalHiddenKey, hideProject } from './hidden'
 import type { ManualOrder } from './manual-order'
+import { projectsOf } from './rows'
 
-export const GROUPS_STORAGE_KEY = 'groups:v1'
 export const GROUP_PREFIX = 'group:'
+/** Told when a project is put in a group deleted in Orca meanwhile. */
+export const GROUP_GONE = 'Orca no longer has this group'
 
 export type UserGroup = {
   id: string
   name: string
+  /** The keys of its projects in the tree. */
   projects: string[]
-  /** One of `TAB_COLORS`; absent draws the group uncoloured. */
+  /** Any hex colour; absent draws the group uncoloured. */
   color?: string
-}
-
-/** `group` with `color` set, or without a colour field when `color` is not a palette colour. */
-function withColor(group: UserGroup, color: unknown): UserGroup {
-  const base: UserGroup = { id: group.id, name: group.name, projects: group.projects }
-  const kept = normalizeGroupColor(color)
-  return kept ? { ...base, color: kept } : base
+  /** The ids of the groups that Orca would delete with it (`ProjectGroup.inside`). */
+  inside?: string[]
 }
 
 export function groupKey(id: string): string {
@@ -35,56 +33,37 @@ export function groupIdFromKey(key: string): string | null {
   return canonical.startsWith(GROUP_PREFIX) ? canonical.slice(GROUP_PREFIX.length) : null
 }
 
-/** Generates a unique group id not already used in `existing`. */
-export function generateGroupId(existing: readonly UserGroup[]): string {
-  const used = new Set(existing.map((group) => group.id))
-  for (let attempt = 0; attempt < 16; attempt++) {
-    const candidate =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-    if (!used.has(candidate)) return candidate
-  }
-  return `g-${Date.now()}-${existing.length}`
+/** The groups of a tree with their projects. */
+export function userGroups({ nodes, groups = [] }: ProjectTree): UserGroup[] {
+  const projects = projectsOf(nodes)
+  return groups.map((group) => ({ ...group, projects: projects.filter(({ groupId }) => groupId === group.id).map(({ key }) => key) }))
 }
 
-/**
- * Validates stored groups: drops invalid entries (non-object, non-string/empty id or name, empty groups,
- * non-string/empty project keys) and keeps each project key only in the first group that lists it.
- */
-export function parseGroups(stored: unknown): UserGroup[] {
-  if (!Array.isArray(stored)) return []
-  const seenIds = new Set<string>()
-  const seenProjects = new Set<string>()
-  const result: UserGroup[] = []
-  for (const item of stored) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
-    const record = item as Record<string, unknown>
-    if (typeof record.id !== 'string' || record.id.trim() === '') continue
-    if (seenIds.has(record.id)) continue
-    if (typeof record.name !== 'string') continue
-    const name = record.name.trim()
-    if (name === '') continue
-    if (!Array.isArray(record.projects)) continue
-    const projects: string[] = []
-    for (const rawKey of record.projects) {
-      if (typeof rawKey !== 'string' || rawKey === '') continue
-      const key = canonicalHiddenKey(rawKey)
-      if (key === '' || seenProjects.has(key)) continue
-      seenProjects.add(key)
-      projects.push(key)
-    }
-    if (projects.length === 0) continue
-    seenIds.add(record.id)
-    const color = normalizeGroupColor(record.color)
-    result.push(color ? { id: record.id, name, projects, color } : { id: record.id, name, projects })
+/** A tree read without groups, with these put in as the worker would have. */
+export function withGroups(tree: ProjectTree, groups: readonly UserGroup[]): ProjectTree {
+  const nodes = structuredClone(tree.nodes)
+  for (const project of projectsOf(nodes)) {
+    const group = groupOfProject(groups, project.key)
+    if (group) project.groupId = group.id
   }
-  return result
+  return { nodes, groups: groups.map(({ projects, ...group }) => group) }
 }
 
 export function groupOfProject(groups: readonly UserGroup[], projectKey: string): UserGroup | undefined {
   const canonical = canonicalHiddenKey(projectKey)
   return groups.find((group) => group.projects.includes(canonical))
+}
+
+/** The row of a group with its projects in the order of `compare`; null without any. */
+export function groupNode(
+  group: UserGroup,
+  projectOf: (key: string) => WorkspaceNode | undefined,
+  compare: (a: TreeNode, b: TreeNode) => number,
+  prefix = ''
+): GroupNode | null {
+  const children = group.projects.map(projectOf).filter((node) => node !== undefined).sort(compare)
+  if (children.length === 0) return null
+  return { kind: 'group', key: `${prefix}${groupKey(group.id)}`, label: group.name, userGroup: true, ...(group.color ? { color: group.color } : {}), children }
 }
 
 export type ProjectGroupMenu = {
@@ -94,132 +73,43 @@ export type ProjectGroupMenu = {
 }
 
 /**
- * Decides which group items a project row menu shows and which target groups `Move to group` lists:
- * a group with none of its projects in `shownProjectKeys` is not drawn, so it is not offered.
+ * Decides which group items a project row menu shows and which target groups `Move to group` lists: not a hidden group,
+ * nor one without any of `shownProjectKeys`, since that one is not drawn.
  */
 export function projectGroupMenu(
   groups: readonly UserGroup[],
+  hidden: readonly string[],
   projectKey: string,
   groupMode: 'folder' | 'status' | 'none',
   shownProjectKeys: ReadonlySet<string>
 ): ProjectGroupMenu {
-  if (groupMode !== 'none') {
-    return { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
-  }
+  if (groupMode !== 'none') return { showNewGroup: false, showRemoveFromGroup: false, moveToGroups: [] }
   const current = groupOfProject(groups, projectKey)
-  const drawn = groups.filter((group) => group.projects.some((key) => shownProjectKeys.has(key)))
-  if (current) {
-    return {
-      showNewGroup: false,
-      showRemoveFromGroup: true,
-      moveToGroups: drawn.filter((group) => group.id !== current.id)
-    }
-  }
   return {
-    showNewGroup: true,
-    showRemoveFromGroup: false,
-    moveToGroups: drawn
+    showNewGroup: !current,
+    showRemoveFromGroup: current !== undefined,
+    moveToGroups: groups.filter(({ id, projects }) => id !== current?.id && !hidden.includes(groupKey(id)) && projects.some((key) => shownProjectKeys.has(key)))
   }
 }
 
-/** Removes `projectKey` from whichever group contains it, deleting the group if it becomes empty. */
-export function removeProjectFromGroup(groups: readonly UserGroup[], projectKey: string): UserGroup[] {
+/** The groups with the project in `groupId`, or in none with null. An emptied group stays: only Orca knows whether to delete it, and it is not drawn. */
+export function placeProject(groups: readonly UserGroup[], projectKey: string, groupId: string | null): UserGroup[] {
   const canonical = canonicalHiddenKey(projectKey)
-  const result: UserGroup[] = []
-  for (const group of groups) {
-    if (!group.projects.includes(canonical)) {
-      result.push(group)
-      continue
-    }
-    const remaining = group.projects.filter((key) => key !== canonical)
-    if (remaining.length > 0) result.push({ ...group, projects: remaining })
-  }
-  return result
+  // The group may be deleted in Orca while a menu offers it.
+  if (groupId !== null && !groups.some(({ id }) => id === groupId)) return [...groups]
+  return groups.map((group) => {
+    if (group.projects.includes(canonical) === (group.id === groupId)) return group
+    return { ...group, projects: group.id === groupId ? [...group.projects, canonical] : group.projects.filter((key) => key !== canonical) }
+  })
 }
 
-/**
- * Creates a new group containing `projectKeys` (removing them from any previous groups, deleting emptied ones).
- * Returns `null` when `name` is empty or whitespace-only, or when no valid project keys remain.
- */
-export function createGroup(
-  groups: readonly UserGroup[],
-  name: string,
-  projectKeys: string | readonly string[],
-  id?: string,
-  color?: string | null
-): { groups: UserGroup[]; group: UserGroup } | null {
-  const trimmed = name.trim()
-  if (trimmed === '') return null
-  const rawList = typeof projectKeys === 'string' ? [projectKeys] : projectKeys
-  const projects: string[] = []
-  for (const rawKey of rawList) {
-    const canonical = canonicalHiddenKey(rawKey)
-    if (canonical === '' || projects.includes(canonical)) continue
-    projects.push(canonical)
-  }
-  if (projects.length === 0) return null
-  let cleaned: UserGroup[] = [...groups]
-  for (const key of projects) {
-    cleaned = removeProjectFromGroup(cleaned, key)
-  }
-  const group = withColor({ id: id ?? generateGroupId(cleaned), name: trimmed, projects }, color)
-  return { groups: [...cleaned, group], group }
-}
-
-/**
- * Sets a group's name and colour while keeping its id and projects; no colour clears it.
- * Returns `null` when `name` is empty or whitespace-only.
- */
-export function editGroup(groups: readonly UserGroup[], groupId: string, name: string, color?: string | null): UserGroup[] | null {
-  const trimmed = name.trim()
-  if (trimmed === '') return null
-  return groups.map((group) => (group.id === groupId ? withColor({ ...group, name: trimmed }, color) : group))
-}
-
-export type GroupPlacement = {
-  position: 'before' | 'after'
-  targetKey?: string
-}
-
-/** Moves `projectKey` into `targetGroupId`, removing it from any previous group (deleting an emptied group). */
-export function moveProjectToGroup(
-  groups: readonly UserGroup[],
-  projectKey: string,
-  targetGroupId: string,
-  placement?: GroupPlacement
-): UserGroup[] {
-  const canonical = canonicalHiddenKey(projectKey)
-  if (!groups.some((group) => group.id === targetGroupId)) return [...groups]
-  const result: UserGroup[] = []
-  for (const group of groups) {
-    if (group.id === targetGroupId) {
-      let projects: string[]
-      if (placement) {
-        const without = group.projects.filter((key) => key !== canonical)
-        if (placement.targetKey) {
-          const target = canonicalHiddenKey(placement.targetKey)
-          const index = without.indexOf(target)
-          if (index !== -1) {
-            const insertAt = placement.position === 'before' ? index : index + 1
-            projects = [...without.slice(0, insertAt), canonical, ...without.slice(insertAt)]
-          } else {
-            projects = [...without, canonical]
-          }
-        } else if (placement.position === 'after') {
-          projects = [canonical, ...without]
-        } else {
-          projects = [...without, canonical]
-        }
-      } else {
-        projects = group.projects.includes(canonical) ? group.projects : [...group.projects, canonical]
-      }
-      result.push({ ...group, projects })
-      continue
-    }
-    const remaining = group.projects.filter((key) => key !== canonical)
-    if (remaining.length > 0) result.push({ ...group, projects: remaining })
-  }
-  return result
+/** The projects to move in Orca, so that they are grouped as in `next` instead of `before`; one absent from the tree is left alone. */
+export function groupMoves(nodes: readonly TreeNode[], before: readonly UserGroup[], next: readonly UserGroup[]): { workspaceId: string; groupId: string | null }[] {
+  if (before === next) return []
+  return projectsOf(nodes)
+    .map(({ key, workspaceId }) => ({ workspaceId, from: groupOfProject(before, key)?.id, groupId: groupOfProject(next, key)?.id ?? null }))
+    .filter(({ from = null, groupId }) => from !== groupId)
+    .map(({ workspaceId, groupId }) => ({ workspaceId, groupId }))
 }
 
 /**
@@ -263,37 +153,27 @@ function replaceOneWithManyAtSlot(list: readonly string[], target: string, repla
 }
 
 /**
- * Removes any `group:<id>` keys whose groups no longer exist in `groups`,
- * and optionally removes `excludeKey` (canonicalized) from `list`.
- */
-export function syncGroupKeys(
-  list: readonly string[],
-  groups: readonly UserGroup[],
-  excludeKey?: string
-): string[] {
-  const activeGroupKeys = new Set(groups.map((group) => groupKey(group.id)))
-  const excluded = excludeKey ? canonicalHiddenKey(excludeKey) : null
-  return list.filter((key) => {
-    if (excluded && key === excluded) return false
-    if (isUserGroupKey(key) && !activeGroupKeys.has(key)) return false
-    return true
-  })
-}
-
-/**
  * Favorites after a new group took `projectKeys`, the drop target first. `inFavorites`: the group was made there, so it
  * takes the target's slot; otherwise it is in `Projects`, and its projects leave Favorites.
  */
-export function favoritesWithNewGroup(
+export function favoritesWithNewGroup(favorites: readonly string[], newGroupId: string, projectKeys: readonly string[], inFavorites: boolean): string[] {
+  const taken = projectKeys.map(canonicalHiddenKey)
+  const placed = inFavorites ? favorites.map((key) => (key === taken[0] ? groupKey(newGroupId) : key)) : favorites
+  return placed.filter((key) => !taken.includes(key))
+}
+
+/** Adds a row to Favorites: a project leaves its group for it, and the projects of a group stop being favorites by themselves. */
+export function favoriteWithGroups(
   favorites: readonly string[],
   groups: readonly UserGroup[],
-  newGroupId: string,
-  projectKeys: readonly string[],
-  inFavorites: boolean
-): string[] {
-  const target = canonicalHiddenKey(projectKeys[0])
-  const placed = inFavorites ? favorites.map((key) => (key === target ? groupKey(newGroupId) : key)) : favorites
-  return projectKeys.reduce<string[]>((list, key) => syncGroupKeys(list, groups, key), [...placed])
+  key: string,
+  targetKey?: string,
+  position?: 'before' | 'after'
+): { favorites: string[]; groups: readonly UserGroup[] } {
+  const added = addFavorite(favorites, key, targetKey, position)
+  const groupId = groupIdFromKey(key)
+  if (groupId === null) return { favorites: added, groups: groupOfProject(groups, key) ? placeProject(groups, key, null) : groups }
+  return { favorites: added.filter((item) => groupOfProject(groups, item)?.id !== groupId), groups }
 }
 
 /** Hides `key` as `hideProject` does and takes a project out of its group. Returns only the lists to save. */
@@ -307,11 +187,11 @@ export function hideWithGroups(
   const next = hideProject(hidden, favorites, nodes, key, groups)
   // Refused: the project left the tree while its menu was open, so it keeps its group.
   if (!next.hidden.includes(canonicalHiddenKey(key))) return { hidden: next.hidden }
-  if (groupOfProject(groups, key)) {
-    const nextGroups = removeProjectFromGroup(groups, key)
-    return { hidden: next.hidden, favorites: syncGroupKeys(next.favorites, nextGroups), groups: nextGroups }
+  return {
+    hidden: next.hidden,
+    ...(next.favorites.length !== favorites.length ? { favorites: next.favorites } : {}),
+    ...(groupOfProject(groups, key) ? { groups: placeProject(groups, key, null) } : {})
   }
-  return next.favorites.length !== favorites.length ? next : { hidden: next.hidden }
 }
 
 /** The hidden group that holds the project `key`. */
@@ -321,52 +201,23 @@ export function hiddenGroupOf(hidden: readonly string[], groups: readonly UserGr
 }
 
 /**
- * Unhides `key`: a project still in `from`, the hidden group it was in when the person unhid it, leaves that group
- * (and the group's key leaves `hidden` if that empties and deletes the group);
- * otherwise removes `key` directly from `hidden`.
+ * Unhides `key`: a project still in `from`, the hidden group it was in when the person unhid it, leaves that group.
  */
-export function unhideWithGroups(
-  hidden: readonly string[],
-  groups: readonly UserGroup[],
-  key: string,
-  from: UserGroup | undefined
-): { hidden: string[]; groups: UserGroup[]; groupsChanged: boolean } {
+export function unhideWithGroups(hidden: readonly string[], groups: readonly UserGroup[], key: string, from: UserGroup | undefined): { hidden: string[]; groups?: UserGroup[] } {
   const canonical = canonicalHiddenKey(key)
-  if (from && groupOfProject(groups, canonical)?.id === from.id) {
-    const nextGroups = removeProjectFromGroup(groups, canonical)
-    const nextHidden = syncGroupKeys(hidden, nextGroups, canonical)
-    return { hidden: nextHidden, groups: nextGroups, groupsChanged: true }
+  return {
+    hidden: hidden.filter((item) => item !== canonical),
+    ...(from && groupOfProject(groups, canonical)?.id === from.id ? { groups: placeProject(groups, canonical, null) } : {})
   }
-  return { hidden: hidden.filter((item) => item !== canonical), groups: [...groups], groupsChanged: false }
 }
 
-/**
- * Removes `projectKey` from its group and updates `favorites` so that if the group was favorited,
- * the removed project stays in `favorites` (directly after the group if the group still exists,
- * or at the group's former slot if removing the project emptied and deleted the group).
- */
-export function removeProjectFromGroupWithFavorites(
-  groups: readonly UserGroup[],
-  favorites: readonly string[],
-  projectKey: string
-): { groups: UserGroup[]; favorites: string[]; favoritesChanged: boolean } {
+/** Takes `projectKey` out of its group. If that group is a favorite, the project stays in Favorites, right after it. */
+export function removeFromGroupWithFavorites(groups: readonly UserGroup[], favorites: readonly string[], projectKey: string): { groups: UserGroup[]; favorites?: string[] } {
   const canonical = canonicalHiddenKey(projectKey)
-  const currentGroup = groupOfProject(groups, canonical)
-  const nextGroups = removeProjectFromGroup(groups, canonical)
-  let nextFavorites = syncGroupKeys(favorites, nextGroups)
-  if (currentGroup && favorites.includes(groupKey(currentGroup.id)) && !nextFavorites.includes(canonical)) {
-    const gKey = groupKey(currentGroup.id)
-    if (nextFavorites.includes(gKey)) {
-      const at = nextFavorites.indexOf(gKey)
-      nextFavorites = [...nextFavorites.slice(0, at + 1), canonical, ...nextFavorites.slice(at + 1)]
-    } else {
-      const at = favorites.indexOf(gKey)
-      nextFavorites = [...nextFavorites.slice(0, at), canonical, ...nextFavorites.slice(at)]
-    }
-  }
-  const favoritesChanged =
-    nextFavorites.length !== favorites.length || nextFavorites.some((key, i) => key !== favorites[i])
-  return { groups: nextGroups, favorites: nextFavorites, favoritesChanged }
+  const group = groupOfProject(groups, canonical)
+  const next = { groups: placeProject(groups, canonical, null) }
+  const at = group ? favorites.indexOf(groupKey(group.id)) + 1 : 0
+  return at > 0 && !favorites.includes(canonical) ? { ...next, favorites: [...favorites.slice(0, at), canonical, ...favorites.slice(at)] } : next
 }
 
 export type UngroupState = {
@@ -379,40 +230,17 @@ export type UngroupState = {
 /**
  * Deletes `groupId` and leaves its projects in the section where the group was:
  * `Favorites` (at the group's position), `Hidden`, or `Projects` (expanding its slot in `manualOrder.flat`).
- * A hidden group stays for its projects not in `loaded`: Orca cannot be asked to hide them, so only the group keeps them hidden.
+ * `drawn`: the projects in the order of their rows.
  */
-export function ungroup(
-  state: UngroupState,
-  groupId: string,
-  loaded: ReadonlySet<string>
-): { groups: UserGroup[]; favorites: string[]; hidden: string[]; manualOrder: ManualOrder } {
-  const group = state.groups.find((item) => item.id === groupId)
-  if (!group) {
-    return {
-      groups: [...state.groups],
-      favorites: [...state.favorites],
-      hidden: [...state.hidden],
-      manualOrder: { folder: [...state.manualOrder.folder], flat: [...state.manualOrder.flat] }
-    }
-  }
-  const gKey = groupKey(groupId)
-  const absent = state.hidden.includes(gKey) ? group.projects.filter((key) => !loaded.has(key)) : []
-  const groups = state.groups.flatMap((item) => (item.id !== groupId ? [item] : absent.length > 0 ? [{ ...item, projects: absent }] : []))
-  /** What takes the group's place in a list. */
-  const freed = [...(absent.length > 0 ? [gKey] : []), ...group.projects.filter((key) => !absent.includes(key))]
-  const favorites = state.favorites.includes(gKey)
-    ? replaceOneWithMany(state.favorites, gKey, freed)
-    : [...state.favorites]
-  const hidden = state.hidden.includes(gKey)
-    ? replaceOneWithMany(state.hidden, gKey, freed)
-    : [...state.hidden]
-  const flat = state.manualOrder.flat.includes(gKey)
-    ? replaceOneWithManyAtSlot(state.manualOrder.flat, gKey, freed)
-    : [...state.manualOrder.flat]
+export function ungroup({ groups, favorites, hidden, manualOrder }: UngroupState, groupId: string, drawn: readonly string[]): UngroupState {
+  const group = groups.find(({ id }) => id === groupId)
+  if (!group) return { groups, favorites, hidden, manualOrder }
+  const key = groupKey(groupId)
+  const freed = [...drawn.filter((item) => group.projects.includes(item)), ...group.projects.filter((item) => !drawn.includes(item))]
   return {
-    groups,
-    favorites,
-    hidden,
-    manualOrder: { folder: [...state.manualOrder.folder], flat }
+    groups: groups.filter((item) => item !== group),
+    favorites: replaceOneWithMany(favorites, key, freed),
+    hidden: replaceOneWithMany(hidden, key, freed),
+    manualOrder: { ...manualOrder, flat: replaceOneWithManyAtSlot(manualOrder.flat, key, freed) }
   }
 }

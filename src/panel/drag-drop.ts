@@ -15,7 +15,7 @@ export type DraggableMeta = {
   section: DragSection
   /** True for a project's main row (not a folder, section header, primary child, or linked worktree). */
   isProject: boolean
-  /** True for a user-made project group row. */
+  /** True for a project group row. */
   isGroup?: boolean
   /** True when the row can be reordered within its container. */
   canReorder: boolean
@@ -77,7 +77,7 @@ export function isProjectRow(node: RowNode): boolean {
   return node.kind === 'workspace' && !node.linked && !node.primary
 }
 
-/** True for a user-made project group row. */
+/** True for a project group row. */
 export function isGroupRow(node: RowNode): boolean {
   return node.kind === 'group' && Boolean(node.userGroup)
 }

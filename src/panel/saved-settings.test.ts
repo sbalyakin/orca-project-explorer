@@ -2,7 +2,6 @@
 import { assert, test } from 'orca/testing'
 import { DEFAULT_DISPLAY, parseDisplay, parseTexts, settingsWritable } from './display'
 import { parseFavorites } from './favorites'
-import { parseGroups } from './groups'
 import { HIDDEN_SECTION_KEY, parseCollapsed, parseHidden } from './hidden'
 import { parseManualOrder } from './manual-order'
 
@@ -68,44 +67,4 @@ test('parseManualOrder keeps unique non-empty strings and defaults to empty', ()
   assert.deepEqual(parseManualOrder(null), { folder: [], flat: [] })
   assert.deepEqual(parseManualOrder(['a']), { folder: [], flat: [] })
   assert.deepEqual(parseManualOrder({ folder: ['a', '', 'b', 'a', 42], flat: ['c'] }), { folder: ['a', 'b'], flat: ['c'] })
-})
-
-test('parseGroups drops invalid entries and keeps a project key only in the first group that lists it', () => {
-  const parsed = parseGroups([
-    null,
-    'bad',
-    { id: '', name: 'No id', projects: ['p1'] },
-    { id: 'g-empty-name', name: '   ', projects: ['p1'] },
-    { id: 'g-empty-projects', name: 'Empty', projects: [] },
-    { id: 'g-bad-keys', name: 'Only bad keys', projects: [123, '', null] },
-    { id: 'g1', name: '  Work  ', projects: ['p1', 42, '', 'p2', 'p1'] },
-    { id: 'g1', name: 'Duplicate id', projects: ['p3'] },
-    { id: 'g2', name: 'Work', projects: ['p2', 'p3'] },
-    { id: 'g3', name: 'All duped', projects: ['p1', 'p2'] }
-  ])
-  assert.deepEqual(parsed, [
-    { id: 'g1', name: 'Work', projects: ['p1', 'p2'] },
-    { id: 'g2', name: 'Work', projects: ['p3'] }
-  ])
-})
-
-test('parseGroups keeps a palette colour (any case) and drops any other colour but keeps the group', () => {
-  const parsed = parseGroups([
-    { id: 'g1', name: 'Red', projects: ['p1'], color: '#EF4444' },
-    { id: 'g2', name: 'Neutral', projects: ['p2'], color: '#737373' },
-    { id: 'g3', name: 'Off palette', projects: ['p3'], color: '#123456' },
-    { id: 'g4', name: 'Number', projects: ['p4'], color: 42 },
-    { id: 'g5', name: 'Garbage', projects: ['p5'], color: 'red' },
-    { id: 'g6', name: 'Short', projects: ['p6'], color: '#fff' },
-    { id: 'g7', name: 'Null', projects: ['p7'], color: null }
-  ])
-  assert.deepEqual(parsed, [
-    { id: 'g1', name: 'Red', projects: ['p1'], color: '#ef4444' },
-    { id: 'g2', name: 'Neutral', projects: ['p2'] },
-    { id: 'g3', name: 'Off palette', projects: ['p3'] },
-    { id: 'g4', name: 'Number', projects: ['p4'] },
-    { id: 'g5', name: 'Garbage', projects: ['p5'] },
-    { id: 'g6', name: 'Short', projects: ['p6'] },
-    { id: 'g7', name: 'Null', projects: ['p7'] }
-  ])
 })

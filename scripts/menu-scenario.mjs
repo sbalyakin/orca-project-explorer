@@ -2,7 +2,7 @@
 // Opens the menus and forms of the real panel in headless Chromium and checks their items, what they save and what they ask Orca for.
 // The stand-in host only records requests: nothing is launched, closed or deleted.
 //   node scripts/menu-scenario.mjs     exits 1 on a difference or a page error, naming each failed case
-import { answerHidden, demo, frames, holdHidden, rect, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
+import { answerGroup, answerHidden, demo, frames, holdGroups, holdHidden, rect, regrouped, rowKeys, rowRect, runCases, same, saved, WAIT } from './scenario.mjs'
 
 const [ROUTER, GATEWAY, MOBILE, DOCS, AUTH] = ['tiny-router', 'api-gateway', 'mobile-app', 'docs-site', 'web-platform:auth'].map(demo)
 const DISPLAY = {
@@ -64,6 +64,7 @@ const TABS = { replies: { 'tabs.load': { [ROUTER]: [CHAT, BUSY_CHAT, TERMINAL, F
 const DETAILS = { replies: { 'workspace.menuState': { [AUTH]: { comment: 'half\ndone', issue: 12, pullRequest: 7 } } } }
 /** Orca creates every child worktree asked for. */
 const CHILD = { replies: { 'worktree.createChild': { workspaceId: 'demo:child' } } }
+const ungroupTeam = (hidden = false, inside = []) => ['group.ungroup', { groupId: 'team', inside, hidden }]
 const tabKey = (tab) => `${ROUTER}/tab:${tab.id}`
 
 const row = (page, key) => page.locator(`.row[data-key="${key}"]`)
@@ -334,7 +335,7 @@ const footerIs = (page, text) => page.waitForFunction((text) => document.querySe
 /** [name, options of `openPanel`, steps] */
 const CASES = [
   // ------------------------------------------------------------ items
-  ['the menu of a project', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
+  ['the menu of a project', { groups: [TEAM] }, async (page) => {
     await openMenu(page, GATEWAY)
     same(await items(page), ['New tab', 'New workspace', '-', 'Edit Project…', 'Add to Favorites', 'Hide', 'New group from project', 'Move to group', '-', 'Main Workspace', '-', 'Remove Project from Orca'], 'a project with one checkout')
     same(await page.locator('.row.selected.menu-target').evaluateAll((rows) => rows.map((el) => el.dataset.key)), [GATEWAY], 'the row of the menu')
@@ -383,7 +384,7 @@ const CASES = [
     await asked(page, [['workspace.setPinned', { workspaceId: AUTH, pinned: false }], ['workspace.setMuted', { workspaceId: AUTH, muted: false }]], 'the requests')
   }],
 
-  ['the state of a workspace is read when its menu opens', { ...TABS, storage: { ...TABS.storage, 'groups:v1': [TEAM] } }, async (page) => {
+  ['the state of a workspace is read when its menu opens', { ...TABS, groups: [TEAM] }, async (page) => {
     await rereadTree(page)
     same(await stateReads(page), [], 'the reads before a menu')
     for (const key of ['demo:web-platform', 'group:team', tabKey(CHAT)]) {
@@ -580,7 +581,7 @@ const CASES = [
     await asked(page, [['tab.reveal', { tab: FILE }]], 'the request')
   }],
 
-  ['the menu of a user group', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
+  ['the menu of a user group', { groups: [TEAM] }, async (page) => {
     await openMenu(page, 'group:team')
     same(await items(page), ['Add to Favorites', 'Hide', '-', 'Ungroup all projects', '-', 'Rename', 'Group Color', ''], 'the items')
   }],
@@ -1374,17 +1375,18 @@ const CASES = [
   }],
 
   // ------------------------------------------------------------ saved settings
-  ['favorite', { storage: { 'groups:v1': [TEAM] } }, async (page) => {
+  ['favorite', { groups: [TEAM] }, async (page) => {
     await openMenu(page, GATEWAY)
     await pick(page, 'Add to Favorites')
     same(await saved(page), [['favorites:v1', [GATEWAY]]], 'what Add to Favorites saves')
     same(await rowKeys(page, 'fav'), [`fav:${GATEWAY}`], 'the rows of Favorites')
     await openMenu(page, DOCS)
     await pick(page, 'Add to Favorites')
-    same((await saved(page)).slice(1), [['favorites:v1', [GATEWAY, DOCS]], ['groups:v1', [{ ...TEAM, projects: [ROUTER] }]]], 'what it saves for a project of a group')
+    await asked(page, [['project.setGroup', { workspaceId: DOCS, groupId: null }]], 'what it asks for a project of a group')
+    same((await saved(page)).slice(1), [['favorites:v1', [GATEWAY, DOCS]]], 'what it saves for one')
     await openMenu(page, `fav:${GATEWAY}`)
     await pick(page, 'Remove from Favorites')
-    same((await saved(page)).slice(3), [['favorites:v1', [DOCS]]], 'what Remove from Favorites saves')
+    same((await saved(page)).slice(2), [['favorites:v1', [DOCS]]], 'what Remove from Favorites saves')
   }],
 
   ['hide', { storage: { 'favorites:v1': [MOBILE, GATEWAY] } }, async (page) => {
@@ -1443,7 +1445,7 @@ const CASES = [
     same(await saved(page), [['favorites:v1', [MOBILE, DOCS]], ['favorites:v1', [DOCS]]], 'what is saved')
   }],
 
-  ['a group hidden or shown while a project is keeps its change', { storage: { 'groups:v1': [TEAM], collapsed: [] } }, async (page) => {
+  ['a group hidden or shown while a project is keeps its change', { groups: [TEAM], storage: { collapsed: [] } }, async (page) => {
     await holdHidden(page)
     await openMenu(page, MOBILE)
     await pick(page, 'Hide')
@@ -1463,7 +1465,7 @@ const CASES = [
     same((await saved(page)).slice(1), [['hidden:v1', []]], 'what is saved after Unhide')
   }],
 
-  ['a project being shown stays in its group when the group is hidden meanwhile', { hidden: [DOCS], storage: { 'groups:v1': [TEAM], collapsed: [] } }, async (page) => {
+  ['a project being shown stays in its group when the group is hidden meanwhile', { hidden: [DOCS], groups: [TEAM], storage: { collapsed: [] } }, async (page) => {
     await holdHidden(page)
     await openMenu(page, `hidden:${DOCS}`)
     await pick(page, 'Unhide')
@@ -1495,14 +1497,18 @@ const CASES = [
     await page.getByRole('radio', { name: 'Green' }).click()
     same(await saved(page), [], 'what is saved before Create')
     await press(page, 'Create')
-    const changes = await saved(page)
-    const { id, ...group } = changes[0]?.[1][0] ?? {}
-    same(group, { name: 'Texts', projects: [DOCS], color: '#22c55e' }, 'the saved group')
-    same(changes.map(([key]) => key), ['groups:v1', 'manualOrder:v1'], 'the saved settings')
-    same(changes[1][1], { folder: [], flat: [`group:${id}`, ROUTER] }, 'the saved order: the group takes the place of its project')
+    const texts = ['group.create', { name: 'Texts', color: '#22c55e', workspaceIds: [DOCS] }]
+    await asked(page, [texts], 'the request')
+    same(await saved(page), [['manualOrder:v1', { folder: [], flat: ['group:new-1', ROUTER] }]], 'what is saved: the group takes the place of its project')
+    same([(await rowKeys(page, 'projects')).slice(0, 2), await row(page, 'group:new-1').locator('.glyph').evaluate((el) => el.style.color)], [['group:new-1', DOCS], 'rgb(34, 197, 94)'], 'the first rows and the colour of the group')
+    await openMenu(page, MOBILE)
+    await pick(page, 'New group from project')
+    await page.keyboard.type('Plain')
+    await press(page, 'Create')
+    await asked(page, [texts, ['group.create', { name: 'Plain', color: null, workspaceIds: [MOBILE] }]], 'the requests, the second with None')
   }],
 
-  ['rename a group and pick its colour', { storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+  ['rename a group and pick its colour', { groups: [TEAM, OTHERS] }, async (page) => {
     const color = (name) => page.getByRole('menuitemradio', { name, exact: true })
     await openMenu(page, 'group:team')
     same(await page.locator('.popover [aria-checked="true"]').getAttribute('aria-label'), 'Red', 'the colour before')
@@ -1510,35 +1516,279 @@ const CASES = [
     same([await page.locator('.popover .options-title').textContent(), await page.locator('.edit-input').inputValue(), await page.locator('.popover .swatch').count()], ['Rename group', 'Team', 0], 'the form')
     await page.keyboard.type('Crew')
     await press(page, 'Save')
-    const crew = { ...TEAM, name: 'Crew' }
+    await row(page, 'group:team').getByText('Crew', { exact: true }).waitFor(WAIT)
     await openMenu(page, 'group:team')
     await color('Blue').click()
     same(await popovers(page), 0, 'open menus after a colour')
+    const glyph = () => row(page, 'group:team').locator('.glyph').evaluate((el) => el.style.color)
+    same(await glyph(), 'rgb(59, 130, 246)', 'the colour of the group')
     await openMenu(page, 'group:team')
     await color('None').click()
-    const { color: _color, ...plain } = crew
-    same(await saved(page), [crew, { ...crew, color: '#3b82f6' }, plain].map((team) => ['groups:v1', [team, OTHERS]]), 'what is saved')
+    await asked(page, [{ name: 'Crew' }, { color: '#3b82f6' }, { color: null }].map((change) => ['group.update', { groupId: 'team', ...change }]), 'the requests')
+    same([await glyph(), await saved(page)], ['', []], 'the colour after None, and what is saved')
   }],
 
-  ['ungroup', { storage: { 'groups:v1': [TEAM, OTHERS], 'favorites:v1': ['group:team', GATEWAY], 'hidden:v1': [], 'manualOrder:v1': { folder: [], flat: ['group:team', GATEWAY] } } }, async (page) => {
+  ['ungroup', { groups: [TEAM, OTHERS], storage: { 'favorites:v1': ['group:team', GATEWAY], 'hidden:v1': [], 'manualOrder:v1': { folder: [], flat: ['group:team', GATEWAY] } } }, async (page) => {
     await openMenu(page, 'fav:group:team')
     await pick(page, 'Ungroup all projects')
+    await asked(page, [ungroupTeam()], 'the request')
     const order = [...TEAM.projects, GATEWAY]
-    same(await saved(page), [['groups:v1', [OTHERS]], ['favorites:v1', order], ['manualOrder:v1', { folder: [], flat: order }]], 'what is saved')
+    same(await saved(page), [['favorites:v1', order], ['manualOrder:v1', { folder: [], flat: order }]], 'what is saved')
   }],
 
-  ['the projects of a hidden group stay hidden once it is ungrouped', { storage: { 'groups:v1': [TEAM], 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
+  ['a group with groups in it in Orca is ungrouped only after a question', { groups: [{ ...TEAM, inside: ['inner', 'lowest'] }, { id: 'inner', name: 'Inner', projects: [MOBILE], inside: ['lowest'] }, { id: 'lowest', name: 'Lowest', projects: [] }], storage: { 'favorites:v1': ['group:team'], collapsed: [] } }, async (page) => {
+    await openMenu(page, 'fav:group:team')
+    await pick(page, 'Ungroup all projects')
+    const [title, text, ...buttons] = await question(page)
+    same([title, ['Inner', 'Lowest'].every((name) => text.includes(name)), buttons], ['Ungroup “Team”?', true, ['Cancel', 'Ungroup']], 'the question')
+    await press(page, 'Cancel')
+    await asked(page, [], 'the requests after Cancel')
+    await openMenu(page, 'fav:group:team')
+    await pick(page, 'Ungroup all projects')
+    await press(page, 'Ungroup')
+    await asked(page, [ungroupTeam(false, ['inner', 'lowest'])], 'the request')
+    same(await rowKeys(page, 'fav'), [DOCS, ROUTER].map((key) => `fav:${key}`), 'Favorites, with the projects as the group showed them')
+    await row(page, 'group:inner').waitFor({ state: 'detached' })
+    same(await row(page, MOBILE).getAttribute('aria-level'), '1', 'the depth of the project of the inner group')
+  }],
+
+  ['the question of Ungroup names the hidden groups whose projects come back to Projects', {
+    hidden: [demo('cli-tools')],
+    groups: [
+      { ...TEAM, inside: ['seen', 'bare', 'flagged', 'shut'] },
+      { id: 'seen', name: 'Seen', projects: [MOBILE] },
+      { id: 'bare', name: 'Bare', projects: [] },
+      { id: 'flagged', name: 'Flagged', projects: [demo('cli-tools')] },
+      { id: 'shut', name: 'Shut', projects: [GATEWAY] }
+    ],
+    storage: { 'hidden:v1': ['group:bare', 'group:flagged', 'group:shut'], collapsed: [] }
+  }, async (page) => {
+    await openMenu(page, 'group:team')
+    await pick(page, 'Ungroup all projects')
+    const [, text] = await question(page)
+    same(text.split('without a group.')[1], ' The projects hidden with “Shut” will be shown again.', 'the end of the question')
+    await press(page, 'Ungroup')
+    await row(page, GATEWAY).waitFor(WAIT)
+    same(await rowKeys(page, 'hidden'), [`hidden:${demo('cli-tools')}`], 'the rows of Hidden')
+  }],
+
+  ['the question of Ungroup names the favorite groups whose projects leave Favorites', {
+    hidden: [demo('cli-tools')],
+    groups: [
+      { ...TEAM, inside: ['seen', 'flagged', 'starred', 'loved'] },
+      { id: 'seen', name: 'Seen', projects: [MOBILE] },
+      { id: 'flagged', name: 'Flagged', projects: [demo('cli-tools')] },
+      { id: 'starred', name: 'Starred', projects: [demo('analytics-db')] },
+      { id: 'loved', name: 'Loved', projects: [GATEWAY] }
+    ],
+    storage: { 'favorites:v1': ['group:flagged', 'group:starred', demo('analytics-db'), 'group:loved'], collapsed: [] }
+  }, async (page) => {
+    await openMenu(page, 'group:team')
+    await pick(page, 'Ungroup all projects')
+    const [, text] = await question(page)
+    same(text.split('without a group.')[1], ' The projects of “Loved” will leave Favorites.', 'the end of the question')
+    await press(page, 'Ungroup')
+    await row(page, GATEWAY).waitFor(WAIT)
+    same(await rowKeys(page, 'fav'), [`fav:${demo('analytics-db')}`], 'the rows of Favorites')
+  }],
+
+  ['a favorite project whose group becomes a favorite is saved only with it', { groups: [TEAM], storage: { 'favorites:v1': [DOCS, GATEWAY], collapsed: [] } }, async (page) => {
+    await openMenu(page, 'group:team')
+    await pick(page, 'Add to Favorites')
+    same([await saved(page), await regrouped(page)], [[['favorites:v1', [GATEWAY, 'group:team']]], []], 'what is saved and asked')
+  }],
+
+  ['a project taken out of a favorite group follows it in Favorites, and keeps the place it has there by itself', { groups: [TEAM], storage: { 'favorites:v1': ['group:team', GATEWAY, DOCS], collapsed: [] } }, async (page) => {
+    for (const key of [DOCS, ROUTER]) {
+      await openMenu(page, `fav:${key}`)
+      await pick(page, 'Remove from group')
+      await endReloads(page)
+    }
+    same(await saved(page), [['favorites:v1', ['group:team', ROUTER, GATEWAY, DOCS]]], 'what is saved')
+  }],
+
+  ...[
+    ['Hide', DOCS, [['project.setHidden', { workspaceId: DOCS, hidden: true }], ['project.setGroup', { workspaceId: DOCS, groupId: null }], ['project.setHidden', { workspaceId: DOCS, hidden: false }]]],
+    ['Remove from group', DOCS, [['project.setGroup', { workspaceId: DOCS, groupId: null }]]],
+    ['New group from project', MOBILE, [['group.create', { name: 'New', color: null, workspaceIds: [MOBILE] }]]],
+    ['Rename', 'group:team', [['group.update', { groupId: 'team', name: 'New' }]]],
+    ['Ungroup all projects', 'group:team', [ungroupTeam()]]
+  ].map(([item, key, asks]) => [`${item} refused by Orca says why and changes nothing`, { groups: [TEAM], storage: { 'favorites:v1': [GATEWAY], 'manualOrder:v1': { folder: [], flat: [MOBILE, 'group:team'] }, 'display:v1': { sort: 'manual' }, collapsed: [] } }, async (page) => {
+    await endReloads(page)
+    const all = async () => [await rowKeys(page, 'fav'), await rowKeys(page, 'projects'), await rowKeys(page, 'hidden'), await row(page, 'group:team').locator('.label').textContent()]
+    const before = await all()
+    await page.evaluate(() => {
+      const { panelTest, orca } = window
+      const { request } = orca.plugin
+      orca.plugin.request = async (name, input, options) => {
+        if (name !== 'project.setGroup' && !name.startsWith('group.')) return request(name, input, options)
+        panelTest.calls.push([name, input])
+        throw new Error('Orca is away')
+      }
+    })
+    const reads = await treeReads(page)
+    await openMenu(page, key)
+    await pick(page, item)
+    if (await page.locator('.popover .edit-input').count()) {
+      await page.keyboard.type('New')
+      await page.keyboard.press('Enter')
+    }
+    await footerIs(page, 'Orca is away')
+    await readAgain(page, reads)
+    await frames(page, 2)
+    await asked(page, asks, 'the requests')
+    same([await all(), await saved(page), await footer(page)], [before, [], 'error: Orca is away'], 'the rows, what is saved and the message after the next read')
+  }]),
+
+  ['a change of the groups that ran out of time but happened is shown with its error', { groups: [TEAM] }, async (page) => {
+    await refuse(page, 'project.setGroup', 'Orca did not answer in time')
+    await openMenu(page, DOCS)
+    await pick(page, 'Remove from group')
+    await footerIs(page, 'Orca did not answer in time')
+    await page.locator(`.row[data-key="${DOCS}"][aria-level="1"]`).waitFor(WAIT)
+    same(await footer(page), 'error: Orca did not answer in time', 'the message')
+  }],
+
+  ['a move done in Orca but not answered in time is shown, also when a chat starts before the next read', { groups: [TEAM], storage: { collapsed: [`tabs-open:${GATEWAY}`] } }, async (page) => {
+    await page.evaluate((key) => {
+      const { panelTest, orca } = window
+      const { request } = orca.plugin
+      let treeHeld
+      orca.plugin.request = async (name, input, options) => {
+        const answer = await request(name, input, options)
+        if (name === 'project.setGroup') {
+          treeHeld = new Promise((done) => (window.answerTree = done))
+          await new Promise((done) => (window.answerMove = done))
+          window.moveAnswered = true
+          panelTest.replies['tabs.load'] = { [key]: [{ kind: 'chat', id: 'agent-session:s9', worktree: 'w', title: 'New', agent: 'claude', sessionId: 's9', state: 'working', paneKey: 'p9' }] }
+          throw new Error('Orca did not answer in time')
+        }
+        if (name === 'tree.load' && window.moveAnswered) await treeHeld
+        return answer
+      }
+    }, GATEWAY)
+    await openMenu(page, DOCS)
+    await pick(page, 'Remove from group')
+    await footerIs(page, 'Saving…')
+    // A read meanwhile has the project out of its group already; the panel stores a tree it has drawn.
+    await page.evaluate(() => window.panelTest.emit('tree.changed'))
+    await page.waitForFunction((key) => {
+      const find = (nodes) => nodes.flatMap((node) => [...(node.key === key ? [node] : []), ...find(node.children)])
+      return find(window.panelTest.storage['tree:v3'].nodes)[0].groupId === undefined
+    }, DOCS, WAIT)
+    await endReloads(page)
+    same(await row(page, DOCS).getAttribute('aria-level'), '2', 'the depth of the project before the answer')
+    await page.evaluate(() => window.answerMove())
+    await row(page, `${GATEWAY}/tab:agent-session:s9`).waitFor(WAIT)
+    same(await row(page, DOCS).getAttribute('aria-level'), '2', 'the depth of the project once the chat is drawn')
+    await page.evaluate(() => window.answerTree())
+    await page.locator(`.row[data-key="${DOCS}"][aria-level="1"]`).waitFor(WAIT)
+    same(await footer(page), 'error: Orca did not answer in time', 'the message')
+  }],
+
+  ['Move to group into a group that Orca has deleted meanwhile changes nothing', { width: 800, groups: [TEAM, OTHERS], storage: { 'favorites:v1': [GATEWAY], collapsed: [] } }, async (page) => {
+    await openMenu(page, `fav:${GATEWAY}`)
+    await pick(page, 'Move to group')
+    await page.evaluate(() => {
+      const { panelTest } = window
+      const without = (nodes) => nodes.map(({ groupId, ...node }) => ({ ...node, ...(groupId && groupId !== 'others' ? { groupId } : {}), children: without(node.children) }))
+      for (const name of ['tree.load', 'tree.status']) panelTest.replies[name] = { nodes: without(panelTest.replies[name].nodes), groups: panelTest.replies[name].groups.filter(({ id }) => id !== 'others') }
+      panelTest.emit('tree.changed')
+    })
+    await row(page, 'group:others').waitFor({ state: 'detached' })
+    await pick(page, 'Others')
+    await footerIs(page, 'Orca no longer has this group')
+    same([await rowKeys(page, 'fav'), await saved(page), await actions(page)], [[`fav:${GATEWAY}`], [], []], 'Favorites, what is saved and what is asked')
+  }],
+
+  ['a hidden group stays as it was when Orca refuses to delete it', { groups: [TEAM], storage: { 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
+    const asks = (hidden) => [ROUTER, DOCS].map((workspaceId) => ['project.setHidden', { workspaceId, hidden }])
+    const before = await rowKeys(page, 'hidden')
+    await page.evaluate(() => {
+      const { panelTest, orca } = window
+      const { request } = orca.plugin
+      orca.plugin.request = async (name, input, options) => {
+        if (name !== 'group.ungroup') return request(name, input, options)
+        panelTest.calls.push([name, input])
+        throw new Error('Orca is away')
+      }
+    })
+    await openMenu(page, 'hidden:group:team')
+    await pick(page, 'Ungroup all projects')
+    await footerIs(page, 'Orca is away')
+    await asked(page, [...asks(true), ungroupTeam(true), ...asks(false)], 'the requests')
+    await endReloads(page)
+    same([await rowKeys(page, 'hidden'), await saved(page), await footer(page)], [before, [], 'error: Orca is away'], 'Hidden, what is saved and the message after the next read')
+  }],
+
+  ['what Orca could not finish of a move is told', { groups: [TEAM, OTHERS], replies: { 'project.setGroup': { ok: true, warning: 'The empty group stays in Orca.' } } }, async (page) => {
+    await openMenu(page, MOBILE)
+    await pick(page, 'Remove from group')
+    await footerIs(page, 'The empty group stays in Orca.')
+    await endReloads(page)
+    same([await footer(page), await page.locator(`.row[data-key="${MOBILE}"]`).getAttribute('aria-level')], ['error: The empty group stays in Orca.', '1'], 'the message after the next read, and the depth of the project')
+  }],
+
+  ['nothing done while Orca changes a group is lost', { groups: [TEAM, OTHERS], storage: { collapsed: [], 'manualOrder:v1': { folder: [], flat: [DOCS] }, 'display:v1': { sort: 'manual' } } }, async (page) => {
+    await holdGroups(page)
+    await openMenu(page, DOCS)
+    await pick(page, 'Add to Favorites')
+    await footerIs(page, 'Saving…')
+    // The same again, one more with the same setting, and one more change of the groups.
+    await openMenu(page, DOCS)
+    await pick(page, 'Add to Favorites')
+    await openMenu(page, GATEWAY)
+    await pick(page, 'Add to Favorites')
+    await openMenu(page, 'group:others')
+    await pick(page, 'Rename')
+    await page.keyboard.type('Crew')
+    await press(page, 'Save')
+    // The tree is read before Orca answers, and has all of it already.
+    const reads = await treeReads(page)
+    await page.evaluate(() => window.panelTest.emit('tree.changed'))
+    await readAgain(page, reads)
+    await frames(page, 2)
+    same([await row(page, DOCS).getAttribute('aria-level'), await row(page, 'group:others').locator('.label').textContent()], ['2', 'Others'], 'the project and the group before the answers')
+    await openDetails(page, MOBILE)
+    await field(page, 'Comment').fill('typed')
+    for (let left = 3; left > 0; left--) await answerGroup(page)
+    await frames(page, 2)
+    same([await field(page, 'Comment').inputValue(), await footer(page)], ['typed', ''], 'the typed text and the message after the answers')
+    await page.keyboard.press('Escape')
+    await endReloads(page)
+    same([(await saved(page)).at(-1), await rowKeys(page, 'fav')], [['favorites:v1', [GATEWAY, DOCS]], [`fav:${GATEWAY}`, `fav:${DOCS}`]], 'the favorites')
+    same([await row(page, 'group:others').locator('.label').textContent(), await row(page, ROUTER).getAttribute('aria-level')], ['Crew', '2'], 'the groups')
+  }],
+
+  ['a favorite and a move made while a group is being created stay', { groups: [TEAM, OTHERS], storage: { collapsed: [], 'favorites:v1': [MOBILE] } }, async (page) => {
+    await holdGroups(page)
+    await openMenu(page, GATEWAY)
+    await pick(page, 'New group from project')
+    await page.keyboard.type('Late')
+    await press(page, 'Create')
+    await footerIs(page, 'Saving…')
+    await openMenu(page, AUTH)
+    await pick(page, 'Add to Favorites')
+    await openMenu(page, DOCS)
+    await pick(page, 'Remove from group')
+    for (let left = 2; left > 0; left--) await answerGroup(page)
+    await footerIs(page, '')
+    await endReloads(page)
+    same(await saved(page), [['favorites:v1', [MOBILE, AUTH]]], 'what is saved')
+    same([await row(page, 'group:new-1').count(), await row(page, GATEWAY).getAttribute('aria-level'), await row(page, DOCS).getAttribute('aria-level')], [1, '2', '1'], 'the new group, its project and the one taken out')
+  }],
+
+  ['the projects of a hidden group stay hidden once it is ungrouped', { groups: [TEAM], storage: { 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
     await openMenu(page, 'hidden:group:team')
     await pick(page, 'Ungroup all projects')
     await row(page, 'hidden:group:team').waitFor({ state: 'detached' })
     const hidden = (await rowKeys(page, 'hidden')).map((key) => key.slice('hidden:'.length))
     same(hidden.toSorted(), TEAM.projects.toSorted(), 'the rows of Hidden')
     same((await saved(page)).filter(([key]) => key === 'hidden:v1'), [['hidden:v1', []]], 'the saved hidden groups')
-    const asks = (await actions(page)).toSorted(([, a], [, b]) => a.workspaceId.localeCompare(b.workspaceId))
-    same(asks, TEAM.projects.toSorted().map((workspaceId) => ['project.setHidden', { workspaceId, hidden: true }]), 'the requests')
+    same(await actions(page), [...[ROUTER, DOCS].map((workspaceId) => ['project.setHidden', { workspaceId, hidden: true }]), ungroupTeam(true)], 'the requests')
   }],
 
-  ...[false, true].map((read) => [`the projects of a hidden group ungrouped twice stay hidden${read ? ', with a read of the tree in between' : ''}`, { storage: { 'groups:v1': [TEAM], 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
+  ...[false, true].map((read) => [`the projects of a hidden group ungrouped twice stay hidden${read ? ', with a read of the tree in between' : ''}`, { groups: [TEAM], storage: { 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
     await holdHidden(page)
     await openMenu(page, 'hidden:group:team')
     await pick(page, 'Ungroup all projects')
@@ -1556,10 +1806,10 @@ const CASES = [
     await footerIs(page, '')
     await endReloads(page)
     same((await rowKeys(page, 'hidden')).toSorted(), TEAM.projects.map((key) => `hidden:${key}`).toSorted(), 'the rows of Hidden')
-    await asked(page, asks, 'the requests after the answers')
+    await asked(page, [...asks, ungroupTeam(true)], 'the requests after the answers')
   }]),
 
-  ['a hidden group shown while it is being ungrouped leaves its projects in Projects',{ storage: { 'groups:v1': [TEAM], 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
+  ['a hidden group shown while it is being ungrouped leaves its projects in Projects',{ groups: [TEAM], storage: { 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
     const asks = (hidden) => [ROUTER, DOCS].map((workspaceId) => ['project.setHidden', { workspaceId, hidden }])
     await holdHidden(page)
     await openMenu(page, 'hidden:group:team')
@@ -1573,15 +1823,15 @@ const CASES = [
     await pick(page, 'Unhide')
     same((await rowKeys(page, 'hidden')).toSorted(), TEAM.projects.map((key) => `hidden:${key}`).toSorted(), 'Hidden, as the tree says')
     for (const _ of TEAM.projects) await answerHidden(page)
-    await asked(page, [...asks(true), ...asks(false)], 'the requests after the answers')
+    await asked(page, [...asks(true), ungroupTeam(), ...asks(false)], 'the requests after the answers')
     for (const _ of TEAM.projects) await answerHidden(page)
     await footerIs(page, '')
     await endReloads(page)
     same([await page.locator('.hidden-section').isVisible(), (await rowKeys(page, 'projects')).filter((key) => TEAM.projects.includes(key))], [false, TEAM.projects], 'Hidden and the projects of the group')
-    same((await saved(page)).filter(([key]) => ['groups:v1', 'hidden:v1'].includes(key)), [['hidden:v1', []], ['groups:v1', []]], 'the saved groups')
+    same([await row(page, 'group:team').count(), (await saved(page)).filter(([key]) => key === 'hidden:v1')], [0, [['hidden:v1', []]]], 'the group, and the saved hidden groups')
   }],
 
-  ['a project shown while its hidden group is being ungrouped is alone in Projects', { storage: { 'groups:v1': [TEAM], 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
+  ['a project shown while its hidden group is being ungrouped is alone in Projects', { groups: [TEAM], storage: { 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
     const hide = [ROUTER, DOCS].map((workspaceId) => ['project.setHidden', { workspaceId, hidden: true }])
     await holdHidden(page)
     await openMenu(page, 'hidden:group:team')
@@ -1589,14 +1839,14 @@ const CASES = [
     await openMenu(page, `hidden:${DOCS}`)
     await pick(page, 'Unhide')
     for (const _ of TEAM.projects) await answerHidden(page)
-    await asked(page, [...hide, ['project.setHidden', { workspaceId: DOCS, hidden: false }]], 'the requests')
+    await asked(page, [...hide, ['project.setGroup', { workspaceId: DOCS, groupId: null }], ungroupTeam(true), ['project.setHidden', { workspaceId: DOCS, hidden: false }]], 'the requests')
     await answerHidden(page)
     await footerIs(page, '')
     await endReloads(page)
     same([await rowKeys(page, 'hidden'), (await rowKeys(page, 'projects')).includes(DOCS)], [[`hidden:${ROUTER}`], true], 'Hidden, and whether the project is in Projects')
   }],
 
-  ['a project starred while a hidden group is being ungrouped stays in Favorites', { storage: { 'groups:v1': [TEAM], 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
+  ['a project starred while a hidden group is being ungrouped stays in Favorites', { groups: [TEAM], storage: { 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
     await holdHidden(page)
     await openMenu(page, 'hidden:group:team')
     await pick(page, 'Ungroup all projects')
@@ -1608,7 +1858,7 @@ const CASES = [
     same((await saved(page)).filter(([key]) => key === 'favorites:v1').at(-1), ['favorites:v1', [GATEWAY]], 'the saved favorites')
   }],
 
-  ['a hidden group stays as it was when Orca refuses to hide one of its projects', { storage: { 'groups:v1': [TEAM], 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
+  ['a hidden group stays as it was when Orca refuses to hide one of its projects', { groups: [TEAM], storage: { 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
     const asks = (hidden) => [ROUTER, DOCS].map((workspaceId) => ['project.setHidden', { workspaceId, hidden }])
     await holdHidden(page, ROUTER)
     await openMenu(page, 'hidden:group:team')
@@ -1634,7 +1884,7 @@ const CASES = [
     same([await page.locator('.hidden-section').isVisible(), (await rowKeys(page, 'projects')).filter((key) => TEAM.projects.includes(key))], [false, TEAM.projects], 'Hidden and the projects of the group once it is shown')
   }],
 
-  ['a hidden group refused by Orca can be ungrouped again before the tree is read', { storage: { 'groups:v1': [TEAM], 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
+  ['a hidden group refused by Orca can be ungrouped again before the tree is read', { groups: [TEAM], storage: { 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
     const asks = (hidden) => [ROUTER, DOCS].map((workspaceId) => ['project.setHidden', { workspaceId, hidden }])
     await holdHidden(page, ROUTER)
     await openMenu(page, 'hidden:group:team')
@@ -1642,7 +1892,7 @@ const CASES = [
     await asked(page, asks(true), 'the requests of Ungroup')
     // The tree is read before the last answer, and says already that the projects are hidden; the panel stores a tree it has drawn.
     await page.evaluate(() => window.panelTest.emit('tree.changed'))
-    await page.waitForFunction(() => JSON.stringify(window.panelTest.storage['tree:v2']).split('"hidden":true').length === 3, null, WAIT)
+    await page.waitForFunction(() => JSON.stringify(window.panelTest.storage['tree:v3']).split('"hidden":true').length === 3, null, WAIT)
     // From here on no read of the tree is answered.
     await page.evaluate(() => {
       const { plugin } = window.orca
@@ -1659,15 +1909,10 @@ const CASES = [
     same(await saved(page), [], 'what is saved')
   }],
 
-  ['a project absent while its hidden group is ungrouped comes back hidden',{ storage: { 'groups:v1': [TEAM], 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
+  ['the worker is told to hide a project absent while its hidden group is ungrouped', { groups: [TEAM], storage: { 'hidden:v1': ['group:team'], collapsed: [] } }, async (page) => {
     await page.evaluate((key) => {
       const { panelTest } = window
-      const without = (nodes) =>
-        nodes.flatMap((node) => {
-          if (node.key !== key) return [{ ...node, children: without(node.children) }]
-          panelTest.absent = node
-          return []
-        })
+      const without = (nodes) => nodes.filter((node) => node.key !== key).map((node) => ({ ...node, children: without(node.children) }))
       for (const name of ['tree.load', 'tree.status']) panelTest.replies[name] = { ...panelTest.replies[name], nodes: without(panelTest.replies[name].nodes) }
       panelTest.emit('tree.changed')
     }, DOCS)
@@ -1676,18 +1921,11 @@ const CASES = [
     await pick(page, 'Ungroup all projects')
     await row(page, 'hidden:group:team').waitFor({ state: 'detached' })
     same(await rowKeys(page, 'hidden'), [`hidden:${ROUTER}`], 'Hidden without the absent project')
-    same((await saved(page)).filter(([key]) => ['groups:v1', 'hidden:v1'].includes(key)), [['groups:v1', [{ ...TEAM, projects: [DOCS] }]]], 'the saved groups; the hidden ones stay')
-    await page.evaluate(() => {
-      const { panelTest } = window
-      for (const name of ['tree.load', 'tree.status']) panelTest.replies[name].nodes.push(panelTest.absent)
-      panelTest.emit('tree.changed')
-    })
-    await row(page, `hidden:${DOCS}`).waitFor(WAIT)
-    same(await rowKeys(page, 'hidden'), ['hidden:group:team', `hidden:${DOCS}`, `hidden:${ROUTER}`], 'Hidden once it is back')
+    await asked(page, [['project.setHidden', { workspaceId: ROUTER, hidden: true }], ungroupTeam(true)], 'the requests')
   }],
 
   // Wide enough for the submenu to open beside its menu, so the mouse opens it by hover.
-  ['move to group', { width: 800, storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+  ['move to group', { width: 800, groups: [TEAM, OTHERS] }, async (page) => {
     await openMenu(page, DOCS)
     await page.getByRole('menuitem', { name: 'Move to group' }).hover()
     same(await items(page, '.submenu .menu'), ['Others'], 'the other groups')
@@ -1696,26 +1934,29 @@ const CASES = [
     await pick(page, 'Move to group')
     same(await focused(page), 'Others', 'the focus after a click')
     await pick(page, 'Others')
-    same(await saved(page), [['groups:v1', [{ ...TEAM, projects: [ROUTER] }, { ...OTHERS, projects: [MOBILE, DOCS] }]]], 'what Move to group saves')
+    const intoOthers = ['project.setGroup', { workspaceId: DOCS, groupId: 'others' }]
+    await asked(page, [intoOthers], 'the request of Move to group')
+    same((await rowKeys(page, 'projects')).filter((key) => key.startsWith('group:') || [DOCS, MOBILE, ROUTER].includes(key)), ['group:others', DOCS, MOBILE, 'group:team', ROUTER], 'the groups')
     await openMenu(page, DOCS)
     await pick(page, 'Remove from group')
-    same((await saved(page)).slice(1), [['groups:v1', [{ ...TEAM, projects: [ROUTER] }, OTHERS]]], 'what Remove from group saves')
+    await asked(page, [intoOthers, ['project.setGroup', { workspaceId: DOCS, groupId: null }]], 'the requests with the one of Remove from group')
+    same(await saved(page), [], 'what is saved')
   }],
 
   // ------------------------------------------------------------ submenus
-  ['Move to group offers no group that is hidden or has none of its projects in the tree or shown', { width: 800, hidden: [GATEWAY], storage: { 'groups:v1': [OTHERS, { id: 'away', name: 'Away', projects: ['demo:gone'] }, { id: 'dark', name: 'Dark', projects: [GATEWAY] },{ id: 'shy', name: 'Shy', projects: [ROUTER] }], 'hidden:v1': ['group:shy'] } }, async (page) => {
+  ['Move to group offers no group that is hidden or has none of its projects in the tree or shown', { width: 800, hidden: [GATEWAY], groups: [OTHERS, { id: 'away', name: 'Away', projects: ['demo:gone'] }, { id: 'dark', name: 'Dark', projects: [GATEWAY] }, { id: 'shy', name: 'Shy', projects: [ROUTER] }, { id: 'above', name: 'Above', projects: [], inside: ['below'] }, { id: 'below', name: 'Below', projects: [demo('ai-copilot')] }], storage: { 'hidden:v1': ['group:shy'] } }, async (page) => {
     await openMenu(page, DOCS)
     await pick(page, 'Move to group')
-    same(await submenu(page), ['Others'], 'the groups')
+    same(await submenu(page), ['Others', 'Below'], 'the groups, one inside another in Orca among them')
   }],
 
-  ['ungroup puts the projects where the group was, also one with an older place of its own', { storage: { 'display:v1': { sort: 'manual' }, 'groups:v1': [TEAM], 'manualOrder:v1': { folder: [], flat: [ROUTER, GATEWAY, 'group:team', MOBILE] } } }, async (page) => {
+  ['ungroup puts the projects where the group was, also one with an older place of its own', { groups: [TEAM], storage: { 'display:v1': { sort: 'manual' }, 'manualOrder:v1': { folder: [], flat: [ROUTER, GATEWAY, 'group:team', MOBILE] } } }, async (page) => {
     await openMenu(page, 'group:team')
     await pick(page, 'Ungroup all projects')
-    same((await saved(page)).find(([key]) => key === 'manualOrder:v1')[1].flat, [GATEWAY, DOCS, ROUTER, MOBILE], 'the saved order')
+    same((await saved(page)).find(([key]) => key === 'manualOrder:v1')[1].flat, [GATEWAY, ROUTER, DOCS, MOBILE], 'the saved order: the projects as the group showed them')
   }],
 
-  ['Move to group by keys', { width: 800, storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+  ['Move to group by keys', { width: 800, groups: [TEAM, OTHERS] }, async (page) => {
     await openMenu(page, DOCS)
     await keyTo(page, 'Move to group')
     for (const [opens, closes] of [['Enter', 'ArrowLeft'], ['ArrowRight', 'Escape']]) {
@@ -1726,7 +1967,7 @@ const CASES = [
     }
   }],
 
-  ['a diagonal path to a submenu keeps it open', { width: 800, storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+  ['a diagonal path to a submenu keeps it open', { width: 800, groups: [TEAM, OTHERS] }, async (page) => {
     await openMenu(page, DOCS)
     await stopClock(page)
     await pointAt(page, 'Move to group')
@@ -1746,7 +1987,7 @@ const CASES = [
   }],
 
   // The default panel is narrow, so the submenu covers its menu.
-  ['a submenu over its menu has a way back', { storage: { 'groups:v1': [TEAM, OTHERS] } }, async (page) => {
+  ['a submenu over its menu has a way back', { groups: [TEAM, OTHERS] }, async (page) => {
     await openMenu(page, DOCS)
     await pointAt(page, 'Move to group')
     same(await submenu(page), null, 'the submenu after a hover')
@@ -2401,14 +2642,14 @@ const CASES = [
     await asked(page, [], 'the requests after both')
   }],
 
-  ['remove a project', { storage: { 'favorites:v1': [GATEWAY], 'groups:v1': [TEAM], 'manualOrder:v1': { folder: [], flat: [GATEWAY, DOCS] } } }, async (page) => {
+  ['remove a project', { groups: [TEAM], storage: { 'favorites:v1': [GATEWAY], 'manualOrder:v1': { folder: [], flat: [GATEWAY, DOCS] } } }, async (page) => {
     await page.evaluate((key) => {
       const { panelTest, orca } = window
       const { request } = orca.plugin
       const without = (nodes) => nodes.filter((node) => node.key !== key).map((node) => ({ ...node, children: without(node.children) }))
       orca.plugin.request = (name, input, options) => {
         // Not `tree.status`: that is the read by the panel's timer.
-        if (name === 'project.remove') panelTest.replies['tree.load'] = { nodes: without(panelTest.replies['tree.load'].nodes) }
+        if (name === 'project.remove') panelTest.replies['tree.load'] = { ...panelTest.replies['tree.load'], nodes: without(panelTest.replies['tree.load'].nodes) }
         return request(name, input, options)
       }
     }, GATEWAY)
